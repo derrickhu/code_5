@@ -1,0 +1,53 @@
+{
+  "gameName": "奶油捏捏消",
+  "theme": "gold",
+  "ageRating": "8+",
+  "kvPath": "art_src/loading/loading_kv.jpg",
+  "logoPath": "art_src/loading/logo_naiyou.png",
+  "logoLayout": {
+    "maxWidth": 710,
+    "maxHeight": 236,
+    "centerY": 318,
+    "glowColor": [255, 248, 232],
+    "glowOpacity": 0.42,
+    "shadowOpacity": 0.34
+  },
+  "badgeLayout": {
+    "left": 146,
+    "top": 94,
+    "width": 98
+  },
+  "barLayout": {
+    "designWidth": 720,
+    "designHeight": 1280,
+    "barW": 400,
+    "barH": 12,
+    "barBottom": 246,
+    "textH": 22,
+    "barFillHex": "#E8B84E",
+    "textColorHex": "#FFF5E4",
+    "completeText": "欢迎光临奶油捏捏消"
+  },
+  "compliance": {
+    "copyrightOwner": "深圳幸运呱科技有限公司",
+    "softcopyrightNo": "",
+    "softcopyrightVersion": "",
+    "softcopyrightCertNo": "",
+    "icpFilingNo": "",
+    "publisher": "",
+    "isbn": "",
+    "approvalNo": "",
+    "ipNotice": ""
+  },
+  "fonts": {
+    "titleFont": "/System/Library/Fonts/Supplemental/Songti.ttc",
+    "bodyFont": "/System/Library/Fonts/Supplemental/Songti.ttc",
+    "metaFont": "/System/Library/Fonts/Hiragino Sans GB.ttc"
+  },
+  "outputs": {
+    "unityCover": "public/art/loading_cover.jpg",
+    "unityBarFill": "public/art/loading_bar_fill.png",
+    "unityBarHead": "public/art/loading_bar_head.png"
+  },
+  "versionSource": "package.json"
+}

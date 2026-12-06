@@ -1,0 +1,176 @@
+{
+  "project": "code_5 (v2 饱和度纠偏版)",
+  "date": "2026-12-05",
+  "candidates": [
+    {
+      "id": "merge-cannon-flow",
+      "name": "新方案 A：《合炮清屏》（自动射流消除 × 3合1炮台进化腾格 × 动态压线路径）",
+      "genre": "多机制错峰融合消除（对标 2026 Q4 微信畅玩榜黑马《电了个炮》进化代，全性别通吃）",
+      "notes": "用「自动射流清色块 + 3合1炮台合成升级腾格 + 动态压线危机 + 局外轻解压副玩法」打破单机制沙画/螺丝10分钟审美疲劳，延缓套路暴露，吃满微信180天长线激励。",
+      "saturation": {
+        "domestic_age_months": 2,
+        "domestic_clones_est": 4,
+        "has_structural_fusion": true
+      },
+      "scores": {
+        "marketability": 22,
+        "native_iaa": 19,
+        "retention_meta": 17,
+        "window_edge": 13,
+        "studio_fit": 9,
+        "risk_upside": 8
+      },
+      "vetoes": {},
+      "economics": {
+        "base": {
+          "d1": 0.41,
+          "d7": 0.15,
+          "d30": 0.048,
+          "ipu": 6.8,
+          "wx_gross_ecpm": 90.0,
+          "wx_cpi": 1.90,
+          "dy_gross_ecpm": 165.0,
+          "dy_cpi": 3.40,
+          "k_factor": 0.22,
+          "other_ad_gross_arpdau": 0.045
+        }
+      }
+    },
+    {
+      "id": "ghost-market-extract",
+      "name": "新方案 B：《鬼市摸金》（中式微恐民俗皮影美学 × 极简2D搜打撤 × 网格背包塞大金）",
+      "genre": "微恐民俗题材错位 + 网格收纳整理 + 轻搜打撤（男女通吃切口，抖音内容+微信留存双强）",
+      "notes": "踩中2026 Q4《遗弃之地》验证的中式微恐民俗风口，避开泛滥的军事狗头皮；复用jiancai-rosa网格背包整理强迫症爽感 + 满包绝世古董濒死保金强撤的高转化激励点。",
+      "saturation": {
+        "domestic_age_months": 2,
+        "domestic_clones_est": 3,
+        "has_structural_fusion": true
+      },
+      "scores": {
+        "marketability": 22,
+        "native_iaa": 19,
+        "retention_meta": 16,
+        "window_edge": 13,
+        "studio_fit": 9,
+        "risk_upside": 7
+      },
+      "vetoes": {},
+      "economics": {
+        "base": {
+          "d1": 0.37,
+          "d7": 0.135,
+          "d30": 0.042,
+          "ipu": 7.0,
+          "wx_gross_ecpm": 98.0,
+          "wx_cpi": 2.10,
+          "dy_gross_ecpm": 180.0,
+          "dy_cpi": 3.60,
+          "k_factor": 0.28,
+          "other_ad_gross_arpdau": 0.050
+        }
+      }
+    },
+    {
+      "id": "midnight-packer",
+      "name": "新方案 C：《午夜打包师》（中式微恐规则怪谈 × 强迫症空间整理收纳）",
+      "genre": "规则怪谈悬疑题材 × 空间收纳整理（对标畅玩榜前5《疯狂收杂物》的题材升维）",
+      "notes": "把千篇一律的化妆台收纳升级为「午夜民俗铺按隐藏禁忌规则给诡客打包」（符箓不挨镜、红鞋朝外摆），抖音反转切片极强，但手工物件/规则配置产能比前两者偏重。",
+      "saturation": {
+        "domestic_age_months": 2,
+        "domestic_clones_est": 3,
+        "has_structural_fusion": true
+      },
+      "scores": {
+        "marketability": 22,
+        "native_iaa": 16,
+        "retention_meta": 14,
+        "window_edge": 12,
+        "studio_fit": 8,
+        "risk_upside": 7
+      },
+      "vetoes": {},
+      "economics": {
+        "base": {
+          "d1": 0.38,
+          "d7": 0.125,
+          "d30": 0.036,
+          "ipu": 6.2,
+          "wx_gross_ecpm": 86.0,
+          "wx_cpi": 1.75,
+          "dy_gross_ecpm": 155.0,
+          "dy_cpi": 3.10,
+          "k_factor": 0.25,
+          "other_ad_gross_arpdau": 0.040
+        }
+      }
+    },
+    {
+      "id": "sand-pixel-flow-legacy",
+      "name": "【v1纠偏淘汰】旧方案：《彩沙掘宝》（沙画消消 + Pixel Flow 单机制换皮）",
+      "genre": "流沙/传送带单机制消除（2025 H2-2026 H1 已高度内卷）",
+      "notes": "实查《沙画消消/沙子消消》自2025下半年起爆发至今约10个月、微信仿品30+款，Pixel Flow传送带亦被国内外大面积复刻，单机制缺乏护城河，触发V6红海饱和度否决。",
+      "saturation": {
+        "domestic_age_months": 10,
+        "domestic_clones_est": 35,
+        "has_structural_fusion": false
+      },
+      "scores": {
+        "marketability": 18,
+        "native_iaa": 17,
+        "retention_meta": 15,
+        "window_edge": 14,
+        "studio_fit": 9,
+        "risk_upside": 8
+      },
+      "vetoes": {},
+      "economics": {
+        "base": {
+          "d1": 0.36,
+          "d7": 0.12,
+          "d30": 0.035,
+          "ipu": 6.2,
+          "wx_gross_ecpm": 84.0,
+          "wx_cpi": 2.60,
+          "dy_gross_ecpm": 145.0,
+          "dy_cpi": 4.40,
+          "k_factor": 0.12,
+          "other_ad_gross_arpdau": 0.040
+        }
+      }
+    },
+    {
+      "id": "screw-arrow-clone",
+      "name": "对照组：常规拧螺丝 / 挪箭头换皮（重度红海）",
+      "genre": "传统螺丝/箭头单机制解谜",
+      "notes": "国内上线12个月+、换皮80+款，CPI与留存双杀。",
+      "saturation": {
+        "domestic_age_months": 12,
+        "domestic_clones_est": 80,
+        "has_structural_fusion": false
+      },
+      "scores": {
+        "marketability": 13,
+        "native_iaa": 15,
+        "retention_meta": 10,
+        "window_edge": 4,
+        "studio_fit": 6,
+        "risk_upside": 5
+      },
+      "vetoes": {},
+      "economics": {
+        "base": {
+          "d1": 0.32,
+          "d7": 0.09,
+          "d30": 0.022,
+          "ipu": 6.0,
+          "wx_gross_ecpm": 75.0,
+          "wx_cpi": 3.80,
+          "dy_gross_ecpm": 130.0,
+          "dy_cpi": 5.50,
+          "k_factor": 0.05,
+          "other_ad_gross_arpdau": 0.035
+        }
+      }
+    }
+  ]
+}

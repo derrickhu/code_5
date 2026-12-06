@@ -1,0 +1,24 @@
+{
+  "deviceOrientation": "portrait",
+  "showStatusBar": false,
+  "subpackages": [
+    {
+      "name": "audio",
+      "root": "audio/"
+    },
+    {
+      "name": "art_ui",
+      "root": "art/ui/"
+    },
+    {
+      "name": "art_stage",
+      "root": "art/stage/"
+    }
+  ],
+  "networkTimeout": {
+    "request": 10000,
+    "connectSocket": 10000,
+    "uploadFile": 10000,
+    "downloadFile": 10000
+  }
+}
