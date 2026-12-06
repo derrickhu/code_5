@@ -22,7 +22,7 @@ function pickSmartGridCannon(sim: GameSim): GridCannon | null {
   for (const s of sim.slots) {
     if (!s) continue;
     if (s.level === 1) lv1Counts.set(s.color, (lv1Counts.get(s.color) ?? 0) + 1);
-    shelfAmmo.set(s.color, (shelfAmmo.get(s.color) ?? 0) + s.ammo * (s.level >= 2 ? 2 : 1));
+    shelfAmmo.set(s.color, (shelfAmmo.get(s.color) ?? 0) + s.ammo);
   }
   for (const n of visible) visibleHp.set(n.color, (visibleHp.get(n.color) ?? 0) + n.hp);
 
@@ -267,7 +267,7 @@ describe('GameSim v2.0.0 2D Arrow-Unblocking Grid & Core Mechanics', () => {
     }
   });
 
-  it('supports Tactical VIP Bay (stash/swap/return), Tap-to-Focus targeting, and Lv.2 2x Ice-Breaker damage', () => {
+  it('supports Tactical VIP Bay (stash/swap/return), Tap-to-Focus targeting, and 1:1 Lv.2 Rapid-Fire Crown', () => {
     const sim = new GameSim();
     sim.startLevel(1);
     const p0 = sim.gridCannons.find((c) => c.row === 0 && c.col === 0)!;
@@ -288,41 +288,113 @@ describe('GameSim v2.0.0 2D Arrow-Unblocking Grid & Core Mechanics', () => {
     expect(sim.deployGridCannon(p2.id)).toBe(true);
     const crown = sim.slots.find((s) => s && s.level === 2);
     expect(crown).toBeDefined();
+    // Strict 1:1 conservation: 6 + 6 + 6 === 18 EXACTLY (zero phantom bonus ammo!)
+    expect(crown!.ammo).toBe(18);
+    expect(sim.getPerColorConservationAudit().isExact).toBe(true);
 
-    const icePink = sim.nodes.find((n) => n.color === 'pink' && n.hp === 2)!;
-    expect(icePink).toBeDefined();
-    const pos = sim.spline.sampleAt(icePink.visualDist);
+    const targetPink = sim.nodes.find((n) => n.color === 'pink' && n.dist >= 80)!;
+    expect(targetPink).toBeDefined();
+    const pos = sim.spline.sampleAt(targetPink.visualDist);
     expect(sim.pokeNodeAt(pos.x, pos.y, 90)).toBe(true);
-    expect(sim.focusTargetId).toBe(icePink.id);
+    expect(sim.focusTargetId).toBe(targetPink.id);
 
     for (let i = 0; i < 15; i++) sim.tick(0.04);
-    expect(sim.nodes.find((n) => n.id === icePink.id)).toBeUndefined();
+    expect(sim.nodes.find((n) => n.id === targetPink.id)).toBeUndefined();
+    expect(sim.getPerColorConservationAudit().isExact).toBe(true);
   });
 
-  it('enforces STRICT 1:1 per-color Ammo-to-Cream HP parity across all 25 non-color-switch 2D-Grid levels', () => {
+  it('enforces STRICT 1:1 per-color Bubble/HP-to-Ammo parity across ALL 30 levels (0 exception!) and FULL-PLAYTHROUGH zero leftover cannons', () => {
     for (const lvl of LEVELS) {
       expect(lvl.gridPuzzle, `L${lvl.id} must define gridPuzzle`).toBeDefined();
+      const sim = new GameSim();
+      sim.startLevel(lvl.id);
+      const hasBoss = lvl.wave.some((w) => w.isBoss);
       const hpByColor = new Map<string, number>();
+      const cntByColor = new Map<string, number>();
       const ammoByColor = new Map<string, number>();
+      let totalAmmo = 0;
       for (const w of lvl.wave) {
-        hpByColor.set(w.color, (hpByColor.get(w.color) ?? 0) + (w.hp ?? (w.isBoss ? 18 : 1)));
+        const hp = w.hp ?? (w.isBoss ? 18 : 1);
+        if (!w.isBoss) expect(hp, `L${lvl.id} normal cream bubble must be strictly 1 HP`).toBe(1);
+        hpByColor.set(w.color, (hpByColor.get(w.color) ?? 0) + hp);
+        cntByColor.set(w.color, (cntByColor.get(w.color) ?? 0) + 1);
       }
       for (const c of lvl.gridPuzzle!.cannons) {
         ammoByColor.set(c.color, (ammoByColor.get(c.color) ?? 0) + c.ammo);
+        totalAmmo += c.ammo;
       }
       for (const g of lvl.gridPuzzle!.garages ?? []) {
         for (const q of g.queue) {
           ammoByColor.set(q.color, (ammoByColor.get(q.color) ?? 0) + q.ammo);
+          totalAmmo += q.ammo;
         }
+      }
+      expect(totalAmmo, `L${lvl.id} total cannon ammo must equal HUD totalUnitsInLevel`).toBe(sim.totalUnitsInLevel);
+      if (!hasBoss) {
+        expect(totalAmmo, `L${lvl.id} non-boss total cannon ammo must equal exact bubble count`).toBe(sim.totalNodesInLevel);
       }
       for (const c of lvl.colors) {
         const hp = hpByColor.get(c) ?? 0;
         const ammo = ammoByColor.get(c) ?? 0;
         expect(hp, `L${lvl.id} color ${c} must appear in wave`).toBeGreaterThan(0);
-        if (!lvl.bossColorSwitch) {
-          expect(ammo, `L${lvl.id} color ${c} total grid+garage ammo must equal exact wave HP (1:1 conservation)`).toBe(hp);
+        expect(ammo, `L${lvl.id} color ${c} total grid+garage ammo must equal exact wave HP (1:1 conservation)`).toBe(hp);
+        if (!hasBoss) {
+          expect(ammo, `L${lvl.id} non-boss color ${c} ammo must equal exact bubble count`).toBe(cntByColor.get(c) ?? 0);
         }
       }
+      expect(sim.getPerColorConservationAudit().isExact, `L${lvl.id} initial conservation audit must be exact`).toBe(true);
+    }
+
+    // Dynamic full-playthrough per-tick invariant test on L1, L2, L3, L5(Boss), L7(Ice), L11(Garage):
+    for (const testLv of [1, 2, 3, 5, 7, 11]) {
+      const sim = new GameSim();
+      sim.startLevel(testLv, { buffs: computeWorkshopBuffs(5, 5) });
+      let steps = 0;
+      while (sim.phase === 'playing' && steps < 9000) {
+        if (steps % 8 === 0) {
+          const visible = sim.nodes.filter((n) => n.dist >= 35 && !sim.isNodeInTunnel(n));
+          const visibleColors = new Set(visible.map((n) => n.color));
+          const frontColors = visible.slice(0, 8).map((n) => n.color);
+          if (!sim.holdSlot && sim.getFreeSlotIndices().length === 0) {
+            const idleIdx = sim.slots.findIndex((s) => s !== null && s.level === 1 && !visibleColors.has(s.color));
+            if (idleIdx >= 0) sim.stashOrSwapSlot(idleIdx);
+          } else if (sim.holdSlot && (sim.holdSlot.level === 3 || frontColors.includes(sim.holdSlot.color)) && sim.getFreeSlotIndices().length > 0) {
+            sim.deployFromHold();
+          }
+          const chosen = pickSmartGridCannon(sim);
+          const freeSlots = sim.getFreeSlotIndices().length;
+          const anyFiring = sim.slots.some((s) => s !== null && (s.level === 3 || visibleColors.has(s.color)));
+          if (chosen && (freeSlots >= 2 || visibleColors.has(chosen.color) || !anyFiring || sim.dangerRatio > 0.65)) {
+            sim.deployGridCannon(chosen.id);
+          }
+        }
+        sim.tick(0.04);
+        const audit = sim.getPerColorConservationAudit();
+        expect(audit.isExact, `L${testLv} step ${steps} drifted: ${JSON.stringify(audit.diff)}`).toBe(true);
+        steps++;
+      }
+      expect(sim.phase, `L${testLv} must win cleanly without boosters`).toBe('won');
+      expect(sim.gridCannons.length, `L${testLv} must have ZERO leftover cannons on board at win`).toBe(0);
+      expect(sim.gridGarages.every((g) => g.queue.length === 0), `L${testLv} must have empty garages at win`).toBe(true);
+      expect(sim.slots.every((s) => s === null), `L${testLv} must have ZERO leftover blasters in slots at win`).toBe(true);
+      expect(sim.holdSlot, `L${testLv} must have empty VIP hold slot at win`).toBeNull();
+      expect(sim.poppedUnits).toBe(sim.totalUnitsInLevel);
+    }
+
+    // Dynamic mid-shot Booster reconciliation test (rainbow_clear + shuffle_queue + vip_airlift while shots are in flight):
+    const boosterSim = new GameSim();
+    boosterSim.startLevel(1, { buffs: computeWorkshopBuffs(3, 3) });
+    for (let step = 0; step < 300 && boosterSim.phase === 'playing'; step++) {
+      if (step % 10 === 0) {
+        const c = pickSmartGridCannon(boosterSim);
+        if (c && boosterSim.getFreeSlotIndices().length > 0) boosterSim.deployGridCannon(c.id);
+      }
+      if (step === 65) boosterSim.applyBooster('shuffle_queue');
+      if (step === 95) boosterSim.applyBooster('rainbow_clear');
+      if (step === 120) boosterSim.applyBooster('vip_airlift');
+      boosterSim.tick(0.04);
+      const audit = boosterSim.getPerColorConservationAudit();
+      expect(audit.isExact, `Booster test step ${step} drifted: ${JSON.stringify(audit.diff)}`).toBe(true);
     }
   });
 });
@@ -402,17 +474,15 @@ describe('SaveStore v1/v2->v3 Migration, Meta Systems & Workshop Economy Bounds'
       const spec = ch.buildLevelSpec();
       expect(spec.id).toBeGreaterThanOrEqual(100);
       expect(spec.gridPuzzle).toBeDefined();
-      if (!spec.bossColorSwitch) {
-        const hpByColor = new Map<string, number>();
-        for (const w of spec.wave) hpByColor.set(w.color, (hpByColor.get(w.color) ?? 0) + (w.hp ?? 1));
-        const ammoByColor = new Map<string, number>();
-        for (const c of spec.gridPuzzle!.cannons) ammoByColor.set(c.color, (ammoByColor.get(c.color) ?? 0) + c.ammo);
-        for (const g of spec.gridPuzzle!.garages ?? []) {
-          for (const q of g.queue) ammoByColor.set(q.color, (ammoByColor.get(q.color) ?? 0) + q.ammo);
-        }
-        for (const [c, hp] of hpByColor.entries()) {
-          expect(ammoByColor.get(c)).toBe(hp);
-        }
+      const hpByColor = new Map<string, number>();
+      for (const w of spec.wave) hpByColor.set(w.color, (hpByColor.get(w.color) ?? 0) + (w.hp ?? 1));
+      const ammoByColor = new Map<string, number>();
+      for (const c of spec.gridPuzzle!.cannons) ammoByColor.set(c.color, (ammoByColor.get(c.color) ?? 0) + c.ammo);
+      for (const g of spec.gridPuzzle!.garages ?? []) {
+        for (const q of g.queue) ammoByColor.set(q.color, (ammoByColor.get(q.color) ?? 0) + q.ammo);
+      }
+      for (const [c, hp] of hpByColor.entries()) {
+        expect(ammoByColor.get(c), `Daily ${ch.id} color ${c} must match 1:1`).toBe(hp);
       }
     }
 

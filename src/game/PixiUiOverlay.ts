@@ -718,45 +718,45 @@ export class PixiUiOverlay {
     leadSub.position.set(264, 210);
     panel.addChild(leadHeadline, leadSub);
 
-    // 3 Ultra-Scannable Visual Benefit Cards
+    // 3 Ultra-Scannable Visual Benefit Cards (100% aligned with strict 1:1 ammo conservation!)
     const benefits: Array<{ badge: string; title: string; desc: string; accent: number }> = isLv3
       ? [
           {
-            badge: '🌈 全色通杀',
-            title: '无视颜色与变色护盾',
-            desc: '场上任意颜色奶油怪和变色大王都能直接开火消灭',
+            badge: '🌈 三色融炮',
+            title: '3 台皇冠炮融合为超级独角兽',
+            desc: '保留全部 1:1 弹药池，自动对准场上对应颜色极速扫射',
             accent: 0x7b33e0,
           },
           {
-            badge: '💥 2× 溅射',
-            title: '双倍主伤 + 邻格彩虹溅射',
-            desc: '1 发打出 2 点破冰伤害并顺带溅射相邻奶油怪',
+            badge: '⚡ 3.4× 射速',
+            title: '超级彩虹连射 · 火力全开',
+            desc: '射速狂飙至 3.4 倍，瞬间压退整条奶油长龙化解危机',
             accent: 0xd93874,
           },
           {
             badge: `✨ 腾 ${freedSlots} 槽`,
-            title: `立腾 ${freedSlots} 个空位 + 白送 +${bonusAmmo} 发`,
-            desc: '合并弹药并额外赠弹，满槽危急时的绝地翻盘王牌',
+            title: `立腾 ${freedSlots} 个宝贵发射位`,
+            desc: '满槽危急时的绝地翻盘王牌，彻底释放棋盘疏通空间',
             accent: 0x168f64,
           },
         ]
       : [
           {
-            badge: '💥 威力 ×2',
-            title: '单发 2 倍伤害 · 一炮秒破冰壳',
-            desc: '1 发直接击碎 2 血晶糖冰壳怪，清怪效率直接翻倍',
+            badge: '⚡ 2.3× 射速',
+            title: '皇冠机枪极速连射 · 清屏飙升',
+            desc: '射速跃升至 2.3 倍，高速点射瞬间打出断链回撤效果',
             accent: 0xd93874,
           },
           {
             badge: `✨ 腾 ${freedSlots} 空槽`,
             title: `3 合 1 立腾 ${freedSlots} 个托盘空位`,
-            desc: '托盘快满时凑 3 合 1 瞬间解围，满槽也能救急合体',
+            desc: '托盘快满时凑 3 合 1 瞬间解围，满槽也能直接合体救急',
             accent: 0x168f64,
           },
           {
-            badge: `⚡ 赠 +${bonusAmmo} 发`,
-            title: shatteredFrost ? `白送 +${bonusAmmo} 发并震碎糖霜封槽！` : `额外白送 +${bonusAmmo} 发 + 极速连射`,
-            desc: '合并原有弹药还白送额外子弹，射速大幅提升横扫赛道',
+            badge: '🎯 1:1 聚合',
+            title: shatteredFrost ? '完整保留全弹药 + 瞬间震碎糖霜封槽！' : '三炮弹药 1:1 无损融合不浪费',
+            desc: '3 台同色炮全部弹数完美汇总，颗颗对齐上方对应奶油泡泡',
             accent: 0xc26e06,
           },
         ];
@@ -938,8 +938,9 @@ export class PixiUiOverlay {
 
     host.addChild(createIconSprite('pet_kitten_bubble', 154, this.vp.logicW * 0.5, py + 154));
 
+    const totalUnits = this.sim.totalUnitsInLevel || this.sim.totalNodesInLevel;
     const desc = makeText(
-      `第 ${levelId} 关已消除 ${this.sim.poppedCount}/${this.sim.totalNodesInLevel} 颗萌宠\n免费救援可立刻清退 38% 赛道并腾空 2 个托盘！`,
+      `第 ${levelId} 关已消除 ${this.sim.poppedUnits}/${totalUnits} 颗奶油泡\n免费救援可立刻清退 38% 赛道并腾空 2 个托盘！`,
       25,
       0x7c465c,
       true,
@@ -1848,16 +1849,18 @@ export class PixiUiOverlay {
       return;
     }
 
-    // Dirty-flagged Minimal Top Battle HUD updates (ZERO prose!)
+    // Dirty-flagged Minimal Top Battle HUD updates (100% aligned with exact bottom cannon ammo sum!)
     const lv = this.sim.levelSpec;
-    const hudKey = `${lv.id}:${this.sim.poppedCount}/${this.sim.totalNodesInLevel}`;
+    const totalUnits = this.sim.totalUnitsInLevel || this.sim.totalNodesInLevel;
+    const curUnits = Math.min(totalUnits, this.sim.poppedUnits);
+    const hudKey = `${lv.id}:${curUnits}/${totalUnits}`;
     if (hudKey !== this.lastHudKey) {
       this.lastHudKey = hudKey;
       const isDailyTrial = lv.id >= 100;
       this.hudLevelText.text = isDailyTrial ? `每日试炼` : `第 ${lv.id} 关`;
-      this.hudProgText.text = `${this.sim.poppedCount} / ${this.sim.totalNodesInLevel}`;
+      this.hudProgText.text = `${curUnits} / ${totalUnits}`;
 
-      const ratio = this.sim.totalNodesInLevel > 0 ? Math.min(1, this.sim.poppedCount / this.sim.totalNodesInLevel) : 0;
+      const ratio = totalUnits > 0 ? Math.min(1, curUnits / totalUnits) : 0;
       this.hudProgBarHost.removeChildren();
       this.hudProgBarHost.addChild(createGlazedBar(this.hudProgTrackX, this.hudProgTrackY, this.hudProgBarW, 24, ratio, 'rose'));
       for (const frac of [0.35, 0.7, 0.96]) {

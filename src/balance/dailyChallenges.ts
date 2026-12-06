@@ -39,11 +39,10 @@ function buildSpeedRollbackSpec(): LevelSpec {
   const wave: WaveItemSpec[] = [];
   for (const cl of clusters) {
     for (let i = 0; i < cl.n; i++) {
-      const isIce = Boolean(cl.ice && i % 2 === 0);
       wave.push({
         color: cl.c,
-        hp: isIce ? 2 : 1,
-        modifiers: isIce ? ['ice_shell'] : i === cl.n - 1 ? ['rainbow_charge'] : [],
+        hp: 1,
+        modifiers: i === cl.n - 1 ? ['rainbow_charge'] : [],
       });
     }
   }
@@ -109,11 +108,10 @@ function buildFrostBreakSpec(): LevelSpec {
   ];
   for (const seg of seq) {
     for (let i = 0; i < seg.n; i++) {
-      const ice = seg.ice && i % 2 === 0;
       wave.push({
         color: seg.c,
-        hp: ice ? 2 : 1,
-        modifiers: ice ? ['ice_shell'] : i === 0 ? ['rainbow_charge'] : [],
+        hp: 1,
+        modifiers: i === 0 ? ['rainbow_charge'] : [],
       });
     }
   }
@@ -171,10 +169,10 @@ function buildTwinBossTrialSpec(): LevelSpec {
   ];
   for (const p of prefix) {
     for (let i = 0; i < p.n; i++) {
-      wave.push({ color: p.c, hp: i % 3 === 0 ? 2 : 1, modifiers: i % 3 === 0 ? ['ice_shell'] : [] });
+      wave.push({ color: p.c, hp: 1, modifiers: [] });
     }
   }
-  wave.push({ color: 'purple', isBoss: true, hp: 24, modifiers: ['color_switch'] });
+  wave.push({ color: 'purple', isBoss: true, hp: 24, modifiers: [] });
   const mid: Array<{ c: PetColor; n: number }> = [
     { c: 'mint', n: 12 },
     { c: 'purple', n: 12 },
@@ -182,10 +180,10 @@ function buildTwinBossTrialSpec(): LevelSpec {
   ];
   for (const m of mid) {
     for (let i = 0; i < m.n; i++) {
-      wave.push({ color: m.c, hp: i % 3 === 1 ? 2 : 1, modifiers: i % 3 === 1 ? ['ice_shell'] : i === 5 ? ['rainbow_charge'] : [] });
+      wave.push({ color: m.c, hp: 1, modifiers: i === 5 ? ['rainbow_charge'] : [] });
     }
   }
-  wave.push({ color: 'gold', isBoss: true, hp: 28, modifiers: ['color_switch'] });
+  wave.push({ color: 'gold', isBoss: true, hp: 28, modifiers: [] });
   for (const c of ['blue', 'mint', 'purple', 'pink'] as PetColor[]) {
     for (let i = 0; i < 8; i++) wave.push({ color: c, hp: 1, modifiers: [] });
   }
@@ -225,7 +223,7 @@ function buildTwinBossTrialSpec(): LevelSpec {
     baseSpeed: 54,
     nodeSpacing: 50,
     frozenSlots: 1,
-    bossColorSwitch: true,
+    bossColorSwitch: false,
     wave,
     columns: [],
     gridPuzzle,

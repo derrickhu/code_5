@@ -1392,8 +1392,8 @@ export class HomeHubView {
           title: '当前工坊总加成',
           badge: `全 30 关生效`,
           lines: [
-            { text: `• 三合一皇冠机赠弹：+${buffs.lv2MergeBonusAmmo} 发`, color: 0xc82b68 },
-            { text: `• 独角兽射速提升：+${curSpeedPct}%`, color: 0x7338c8 },
+            { text: `• 三合一皇冠机射速提升：+${curSpeedPct}%`, color: 0xc82b68 },
+            { text: `• 独角兽彩虹炮射速提升：+${curSpeedPct}%`, color: 0x7338c8 },
             { text: `• 危急末段自动缓速：${curSlowPct}%`, color: 0x1a825b },
             { text: `• 开局幸运顺色率：${curLuckyPct}%`, color: 0xb85e04 },
           ],
@@ -1521,15 +1521,13 @@ export class HomeHubView {
     };
 
     const nextSpeedPct = Math.round((1 - nextB.lv3FireRateMul) * 100);
-    const ammoChanged = nextB.lv2MergeBonusAmmo > buffs.lv2MergeBonusAmmo;
+    const nextLuckyPct = Math.round(nextB.openingLuckyChance * 100);
     buildTrackCard({
       y: jarY + 324,
       icon: 'icon_workshop_badge',
       title: '泡泡火力',
       lv: this.save.data.blasterChargeLv,
-      metricLine: ammoChanged
-        ? `合体赠弹 +${buffs.lv2MergeBonusAmmo} → +${nextB.lv2MergeBonusAmmo}   ·   射速 +${nextSpeedPct}%`
-        : `合体赠弹 +${buffs.lv2MergeBonusAmmo}   ·   射速 +${curSpeedPct}% → +${nextSpeedPct}%`,
+      metricLine: `合体射速 +${curSpeedPct}% → +${nextSpeedPct}%   ·   顺色 +${nextLuckyPct}%`,
       cost: costB,
       barTheme: 'rose',
       accent: 0xc82b68,

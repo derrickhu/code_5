@@ -192,33 +192,26 @@ function buildWaveFromRuns(
 ): WaveItemSpec[] {
   const list: WaveItemSpec[] = [];
   const rng = opts.rng ?? (() => 0.99);
-  const iceR = opts.iceShellRatio ?? 0;
-  const heavyR = opts.heavyArmorRatio ?? 0;
   const rainR = opts.rainbowRatio ?? 0;
   for (const [color, count] of runs) {
     for (let i = 0; i < count; i++) {
       const modifiers: NodeModifier[] = [];
-      let hp = 1;
-      if (heavyR > 0 && list.length >= 6 && rng() < heavyR) {
-        modifiers.push('ice_shell');
-        hp = 3;
-      } else if (iceR > 0 && list.length >= 4 && rng() < iceR) {
-        modifiers.push('ice_shell');
-        hp = 2;
-      } else if (rainR > 0 && list.length >= 3 && rng() < rainR) {
+      // Iron Law of 1:1 Parity: EVERY normal cream bubble is strictly 1 HP (1 bubble = 1 cannon ammo!)
+      if (rainR > 0 && list.length >= 3 && rng() < rainR) {
         modifiers.push('rainbow_charge');
       }
-      list.push({ color, hp, modifiers: modifiers.length > 0 ? modifiers : undefined });
+      list.push({ color, hp: 1, modifiers: modifiers.length > 0 ? modifiers : undefined });
     }
   }
   const sorted = [...(opts.bosses ?? [])].sort((a, b) => b.afterIndex - a.afterIndex);
   for (const b of sorted) {
     const idx = Math.max(0, Math.min(list.length, b.afterIndex));
+    // Fixed-color Giant Boss: exact deterministic per-color ammo parity (ZERO 1.35x fake surplus!)
     list.splice(idx, 0, {
       color: b.color,
       isBoss: true,
       hp: b.hp,
-      modifiers: b.colorSwitch ? ['color_switch'] : undefined,
+      modifiers: undefined,
     });
   }
   for (const bm of opts.bombs ?? []) {
@@ -258,53 +251,48 @@ function generateSeededLevel(levelId: number): LevelSpec {
 
   // ==================== L1–L10 HAND-CRAFTED GOLDEN HOOK & 7-MECHANIC ESCALATION ====================
   if (levelId === 1) {
-    // L1: Lush 72-pet / 86-HP vibrant opener + hand-crafted 4x4 14-cannon Grid!
-    // Exact 1:1 parity: Pink=36 (6x6), Blue=30 (5x6), Gold=20 (7+7+6) => Total 86 === 86!
-    // Row 0 has 3 outward Pink cannons -> First 3 taps trigger an instant 3-in-1 Pink Crown Merge!
+    // L1: Lush 72-bubble (ALL 1-HP!) vibrant opener + hand-crafted 4x4 14-cannon Grid!
+    // STRICT 1:1 BUBBLE-TO-AMMO PARITY:
+    //   Pink = 28 bubbles (12+11+5) === 6+6+6+5+5 = 28 ammo (Row 0 instant 3-in-1 Pink Crown = 18!)
+    //   Blue = 24 bubbles (10+9+5)  === 5+5+5+5+4 = 24 ammo
+    //   Gold = 20 bubbles (10+10)   === 5+5+5+5   = 20 ammo
+    //   TOTAL = 72 bubbles === 72 ammo (ZERO leftover cannons at victory!)
     const wave: WaveItemSpec[] = [
-      ...buildWaveFromRuns([['pink', 6]]),
-      { color: 'pink', hp: 2, modifiers: ['ice_shell'] },
-      { color: 'pink', hp: 2, modifiers: ['ice_shell'] },
-      { color: 'pink', hp: 2, modifiers: ['ice_shell'] },
+      ...buildWaveFromRuns([['pink', 12]]),
       { color: 'blue', hp: 1, modifiers: ['bomb_timer'], bombTimer: 16 },
-      ...buildWaveFromRuns([['blue', 6], ['gold', 6], ['pink', 6]]),
-      { color: 'pink', hp: 2, modifiers: ['ice_shell'] },
-      { color: 'pink', hp: 2, modifiers: ['ice_shell'] },
-      { color: 'blue', hp: 2, modifiers: ['ice_shell'] },
-      { color: 'blue', hp: 2, modifiers: ['ice_shell'] },
-      ...buildWaveFromRuns([['blue', 6], ['gold', 7], ['pink', 5]]),
-      { color: 'pink', hp: 2, modifiers: ['ice_shell'] },
-      { color: 'pink', hp: 2, modifiers: ['ice_shell'] },
-      { color: 'pink', hp: 2, modifiers: ['ice_shell'] },
-      { color: 'blue', hp: 2, modifiers: ['ice_shell'] },
-      { color: 'blue', hp: 2, modifiers: ['ice_shell'] },
-      { color: 'blue', hp: 2, modifiers: ['ice_shell'] },
-      { color: 'blue', hp: 2, modifiers: ['ice_shell'] },
-      ...buildWaveFromRuns([['pink', 3], ['blue', 5], ['gold', 7]]),
+      ...buildWaveFromRuns([
+        ['blue', 9],
+        ['gold', 10],
+        ['pink', 11],
+        ['blue', 9],
+        ['gold', 10],
+        ['pink', 5],
+        ['blue', 5],
+      ]),
     ];
 
     const gridPuzzle: GridPuzzleSpec = {
       rows: 4,
       cols: 4,
       cannons: [
-        // Row 0 — 3 outward Pink cannons for instant 3-in-1 Pink Crown joy!
+        // Row 0 — 3 outward Pink cannons for instant 3-in-1 Pink Crown joy (6+6+6 = 18)!
         { color: 'pink', ammo: 6, row: 0, col: 0, dir: 'up', length: 1 },
         { color: 'pink', ammo: 6, row: 0, col: 1, dir: 'up', length: 1 },
         { color: 'pink', ammo: 6, row: 0, col: 2, dir: 'up', length: 1 },
-        { color: 'blue', ammo: 6, row: 0, col: 3, dir: 'right', length: 1 },
+        { color: 'blue', ammo: 5, row: 0, col: 3, dir: 'right', length: 1 },
         // Row 1 — introduces vertical arrow unblocking behind Row 0
-        { color: 'blue', ammo: 6, row: 1, col: 0, dir: 'left', length: 1 },
-        { color: 'gold', ammo: 7, row: 1, col: 1, dir: 'up', length: 1 },
-        { color: 'pink', ammo: 6, row: 1, col: 2, dir: 'up', length: 1 },
-        { color: 'gold', ammo: 7, row: 1, col: 3, dir: 'right', length: 1 },
+        { color: 'blue', ammo: 5, row: 1, col: 0, dir: 'left', length: 1 },
+        { color: 'gold', ammo: 5, row: 1, col: 1, dir: 'up', length: 1 },
+        { color: 'pink', ammo: 5, row: 1, col: 2, dir: 'up', length: 1 },
+        { color: 'gold', ammo: 5, row: 1, col: 3, dir: 'right', length: 1 },
         // Row 2 — 2-layer peeling satisfaction
-        { color: 'blue', ammo: 6, row: 2, col: 0, dir: 'left', length: 1 },
-        { color: 'pink', ammo: 6, row: 2, col: 1, dir: 'up', length: 1 },
-        { color: 'blue', ammo: 6, row: 2, col: 2, dir: 'up', length: 1 },
-        { color: 'pink', ammo: 6, row: 2, col: 3, dir: 'right', length: 1 },
+        { color: 'blue', ammo: 5, row: 2, col: 0, dir: 'left', length: 1 },
+        { color: 'pink', ammo: 5, row: 2, col: 1, dir: 'up', length: 1 },
+        { color: 'blue', ammo: 5, row: 2, col: 2, dir: 'up', length: 1 },
+        { color: 'gold', ammo: 5, row: 2, col: 3, dir: 'right', length: 1 },
         // Row 3 — sleek shield silhouette base
-        { color: 'gold', ammo: 6, row: 3, col: 1, dir: 'up', length: 1 },
-        { color: 'blue', ammo: 6, row: 3, col: 2, dir: 'down', length: 1 },
+        { color: 'gold', ammo: 5, row: 3, col: 1, dir: 'up', length: 1 },
+        { color: 'blue', ammo: 4, row: 3, col: 2, dir: 'down', length: 1 },
       ],
     };
 
@@ -542,7 +530,7 @@ function generateSeededLevel(levelId: number): LevelSpec {
       subtitle: '第1章大王决战！移开旁炮揭晓❓盲盒，斩杀34血狂暴王！',
       colors: ['pink', 'blue', 'gold', 'mint', 'purple'],
       columnCount: 4,
-      baseSpeed: 82,
+      baseSpeed: 94,
       nodeSpacing: 50,
       frozenSlots: 1,
       bossColorSwitch: false,
@@ -782,7 +770,7 @@ function generateSeededLevel(levelId: number): LevelSpec {
       baseSpeed: 82,
       nodeSpacing: 50,
       frozenSlots: 1,
-      bossColorSwitch: true,
+      bossColorSwitch: false,
       wave,
       columns: [],
       gridPuzzle,
@@ -869,21 +857,19 @@ function generateSeededLevel(levelId: number): LevelSpec {
   const waveLen = Math.round(baseNodes * roleNodeMul[role]);
 
   const baseSpd = 56 + (effectiveCh - 3) * 2.5;
-  const roleSpdAdd: Record<LevelRole, number> = { warmup: 0, flow: 6, pressure: 36, boss: 27, fiesta: -20 };
+  const roleSpdAdd: Record<LevelRole, number> = { warmup: 0, flow: 6, pressure: 36, boss: effectiveCh >= 6 ? 11 : 16, fiesta: -20 };
   const speed = Math.min(94, Math.round((baseSpd + roleSpdAdd[role]) * 10) / 10);
 
-  const roleEntropy: Record<LevelRole, number> = { warmup: 0.34, flow: 0.44, pressure: 0.64, boss: 0.68, fiesta: 0.10 };
-  const depthEntropy = Math.min(0.72, Math.round((roleEntropy[role] + Math.max(0, effectiveCh - 3) * 0.02) * 100) / 100);
+  const roleEntropy: Record<LevelRole, number> = { warmup: 0.34, flow: 0.44, pressure: 0.64, boss: 0.62, fiesta: 0.10 };
+  const depthEntropy = Math.min(0.68, Math.round((roleEntropy[role] + Math.max(0, effectiveCh - 3) * 0.015) * 100) / 100);
 
-  const iceRatio = role === 'fiesta' ? 0.10 : role === 'warmup' ? chapter.iceShellRatio * 0.72 : chapter.iceShellRatio * 0.90;
-  const heavyRatio = role === 'fiesta' ? 0.02 : role === 'warmup' ? chapter.heavyArmorRatio * 0.55 : chapter.heavyArmorRatio * 0.80;
   const frozenSlots =
     role === 'fiesta'
       ? 0
       : role === 'boss' || role === 'pressure' || (role === 'flow' && effectiveCh >= 4)
         ? chapter.frozenSlotsOnPressure
         : 0;
-  const bossColorSwitch = chapter.bossColorSwitch && role === 'boss';
+  const bossColorSwitch = false;
 
   // Color-phased wave: Single-Color Act-1 Vanguard covers FULL visible track + buffer on Pressure/Boss (true Pigeonhole Slot-Jam!)
   const wave: WaveItemSpec[] = [];
@@ -902,7 +888,7 @@ function generateSeededLevel(levelId: number): LevelSpec {
   let rem = waveLen;
   let idx = 0;
   let fiColorIdx = 0;
-  const act1Cutoff = role === 'pressure' ? 96 : role === 'boss' ? 88 : role === 'flow' ? 40 : 34;
+  const act1Cutoff = role === 'pressure' ? 96 : role === 'boss' ? (effectiveCh >= 6 ? 56 : 68) : role === 'flow' ? 40 : 34;
   const usedColors = new Set<PetColor>();
 
   while (rem > 0) {
@@ -924,17 +910,11 @@ function generateSeededLevel(levelId: number): LevelSpec {
     usedColors.add(color);
     for (let k = 0; k < run; k++) {
       const modifiers: NodeModifier[] = [];
-      let hp = 1;
-      if (rng() < heavyRatio && idx >= 8) {
-        modifiers.push('ice_shell');
-        hp = 3;
-      } else if (rng() < iceRatio && idx >= 5) {
-        modifiers.push('ice_shell');
-        hp = 2;
-      } else if (rng() < chapter.rainbowChargeRatio) {
+      // Iron Law of 1:1 Parity: EVERY normal cream bubble is strictly 1 HP (1 bubble = 1 cannon ammo!)
+      if (rng() < chapter.rainbowChargeRatio) {
         modifiers.push('rainbow_charge');
       }
-      wave.push({ color, hp, modifiers: modifiers.length > 0 ? modifiers : undefined });
+      wave.push({ color, hp: 1, modifiers: modifiers.length > 0 ? modifiers : undefined });
       idx++;
       rem--;
     }
@@ -945,7 +925,7 @@ function generateSeededLevel(levelId: number): LevelSpec {
   for (let b = 0; b < bossCount; b++) {
     const posI = Math.min(wave.length, Math.max(12, Math.floor(wave.length * (0.28 + 0.34 * b))));
     const bc = (b === 0 ? act1Pal : act2Pal)[Math.floor(rng() * (b === 0 ? act1Pal : act2Pal).length)];
-    const mods: NodeModifier[] = bossColorSwitch && b === bossCount - 1 ? ['color_switch'] : [];
+    const mods: NodeModifier[] = [];
     wave.splice(posI, 0, { color: bc, isBoss: true, hp: bossHp, modifiers: mods.length > 0 ? mods : undefined });
   }
 
@@ -968,7 +948,7 @@ function generateSeededLevel(levelId: number): LevelSpec {
   const mysteryCount = role === 'fiesta' ? 0 : Math.min(7, 3 + (effectiveCh - 2));
   const iceCount = role === 'fiesta' ? 0 : Math.min(6, 3 + Math.floor((effectiveCh - 2) / 1.5));
   const linkedPairs = role === 'fiesta' ? 0 : role === 'boss' || role === 'pressure' ? 3 : 2;
-  const padlockCount = levelId < 13 || role === 'fiesta' ? 0 : role === 'boss' && effectiveCh >= 5 ? 2 : 1;
+  const padlockCount = levelId < 13 || role === 'fiesta' ? 0 : 1;
 
   if (padlockCount > 0) {
     const keySpots = [12, 46, 88].slice(0, padlockCount + 1);
@@ -988,7 +968,7 @@ function generateSeededLevel(levelId: number): LevelSpec {
     garageCount,
     mysteryCount,
     iceCount,
-    iceSteps: effectiveCh >= 5 ? 4 : 3,
+    iceSteps: 3,
     linkedPairs,
     padlockCount,
     depthEntropy,

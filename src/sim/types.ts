@@ -167,6 +167,8 @@ export interface ActiveBlaster {
   level: BlasterLevel;
   ammo: number;
   maxAmmo: number;
+  /** Optional per-color exact shot budget for Lv.3 Rainbow Unicorn (preserves strict 1:1 per-color conservation!) */
+  colorPool?: Partial<Record<PetColor, number>>;
   fireCooldown: number;
   recoil: number;
   popIn: number;
@@ -316,8 +318,10 @@ export interface DiyCharmSpec {
 }
 
 export interface WorkshopBuffs {
-  lv2MergeBonusAmmo: number; // +6 -> +10
-  lv3FireRateMul: number;    // 1.0 -> 0.84 (faster!)
+  /** Retained at 0 under strict 1:1 ammo conservation (zero phantom ammo!) */
+  lv2MergeBonusAmmo: number;
+  lv2FireRateMul: number;       // 1.0 -> 0.72 (faster Lv.2 Crown Gatling!)
+  lv3FireRateMul: number;       // 1.0 -> 0.72 (faster Lv.3 Unicorn!)
   dangerSlowdownFactor: number; // 0.72 -> 0.60
   openingLuckyChance: number;   // 0 -> 0.28
 }

@@ -8,7 +8,7 @@ import {
  * - 独立微信小游戏 AppID：wxea7d98de649f5f58（AppSecret 严格仅驻留服务端 CloudBase publish-auth / game-analysis 环境变量）
  * - 通用 CloudBase 主备域名、publish-auth、analytics-ingest 与 GameManage 协议全部由统一包 @gp/publish-sdk 维护。
  */
-export const APP_BUILD_VERSION = '2.0.1';
+export const APP_BUILD_VERSION = '2.0.2';
 export const GAME_DISPLAY_NAME = '奶油捏捏消';
 export const COPYRIGHT_OWNER = '深圳幸运呱科技有限公司';
 

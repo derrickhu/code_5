@@ -5,6 +5,7 @@
  * 6 大机制策略图鉴、关卡难度/障碍标签解析、店主段位体系。
  */
 import type { LevelRole, LevelSpec } from '../sim/types';
+import { resolveWaveItemHp } from '../sim/gridBuilder';
 
 export type TacticalBoosterKey = 'vip_airlift' | 'shuffle_queue' | 'rainbow_clear' | 'bonus_slot';
 
@@ -305,7 +306,7 @@ export function getLevelIntelSummary(spec: LevelSpec): LevelIntelSummary {
     if (spec.columnCount === 4) tags.push('4列掘进');
   }
 
-  const totalHp = spec.wave.reduce((acc, w) => acc + (w.hp ?? (w.isBoss ? 18 : 1)), 0);
+  const totalHp = spec.wave.reduce((acc, w) => acc + resolveWaveItemHp(w), 0);
   let ammoMax = 6;
   if (spec.gridPuzzle) {
     for (const c of spec.gridPuzzle.cannons) ammoMax = Math.max(ammoMax, c.ammo);

@@ -911,7 +911,7 @@ export class BoardRenderer {
         const slotPos = getShelfSlotPosition(ev.slotIndex, this.sim.maxSlots);
         this.spawnJellyBurst(ev.x, ev.y, 0xffe478, 12, 'sparkle');
         this.spawnShockRing(slotPos.x, slotPos.y, 96, 0xffe478);
-        this.spawnBanner(slotPos.x, slotPos.y - 54, `+${ev.bonusAmmo}`, 0xfff4a8);
+        this.spawnBanner(slotPos.x, slotPos.y - 54, '⚡ 极速狂飙!', 0xfff4a8);
       } else if (ev.type === 'boss_color_switch') {
         const meta = COLOR_META[ev.newColor];
         this.spawnShockRing(ev.x, ev.y, 115, meta.hex);
@@ -938,7 +938,7 @@ export class BoardRenderer {
         this.spawnShockRing(ev.x, ev.y, 210, 0xff9f1c);
         this.spawnShockRing(ev.x, ev.y, 130, 0xffe478);
         this.spawnJellyBurst(ev.x, ev.y, 0xffb703, 24, 'sparkle');
-        this.spawnBanner(ev.x, ev.y - 46, ev.splashKills > 0 ? `💥 连爆 +${ev.splashKills}` : '💥 拆弹!', 0xfff3a8);
+        this.spawnBanner(ev.x, ev.y - 46, '💥 拆弹巨退!', 0xfff3a8);
       } else if (ev.type === 'bomb_explode') {
         vibrateLight(45);
         this.shakeTrauma = Math.min(1, this.shakeTrauma + 0.80);
@@ -981,11 +981,11 @@ export class BoardRenderer {
         this.spawnShockRing(targetPos.x, targetPos.y, isLv3 ? 148 : 112, meta.hex);
         this.spawnJellyBurst(targetPos.x, targetPos.y, isLv3 ? 0xffe478 : meta.hex, isLv3 ? 28 : 20, 'sparkle');
         if (isLv3) {
-          this.showEvoCallout('🌈 独角兽彩虹炮觉醒', `全色通杀 · 2×伤害 · +${ev.bonusAmmo}发`, true);
+          this.showEvoCallout('🌈 独角兽彩虹炮觉醒', `3.4× 极速连射 · 腾${ev.freedSlots}槽`, true);
         } else {
           this.showEvoCallout(
             `♛ 3合1 ${meta.shortColor}皇冠炮`,
-            `2×破冰伤害 · +${ev.bonusAmmo}发 · 腾${ev.freedSlots}槽${ev.shatteredFrost ? ' + 破冰!' : ''}`,
+            `2.3× 极速连射 · 腾${ev.freedSlots}槽${ev.shatteredFrost ? ' + 破冰!' : ''}`,
             false,
           );
         }

@@ -1,6 +1,6 @@
 import { getLevelSpec } from '../balance/chapters';
 import { computeWorkshopBuffs } from '../balance/workshop';
-import { findGridBlocker, getDirDelta, getSpecCells } from './gridBuilder';
+import { findGridBlocker, getDirDelta, getSpecCells, resolveWaveItemHp } from './gridBuilder';
 import { getShelfSlotPosition, getTrackTopology, TrackSpline } from './spline';
 import type {
   ActiveBlaster,
@@ -31,11 +31,12 @@ export interface SimConfig {
 export const DEFAULT_SIM_CONFIG: SimConfig = {
   baseSlots: 4,
   maxBonusSlots: 6,
-  // Juicy, readable shot cadence for rich 40s-155s multi-wave puzzle battles:
-  lv1FireInterval: 0.68,
-  lv2FireInterval: 0.44,
-  lv3FireInterval: 0.30,
-  shotDuration: 0.19,
+  // Juicy, readable shot cadence for rich 40s-155s multi-wave puzzle battles
+  // Strict 1:1 conservation: Lv.2 Crown & Lv.3 Unicorn reward merges with blistering 2.3x / 3.4x rapid-fire + 2 freed slots!
+  lv1FireInterval: 0.64,
+  lv2FireInterval: 0.28,
+  lv3FireInterval: 0.19,
+  shotDuration: 0.18,
 };
 
 export interface StartLevelOptions {
@@ -75,6 +76,13 @@ export class GameSim {
   nodes: SquishyNode[] = [];
   totalNodesInLevel = 0;
   poppedCount = 0;
+  /** Exact total HP units in level (=== total bottom cannon ammo on ALL 30 levels; === totalNodesInLevel on all non-boss levels!) */
+  totalUnitsInLevel = 0;
+  poppedUnits = 0;
+  /** Temporary hyper-fire overdrive timer (sec) triggered by popping Rainbow Star pets (strict 1:1 conservation, zero phantom ammo!) */
+  overdriveTimer = 0;
+  /** Temporary track freeze-slowdown timer (sec) triggered by defusing Ticking Bombs! */
+  bombSlowTimer = 0;
 
   slots: Array<ActiveBlaster | null> = [null, null, null, null];
   /** Leftmost Gold VIP Hold Bay: tap any firing cannon to stash/swap, or VIP Airlift any blocked grid cannon straight in! */
@@ -167,6 +175,8 @@ export class GameSim {
     this.slotJamTimer = 0;
     this.dangerAlerted = false;
     this.hitStopTimer = 0;
+    this.overdriveTimer = 0;
+    this.bombSlowTimer = 0;
     this.eventQueue = [];
 
     const baseMelt = levelId >= 8 ? 26 : 20;
@@ -189,7 +199,7 @@ export class GameSim {
     this.nodes = this.levelSpec.wave.map((item, idx) => {
       const dist = leadStart - idx * spacing;
       const mods = item.modifiers ? [...item.modifiers] : [];
-      const maxHp = item.hp ?? (item.isBoss ? 8 : mods.includes('ice_shell') ? 2 : 1);
+      const maxHp = resolveWaveItemHp(item);
       const bombT = mods.includes('bomb_timer') ? (item.bombTimer ?? 11) : undefined;
       return {
         id: this.nextId++,
@@ -211,7 +221,9 @@ export class GameSim {
       };
     });
     this.totalNodesInLevel = this.nodes.length;
+    this.totalUnitsInLevel = this.nodes.reduce((sum, n) => sum + n.maxHp, 0);
     this.poppedCount = 0;
+    this.poppedUnits = 0;
 
     // Initialize v2.0.0 2D Arrow-Unblocking Cannon Grid when `spec.gridPuzzle` is provided!
     if (spec.gridPuzzle) {
@@ -638,13 +650,13 @@ export class GameSim {
       const matching = this.slots.filter((s): s is ActiveBlaster => s !== null && s.level === 1 && s.color === held.color);
       const keep = matching[0];
       const consumed = matching[1];
-      const bonusAmmo = this.buffs.lv2MergeBonusAmmo + 2;
-      const totalAmmo = Math.max(18, keep.ammo + consumed.ammo + held.ammo + bonusAmmo);
+      const bonusAmmo = 0;
+      const totalAmmo = keep.ammo + consumed.ammo + held.ammo;
       keep.level = 2;
       keep.ammo = totalAmmo;
       keep.maxAmmo = totalAmmo;
       keep.popIn = 1.38;
-      keep.fireCooldown = 0.06;
+      keep.fireCooldown = 0.05;
       this.slots[consumed.slotIndex] = null;
       this.holdSlot = null;
       this.mergesThisLevel++;
@@ -661,7 +673,7 @@ export class GameSim {
         color: keep.color,
         freedSlots: 2,
         bonusAmmo,
-        damagePerShot: 2,
+        damagePerShot: 1,
         shatteredFrost,
       });
       this.tryResolveMerges();
@@ -810,14 +822,14 @@ export class GameSim {
     const col = this.columns[colIndex];
     const front = col[0];
 
-    // Special case: Ribbon Twin-Blaster deploys top 2 together with +2 bonus ammo each!
+    // Special case: Ribbon Twin-Blaster deploys top 2 together simultaneously (strict 1:1 ammo conservation)!
     if (front.ribbonLinkedNext && col.length >= 2) {
       const a = col.shift()!;
       const b = col.shift()!;
       a.ribbonLinkedNext = false;
       b.mysteryHidden = false;
-      this.placeOrRescueMerge(a, colIndex, 2, true);
-      this.placeOrRescueMerge(b, colIndex, 2, true);
+      this.placeOrRescueMerge(a, colIndex, 0, true);
+      this.placeOrRescueMerge(b, colIndex, 0, true);
       this.revealTopIfMystery(colIndex);
       this.tickOtherColumnLocks(colIndex);
       this.tryResolveMerges();
@@ -869,13 +881,13 @@ export class GameSim {
     if (matching.length >= 2) {
       const keep = matching[0];
       const consumed = matching[1];
-      const bonusAmmo = this.buffs.lv2MergeBonusAmmo + 2;
-      const totalAmmo = Math.max(18, keep.ammo + consumed.ammo + ammo + bonusAmmo);
+      const bonusAmmo = 0;
+      const totalAmmo = keep.ammo + consumed.ammo + ammo;
       keep.level = 2;
       keep.ammo = totalAmmo;
       keep.maxAmmo = totalAmmo;
       keep.popIn = 1.38;
-      keep.fireCooldown = 0.06;
+      keep.fireCooldown = 0.05;
       this.slots[consumed.slotIndex] = null;
       this.mergesThisLevel++;
       this.hitStopTimer = Math.max(this.hitStopTimer, 0.14);
@@ -890,7 +902,7 @@ export class GameSim {
         color: keep.color,
         freedSlots: 2,
         bonusAmmo,
-        damagePerShot: 2,
+        damagePerShot: 1,
         shatteredFrost,
       });
       return true;
@@ -925,13 +937,13 @@ export class GameSim {
       for (const [color, group] of byColor.entries()) {
         if (group.length >= 3) {
           const [a, b, c] = group;
-          const bonusAmmo = this.buffs.lv2MergeBonusAmmo + 2;
-          const totalAmmo = Math.max(18, a.ammo + b.ammo + c.ammo + bonusAmmo);
+          const bonusAmmo = 0;
+          const totalAmmo = a.ammo + b.ammo + c.ammo;
           a.level = 2;
           a.ammo = totalAmmo;
           a.maxAmmo = totalAmmo;
           a.popIn = 1.42;
-          a.fireCooldown = 0.06;
+          a.fireCooldown = 0.05;
           this.slots[b.slotIndex] = null;
           this.slots[c.slotIndex] = null;
           this.mergesThisLevel++;
@@ -947,7 +959,7 @@ export class GameSim {
             color,
             freedSlots: 2,
             bonusAmmo,
-            damagePerShot: 2,
+            damagePerShot: 1,
             shatteredFrost,
           });
           mergedAny = true;
@@ -957,17 +969,29 @@ export class GameSim {
       }
       if (keepChecking) continue;
 
-      // 2) 3x Lv.2 (any color!) -> Lv.3 Ultimate Rainbow Unicorn Mega Cannon (2 dmg + 1 splash, pierces ALL colors & Boss shields!)
+      // 2) 3x Lv.2 -> Lv.3 Ultimate Rainbow Unicorn Mega Cannon (strict per-color exact shot pool, 3.4x rapid-fire!)
       const lv2s = this.slots.filter((s): s is ActiveBlaster => s !== null && s.level === 2);
       if (lv2s.length >= 3) {
         const [a, b, c] = lv2s;
-        const bonusAmmo = 10;
-        const totalAmmo = Math.max(26, a.ammo + b.ammo + c.ammo + bonusAmmo);
+        const bonusAmmo = 0;
+        const colorPool: Partial<Record<PetColor, number>> = {};
+        for (const src of [a, b, c]) {
+          if (src.colorPool) {
+            for (const [ck, cv] of Object.entries(src.colorPool)) {
+              const col = ck as PetColor;
+              colorPool[col] = (colorPool[col] ?? 0) + (cv ?? 0);
+            }
+          } else {
+            colorPool[src.color] = (colorPool[src.color] ?? 0) + src.ammo;
+          }
+        }
+        const totalAmmo = a.ammo + b.ammo + c.ammo;
         a.level = 3;
         a.ammo = totalAmmo;
         a.maxAmmo = totalAmmo;
+        a.colorPool = colorPool;
         a.popIn = 1.55;
-        a.fireCooldown = 0.05;
+        a.fireCooldown = 0.04;
         this.slots[b.slotIndex] = null;
         this.slots[c.slotIndex] = null;
         this.mergesThisLevel++;
@@ -983,7 +1007,7 @@ export class GameSim {
           color: a.color,
           freedSlots: 2,
           bonusAmmo,
-          damagePerShot: 2,
+          damagePerShot: 1,
           shatteredFrost,
         });
         mergedAny = true;
@@ -994,6 +1018,110 @@ export class GameSim {
     return mergedAny;
   }
 
+  /**
+   * Booster Reconciliation Helper (Strict 1:1 Conservation):
+   * Whenever a Booster (`rainbow_clear` / `rescue_revive`) clears `amount` HP of `color` on the upper track,
+   * first absorb any orphaned in-flight shots whose targets were removed/over-damaged, then trim the exact
+   * remaining `amount` of ammo from the deepest matching garages / cannons / active slots so the bottom board
+   * NEVER ends up with stranded surplus ammo or orphaned shots!
+   */
+  private reconcileAmmoTrim(color: PetColor, amount: number): void {
+    let rem = Math.max(0, Math.round(amount));
+    if (rem <= 0) return;
+
+    // 0. Absorb any in-flight shots of this color whose target no longer exists or has less HP than pending shots
+    const liveHpByNode = new Map<number, number>();
+    for (const n of this.nodes) {
+      if (n.hp > 0) liveHpByNode.set(n.id, n.hp);
+    }
+    const keptShots: BubbleShot[] = [];
+    for (const sh of this.shots) {
+      if (sh.color === color && rem > 0) {
+        const availNodeHp = liveHpByNode.get(sh.targetId) ?? 0;
+        if (availNodeHp <= 0) {
+          rem -= Math.min(rem, sh.damage);
+          continue; // drop orphaned shot instead of letting it fizzle
+        }
+        liveHpByNode.set(sh.targetId, availNodeHp - sh.damage);
+      }
+      keptShots.push(sh);
+    }
+    this.shots = keptShots;
+    if (rem <= 0) return;
+
+    // 1. Trim from underground garage queues first (deepest unseen reserves)
+    for (const g of this.gridGarages) {
+      for (let i = g.queue.length - 1; i >= 0 && rem > 0; i--) {
+        if (g.queue[i].color !== color) continue;
+        const take = Math.min(rem, g.queue[i].ammo);
+        g.queue[i].ammo -= take;
+        rem -= take;
+        if (g.queue[i].ammo <= 0) g.queue.splice(i, 1);
+      }
+    }
+
+    // 2. Trim from deepest (rear-most) grid cannons of matching color
+    for (let i = this.gridCannons.length - 1; i >= 0 && rem > 0; i--) {
+      const c = this.gridCannons[i];
+      if (c.color !== color) continue;
+      const take = Math.min(rem, c.ammo);
+      c.ammo -= take;
+      rem -= take;
+      if (c.ammo <= 0) {
+        if (c.linkedId !== null) {
+          const p = this.gridCannons.find((x) => x.id === c.linkedId);
+          if (p) p.linkedId = null;
+        }
+        const vacated = getSpecCells(c);
+        this.gridCannons.splice(i, 1);
+        this.afterGridVacated(vacated, false);
+      }
+    }
+
+    // 3. Trim from legacy columns (if in non-grid mode)
+    for (const col of this.columns) {
+      for (let i = col.length - 1; i >= 0 && rem > 0; i--) {
+        if (col[i].color !== color) continue;
+        const take = Math.min(rem, col[i].ammo);
+        col[i].ammo -= take;
+        rem -= take;
+        if (col[i].ammo <= 0) col.splice(i, 1);
+      }
+    }
+
+    // 4. Trim from VIP hold slot / active shelf blasters
+    const trimBlaster = (b: ActiveBlaster | null): boolean => {
+      if (!b || rem <= 0) return false;
+      if (b.level === 3 && b.colorPool) {
+        const avail = b.colorPool[color] ?? 0;
+        if (avail > 0) {
+          const take = Math.min(rem, avail, b.ammo);
+          b.colorPool[color] = avail - take;
+          b.ammo -= take;
+          rem -= take;
+          return b.ammo <= 0;
+        }
+        return false;
+      }
+      if (b.color !== color) return false;
+      const take = Math.min(rem, b.ammo);
+      b.ammo -= take;
+      rem -= take;
+      return b.ammo <= 0;
+    };
+
+    if (this.holdSlot && trimBlaster(this.holdSlot)) {
+      this.holdSlot = null;
+    }
+    for (let i = this.slots.length - 1; i >= 0 && rem > 0; i--) {
+      const b = this.slots[i];
+      if (b && trimBlaster(b)) {
+        this.slots[i] = null;
+        this.eventQueue.push({ type: 'blaster_empty', slotIndex: i, color: b.color });
+      }
+    }
+  }
+
   applyBooster(booster: BoosterType, targetCannonId?: number): boolean {
     if (booster === 'rescue_revive') {
       if (this.phase !== 'crisis') return false;
@@ -1002,16 +1130,22 @@ export class GameSim {
       this.dangerAlerted = false;
       this.shatterFrostIfSealed(false);
       let removed = 0;
+      const trimmedByColor = new Map<PetColor, number>();
       while (this.nodes.length > 0 && removed < 10) {
         const lead = this.nodes[0];
         const pos = this.spline.sampleAt(Math.max(0, lead.dist));
         if (lead.isBoss && lead.hp > 6) {
           lead.hp -= 6;
+          this.poppedUnits += 6;
+          trimmedByColor.set(lead.color, (trimmedByColor.get(lead.color) ?? 0) + 6);
           lead.hitFlash = 0.25;
           removed += 4;
         } else {
+          const clearedHp = lead.hp;
           this.nodes.shift();
           this.poppedCount++;
+          this.poppedUnits += clearedHp;
+          trimmedByColor.set(lead.color, (trimmedByColor.get(lead.color) ?? 0) + clearedHp);
           removed++;
           this.eventQueue.push({
             type: 'hit',
@@ -1025,18 +1159,21 @@ export class GameSim {
           });
         }
       }
+      for (const [col, amt] of trimmedByColor.entries()) {
+        this.reconcileAmmoTrim(col, amt);
+      }
       for (const n of this.nodes) {
         n.dist -= 360;
         n.visualDist = n.dist;
       }
-      // Clear up to 2 non-Lv3 clogged blasters (put back onto grid/garage or columns!)
+      // Clear up to 2 non-Lv3 clogged blasters (put back onto grid/garage or columns preserving EXACT ammo!)
       let cleared = 0;
       for (let i = this.slots.length - 1; i >= 0 && cleared < 2; i--) {
         const s = this.slots[i];
         if (s && s.level < 3) {
           if (this.isGridMode) {
             if (this.gridGarages.length > 0) {
-              this.gridGarages[0].queue.unshift({ color: s.color, ammo: Math.max(6, s.ammo) });
+              this.gridGarages[0].queue.unshift({ color: s.color, ammo: s.ammo });
             } else {
               // Find any empty grid cell and return cleanly
               const occ = new Set<string>();
@@ -1048,7 +1185,7 @@ export class GameSim {
                     this.gridCannons.push({
                       id: this.nextId++,
                       color: s.color,
-                      ammo: Math.max(6, s.ammo),
+                      ammo: s.ammo,
                       row: r,
                       col: c,
                       dir: r === 0 ? 'up' : c === 0 ? 'left' : 'right',
@@ -1071,7 +1208,7 @@ export class GameSim {
             this.columns[cleared % this.columns.length].unshift({
               id: this.nextId++,
               color: s.color,
-              ammo: Math.max(6, s.ammo),
+              ammo: s.ammo,
               trait: 'normal',
               mysteryHidden: false,
               ribbonLinkedNext: false,
@@ -1127,13 +1264,17 @@ export class GameSim {
     if (booster === 'rainbow_clear') {
       let budget = this.isGridMode ? 12 : 6;
       const targets = [...this.nodes].sort((a, b) => b.dist - a.dist);
+      const trimmedByColor = new Map<PetColor, number>();
       for (const node of targets) {
         if (budget <= 0) break;
         const pos = this.spline.sampleAt(Math.max(0, node.dist));
         if (node.hp <= budget) {
-          budget -= node.hp;
+          const clearedHp = node.hp;
+          budget -= clearedHp;
           node.hp = 0;
           this.poppedCount++;
+          this.poppedUnits += clearedHp;
+          trimmedByColor.set(node.color, (trimmedByColor.get(node.color) ?? 0) + clearedHp);
           this.combo++;
           this.comboTimer = 2.6;
           this.maxCombo = Math.max(this.maxCombo, this.combo);
@@ -1149,7 +1290,10 @@ export class GameSim {
             combo: this.combo,
           });
         } else {
-          node.hp -= budget;
+          const dealt = budget;
+          node.hp -= dealt;
+          this.poppedUnits += dealt;
+          trimmedByColor.set(node.color, (trimmedByColor.get(node.color) ?? 0) + dealt);
           node.hitFlash = 0.22;
           node.squashAmp = 0.35;
           budget = 0;
@@ -1166,6 +1310,9 @@ export class GameSim {
         }
       }
       this.nodes = this.nodes.filter((n) => n.hp > 0);
+      for (const [col, amt] of trimmedByColor.entries()) {
+        this.reconcileAmmoTrim(col, amt);
+      }
       if (this.poppedCount >= this.frostMeltGoal) this.shatterFrostIfSealed(false);
       for (const n of this.nodes) n.dist -= this.isGridMode ? 160 : 115;
       this.eventQueue.push({ type: 'booster', booster });
@@ -1289,6 +1436,12 @@ export class GameSim {
       this.comboTimer = Math.max(0, this.comboTimer - dt);
       if (this.comboTimer === 0) this.combo = 0;
     }
+    if (this.overdriveTimer > 0) {
+      this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
+    }
+    if (this.bombSlowTimer > 0) {
+      this.bombSlowTimer = Math.max(0, this.bombSlowTimer - dt);
+    }
 
     if (this.hitStopTimer > 0) {
       this.hitStopTimer = Math.max(0, this.hitStopTimer - dt);
@@ -1402,7 +1555,8 @@ export class GameSim {
     const hasEnragedBoss = this.nodes.some((n) => n.isBoss && n.bossEnraged && n.dist > 40);
     const bossPush = hasEnragedBoss ? 1.38 : this.nodes.some((n) => n.isBoss && n.dist > 40) ? 1.14 : 1.0;
     const jamSurge = this.slotJamActive ? 2.85 : 1.0;
-    const pacingFactor = (ratio > 0.82 ? this.buffs.dangerSlowdownFactor : feedSurge) * bossPush * jamSurge;
+    const bombSlow = this.bombSlowTimer > 0 ? 0.35 : 1.0;
+    const pacingFactor = (ratio > 0.82 ? this.buffs.dangerSlowdownFactor : feedSurge) * bossPush * jamSurge * bombSlow;
     const speed = this.effectiveSpeed * pacingFactor;
     const spacing = this.levelSpec.nodeSpacing;
 
@@ -1551,18 +1705,24 @@ export class GameSim {
       b.aimAngle = Math.atan2(tPos.x - slotPos.x, -(tPos.y - slotPos.y));
       b.recoil = 1.0;
 
-      const interval =
+      const baseInterval =
         b.level === 3
           ? this.config.lv3FireInterval * this.buffs.lv3FireRateMul
           : b.level === 2
-            ? this.config.lv2FireInterval
+            ? this.config.lv2FireInterval * (this.buffs.lv2FireRateMul ?? 1.0)
             : this.config.lv1FireInterval;
-      b.fireCooldown = interval;
+      const overdriveMul = this.overdriveTimer > 0 ? 0.58 : 1.0;
+      b.fireCooldown = Math.max(0.08, baseInterval * overdriveMul);
       b.ammo--;
+      if (b.level === 3 && b.colorPool) {
+        const curPool = b.colorPool[target.color] ?? 0;
+        if (curPool > 0) b.colorPool[target.color] = curPool - 1;
+      }
 
       const shotId = this.nextId++;
-      // Lv.2 Crown & Lv.3 Unicorn deal 2x HEAVY ARMOR-BREAKER damage per shot (1-shotting 2-HP Ice Shells!)
-      const shotDamage = b.level >= 2 ? 2 : 1;
+      // Strict 1:1 Conservation: EVERY shot deals exact 1 damage (1 ammo === 1 bubble/HP)!
+      // Lv.2 Crown & Lv.3 Unicorn dominate via 2.3x–3.4x rapid-fire cadence + freeing 2 slots!
+      const shotDamage = 1;
       this.shots.push({
         id: shotId,
         color: b.level === 3 ? target.color : b.color,
@@ -1611,6 +1771,14 @@ export class GameSim {
       pendingDmg.set(s.targetId, (pendingDmg.get(s.targetId) ?? 0) + s.damage);
     }
 
+    const canBlasterHitColor = (blaster: ActiveBlaster, color: PetColor): boolean => {
+      if (blaster.level === 3) {
+        if (blaster.colorPool) return (blaster.colorPool[color] ?? 0) > 0;
+        return true;
+      }
+      return blaster.color === color;
+    };
+
     // 1. Honor player's active Tap-to-Focus priority lock first!
     if (this.focusTargetId !== null) {
       const focused = this.nodes.find((n) => n.id === this.focusTargetId);
@@ -1618,8 +1786,7 @@ export class GameSim {
         this.focusTargetId = null;
       } else if (focused.dist >= 45 && !this.isNodeInTunnel(focused)) {
         const effHp = focused.hp - (pendingDmg.get(focused.id) ?? 0);
-        const canHit = b.level === 3 || focused.color === b.color;
-        if (effHp > 0 && canHit) return focused;
+        if (effHp > 0 && canBlasterHitColor(b, focused.color)) return focused;
       }
     }
 
@@ -1630,8 +1797,7 @@ export class GameSim {
       const effHp = node.hp - (pendingDmg.get(node.id) ?? 0);
       if (effHp <= 0) continue;
 
-      const canHit = b.level === 3 || node.color === b.color;
-      if (!canHit) continue;
+      if (!canBlasterHitColor(b, node.color)) continue;
       if (!best || node.dist > best.dist) best = node;
     }
     return best;
@@ -1655,7 +1821,9 @@ export class GameSim {
 
       if (target && target.hp > 0) {
         const hadIceShell = target.modifiers.includes('ice_shell');
-        target.hp -= shot.damage;
+        const dealt = Math.min(target.hp, shot.damage);
+        target.hp -= dealt;
+        this.poppedUnits += dealt;
         target.hitFlash = 0.16;
         target.squashAmp = 0.38;
         target.squashPhase = 0;
@@ -1716,25 +1884,12 @@ export class GameSim {
         }
 
         const killed = target.hp <= 0;
-        const targetIdx = this.nodes.findIndex((n) => n.id === target.id);
-        const neighbor =
-          shot.isRainbow && targetIdx >= 0
-            ? (this.nodes[targetIdx + 1] ?? this.nodes[targetIdx - 1] ?? null)
-            : null;
 
         if (killed) {
           if (this.focusTargetId === target.id) this.focusTargetId = null;
           const wasRainbowCharge = target.modifiers.includes('rainbow_charge');
           const wasKeyCarrier = target.modifiers.includes('key_carrier');
           const wasBombTimer = target.modifiers.includes('bomb_timer') && (target.bombTimer ?? 0) > 0;
-          const blastNeighbors = wasBombTimer
-            ? [
-                this.nodes[targetIdx - 2],
-                this.nodes[targetIdx - 1],
-                this.nodes[targetIdx + 1],
-                this.nodes[targetIdx + 2],
-              ].filter((n): n is SquishyNode => Boolean(n && n.id !== target.id && n.hp > 0))
-            : [];
 
           this.nodes = this.nodes.filter((n) => n.id !== target.id);
           this.poppedCount++;
@@ -1794,64 +1949,40 @@ export class GameSim {
             }
           }
 
-          // 💣 Bomb Defuse Reward -> Explosive 2-dmg splash to up to 4 neighbors + massive Zuma rollback!
+          // 💣 Bomb Defuse Reward (1:1-safe!) -> Massive -220px Zuma Shockwave Pushback + 2.0s Freeze-Slowdown!
           if (wasBombTimer) {
-            let splashKills = 0;
-            for (const nb of blastNeighbors) {
-              if (nb.hp <= 0) continue;
-              const nPos = this.spline.sampleAt(Math.max(0, nb.visualDist));
-              nb.hp -= 2;
-              nb.hitFlash = 0.22;
-              nb.squashAmp = 0.45;
-              const nKilled = nb.hp <= 0;
-              if (!nKilled && nb.hp === 1 && nb.modifiers.includes('ice_shell')) {
-                nb.modifiers = nb.modifiers.filter((m) => m !== 'ice_shell');
+            if (this.nodes.length > 0) {
+              const leadNow = this.nodes[0].dist;
+              const pushBack = Math.min(220, Math.max(0, leadNow - 110));
+              if (pushBack > 0) {
+                for (const n of this.nodes) {
+                  n.dist -= pushBack;
+                }
               }
-              if (nKilled) {
-                if (this.focusTargetId === nb.id) this.focusTargetId = null;
-                this.nodes = this.nodes.filter((x) => x.id !== nb.id);
-                this.poppedCount++;
-                this.combo++;
-                this.maxCombo = Math.max(this.maxCombo, this.combo);
-                this.score += nb.isBoss ? 240 : 45;
-                splashKills++;
-              }
-              this.eventQueue.push({
-                type: 'hit',
-                nodeId: nb.id,
-                x: nPos.x,
-                y: nPos.y,
-                color: nb.color,
-                isBoss: nb.isBoss,
-                killed: nKilled,
-                combo: this.combo,
-                damage: 2,
-                isSplash: true,
-              });
             }
-            if (this.poppedCount >= this.frostMeltGoal) this.shatterFrostIfSealed(false);
+            this.bombSlowTimer = Math.max(this.bombSlowTimer, 2.0);
+            this.score += 120;
             this.hitStopTimer = Math.max(this.hitStopTimer, 0.08);
-            this.eventQueue.push({ type: 'bomb_defuse', x: shot.targetX, y: shot.targetY, splashKills });
+            this.eventQueue.push({ type: 'bomb_defuse', x: shot.targetX, y: shot.targetY, splashKills: 0 });
           }
 
-          // Rainbow Charge Pet grants +4 bonus ammo to the lowest-ammo active blaster on shelf!
+          // Rainbow Star Pet (1:1-safe!) -> 3.0s Hyper-Fire Overdrive (1.75x rapid-fire across ALL active blasters!)
           if (wasRainbowCharge) {
-            let lowest: ActiveBlaster | null = null;
+            this.overdriveTimer = Math.max(this.overdriveTimer, 3.0);
+            let targetSlotIdx = 0;
             for (const s of this.slots) {
-              if (s && (!lowest || s.ammo < lowest.ammo)) lowest = s;
+              if (s) {
+                s.popIn = Math.max(s.popIn, 0.85);
+                targetSlotIdx = s.slotIndex;
+              }
             }
-            if (lowest) {
-              lowest.ammo += 4;
-              lowest.maxAmmo = Math.max(lowest.maxAmmo, lowest.ammo);
-              lowest.popIn = 0.9;
-              this.eventQueue.push({
-                type: 'rainbow_charge',
-                slotIndex: lowest.slotIndex,
-                x: shot.targetX,
-                y: shot.targetY,
-                bonusAmmo: 4,
-              });
-            }
+            this.eventQueue.push({
+              type: 'rainbow_charge',
+              slotIndex: targetSlotIdx,
+              x: shot.targetX,
+              y: shot.targetY,
+              bonusAmmo: 0,
+            });
           }
         } else {
           this.score += 15;
@@ -1866,39 +1997,9 @@ export class GameSim {
           isBoss: target.isBoss,
           killed,
           combo: this.combo,
-          damage: shot.damage,
+          damage: dealt,
           isCrit: shot.level >= 2,
         });
-
-        // Lv.3 Unicorn Rainbow Splash: hits adjacent neighbor for 1 bonus damage!
-        if (shot.isRainbow && neighbor && neighbor.hp > 0 && neighbor.id !== target.id) {
-          const nPos = this.spline.sampleAt(Math.max(0, neighbor.visualDist));
-          neighbor.hp -= 1;
-          neighbor.hitFlash = 0.14;
-          neighbor.squashAmp = 0.32;
-          const nKilled = neighbor.hp <= 0;
-          if (nKilled) {
-            if (this.focusTargetId === neighbor.id) this.focusTargetId = null;
-            this.nodes = this.nodes.filter((n) => n.id !== neighbor.id);
-            this.poppedCount++;
-            this.combo++;
-            this.maxCombo = Math.max(this.maxCombo, this.combo);
-            this.score += neighbor.isBoss ? 240 : 30;
-          }
-          this.eventQueue.push({
-            type: 'hit',
-            nodeId: neighbor.id,
-            x: nPos.x,
-            y: nPos.y,
-            color: neighbor.color,
-            isBoss: neighbor.isBoss,
-            killed: nKilled,
-            combo: this.combo,
-            damage: 1,
-            isCrit: false,
-            isSplash: true,
-          });
-        }
       }
     }
     this.shots = remaining;
@@ -1906,22 +2007,23 @@ export class GameSim {
 
   private ensureQueueNeverDry(): void {
     if (this.nodes.length === 0) return;
-    const remainingColors = new Set(this.nodes.filter((n) => n.hp > 0).map((n) => n.color));
-    const hasCapableBlaster =
-      this.slots.some((s) => s !== null && (s.level === 3 || remainingColors.has(s.color))) ||
-      (this.holdSlot !== null && (this.holdSlot.level === 3 || remainingColors.has(this.holdSlot.color)));
+    // Strict 1:1 Conservation Check: account for ALL ammo sources including in-flight shots!
+    // On every 1:1-conserved level, diff[c] === 0 on every tick, so NO phantom cannon is EVER conjured.
+    const audit = this.getPerColorConservationAudit();
+    let deficitColor: PetColor | null = null;
+    let deficitAmount = 0;
+    for (const c of this.levelSpec.colors) {
+      const deficit = audit.trackHp[c] - audit.totalAmmo[c];
+      if (deficit > 0) {
+        deficitColor = c;
+        deficitAmount = deficit;
+        break;
+      }
+    }
+    if (!deficitColor || deficitAmount <= 0) return;
 
+    // Anti-deadlock fallback ONLY if a non-standard/custom test level genuinely lacks ammo for a color
     if (this.isGridMode) {
-      const hasCapableInGrid =
-        this.gridCannons.some((c) => remainingColors.has(c.color)) ||
-        this.gridGarages.some((g) => g.queue.some((q) => remainingColors.has(q.color)));
-      if (hasCapableBlaster || hasCapableInGrid) return;
-      // Anti-deadlock net ONLY if Color-Switch Boss shifted into a color with 0 remaining cannons anywhere
-      const firstAlive = this.nodes.find((n) => n.hp > 0);
-      if (!firstAlive) return;
-      const neededHp = this.nodes
-        .filter((n) => n.hp > 0 && n.color === firstAlive.color)
-        .reduce((sum, n) => sum + n.hp, 0);
       const occ = new Set<string>();
       for (const g of this.gridGarages) occ.add(`${g.row},${g.col}`);
       for (const gc of this.gridCannons) for (const cell of getSpecCells(gc)) occ.add(`${cell.r},${cell.c}`);
@@ -1930,8 +2032,8 @@ export class GameSim {
           if (!occ.has(`${r},${c}`)) {
             this.gridCannons.push({
               id: this.nextId++,
-              color: firstAlive.color,
-              ammo: Math.max(6, Math.min(18, neededHp)),
+              color: deficitColor,
+              ammo: deficitAmount,
               row: r,
               col: c,
               dir: r === 0 ? 'up' : c === 0 ? 'left' : 'right',
@@ -1950,21 +2052,11 @@ export class GameSim {
       return;
     }
 
-    const anyColHasCards = this.columns.some((col) => col.length > 0);
-    const hasCapableInQueue = this.columns.some((col) => col.some((q) => remainingColors.has(q.color)));
-    if (anyColHasCards && (hasCapableBlaster || hasCapableInQueue)) return;
-    if (hasCapableBlaster) return;
-
-    const firstAlive = this.nodes.find((n) => n.hp > 0);
-    if (!firstAlive) return;
-    const neededHp = this.nodes
-      .filter((n) => n.hp > 0 && n.color === firstAlive.color)
-      .reduce((sum, n) => sum + n.hp, 0);
     const targetCol = this.columns.findIndex((c) => c.length === 0);
     this.columns[targetCol >= 0 ? targetCol : 0].unshift({
       id: this.nextId++,
-      color: firstAlive.color,
-      ammo: Math.max(4, Math.min(16, neededHp)),
+      color: deficitColor,
+      ammo: deficitAmount,
       trait: 'normal',
       mysteryHidden: false,
       ribbonLinkedNext: false,
@@ -2041,12 +2133,57 @@ export class GameSim {
     return this.tryResolveMerges();
   }
 
+  /** Exact per-color conservation snapshot for automated audits & regression tests. */
+  getPerColorConservationAudit(): {
+    trackHp: Record<PetColor, number>;
+    totalAmmo: Record<PetColor, number>;
+    diff: Record<PetColor, number>;
+    isExact: boolean;
+  } {
+    const trackHp: Record<PetColor, number> = { pink: 0, blue: 0, gold: 0, mint: 0, purple: 0 };
+    const totalAmmo: Record<PetColor, number> = { pink: 0, blue: 0, gold: 0, mint: 0, purple: 0 };
+    for (const n of this.nodes) {
+      if (n.hp > 0) trackHp[n.color] += n.hp;
+    }
+    for (const c of this.gridCannons) totalAmmo[c.color] += c.ammo;
+    for (const g of this.gridGarages) for (const q of g.queue) totalAmmo[q.color] += q.ammo;
+    for (const col of this.columns) for (const q of col) totalAmmo[q.color] += q.ammo;
+    const addBlaster = (b: ActiveBlaster | null) => {
+      if (!b || b.ammo <= 0) return;
+      if (b.level === 3 && b.colorPool) {
+        for (const [k, v] of Object.entries(b.colorPool)) {
+          totalAmmo[k as PetColor] += v ?? 0;
+        }
+      } else {
+        totalAmmo[b.color] += b.ammo;
+      }
+    };
+    for (const s of this.slots) addBlaster(s);
+    addBlaster(this.holdSlot);
+    for (const sh of this.shots) totalAmmo[sh.color] += sh.damage;
+
+    const diff: Record<PetColor, number> = {
+      pink: totalAmmo.pink - trackHp.pink,
+      blue: totalAmmo.blue - trackHp.blue,
+      gold: totalAmmo.gold - trackHp.gold,
+      mint: totalAmmo.mint - trackHp.mint,
+      purple: totalAmmo.purple - trackHp.purple,
+    };
+    const isExact = Object.values(diff).every((d) => d === 0);
+    return { trackHp, totalAmmo, diff, isExact };
+  }
+
   /** GM 专用：瞬间清空剩余萌宠并按 3 星正常结算本关（仅由受门控的 GM 控制台调用） */
   gmInstantWin(): boolean {
     if (this.phase !== 'playing') return false;
     this.poppedCount = this.totalNodesInLevel;
+    this.poppedUnits = this.totalUnitsInLevel;
     this.nodes = [];
     this.shots = [];
+    this.gridCannons = [];
+    for (const g of this.gridGarages) g.queue = [];
+    this.slots.fill(null);
+    this.holdSlot = null;
     this.dangerRatio = 0;
     this.phase = 'won';
     this.lastWinStars = 3;

@@ -107,7 +107,7 @@ function runBotTrial(levelId: number, tier: BotTier, seed: number): RunResult {
         for (const s of sim.slots) {
           if (!s) continue;
           if (s.level === 1) lv1Counts.set(s.color, (lv1Counts.get(s.color) ?? 0) + 1);
-          shelfAmmoByColor.set(s.color, (shelfAmmoByColor.get(s.color) ?? 0) + s.ammo * (s.level >= 2 ? 2 : 1));
+          shelfAmmoByColor.set(s.color, (shelfAmmoByColor.get(s.color) ?? 0) + s.ammo);
           if (s.level === 3 || visibleColors.has(s.color)) activeFiringByColor.add(s.color);
         }
 

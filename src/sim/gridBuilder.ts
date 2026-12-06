@@ -182,6 +182,14 @@ interface PlacedSlot {
   length: 1 | 2;
 }
 
+/** Single Source of Truth for every wave item's exact HP (1 normal bubble = 1 ammo; Boss displays exact HP). */
+export function resolveWaveItemHp(item: WaveItemSpec): number {
+  if (typeof item.hp === 'number' && Number.isFinite(item.hp) && item.hp > 0) {
+    return Math.round(item.hp);
+  }
+  return item.isBoss ? 18 : 1;
+}
+
 /**
  * Construct a 100% mathematically solvable 2D Arrow-Unblocking Cannon Grid strictly synced 1:1 with `wave`!
  */
@@ -192,23 +200,18 @@ export function buildGridPuzzleForWave(
 ): GridPuzzleSpec {
   const { rows, cols, rng } = opts;
 
-  // 1. Compute exact HP demand per color + first-appearance index for wave-synced ordering
+  // 1. Compute exact 1:1 HP demand per color (ZERO surplus inflation!) + first-appearance index
   const demand: Record<PetColor, number> = { pink: 0, blue: 0, gold: 0, mint: 0, purple: 0 };
   const colorOrderScore: Record<PetColor, number> = { pink: 999, blue: 999, gold: 999, mint: 999, purple: 999 };
-  let switchBossHp = 0;
 
   wave.forEach((w, idx) => {
-    const hp = w.hp ?? (w.isBoss ? 18 : 1);
-    if (w.isBoss && w.modifiers?.includes('color_switch')) {
-      switchBossHp += hp;
-    } else {
-      demand[w.color] += hp;
-      if (colorOrderScore[w.color] === 999) colorOrderScore[w.color] = idx;
-    }
+    const hp = resolveWaveItemHp(w);
+    demand[w.color] += hp;
+    if (colorOrderScore[w.color] === 999) colorOrderScore[w.color] = idx;
   });
 
-  const activeColors = palette.filter((c) => demand[c] > 0 || switchBossHp > 0);
-  const switchShare = switchBossHp > 0 ? Math.ceil((switchBossHp * 1.35) / Math.max(1, activeColors.length)) : 0;
+  const activeColors = palette.filter((c) => demand[c] > 0);
+  const switchShare = 0;
 
   // 2. Reserve underground garage anchor cells on bottom row (if garageCount > 0)
   const garages: GridGarageSpec[] = [];
@@ -446,13 +449,20 @@ export function buildGridPuzzleForWave(
     const idx = placed.indexOf(dropped);
     if (idx >= 0) placed.splice(idx, 1);
   }
-  // If we somehow have more chunks than slots, fold extras into matching garages or merge same-color chunks
+  // If we somehow have more chunks than slots, ONLY merge same-color chunks (NEVER cross-color!)
   while (allChunks.length > peelOrder.length + totalGarageCannons) {
     allChunks.sort((a, b) => a.ammo - b.ammo);
-    const tiny = allChunks.shift()!;
-    const mate = allChunks.find((x) => x.color === tiny.color);
-    if (mate) mate.ammo += tiny.ammo;
-    else allChunks[0].ammo += tiny.ammo;
+    let merged = false;
+    for (let i = 0; i < allChunks.length; i++) {
+      const mateIdx = allChunks.findIndex((x, j) => j !== i && x.color === allChunks[i].color);
+      if (mateIdx >= 0) {
+        allChunks[mateIdx].ammo += allChunks[i].ammo;
+        allChunks.splice(i, 1);
+        merged = true;
+        break;
+      }
+    }
+    if (!merged) break;
   }
 
   // 7. Split tail chunks into Garage Spawner queues (so garages feed fresh late-wave ammo onto the board!)
@@ -710,6 +720,20 @@ export function buildGridPuzzleForWave(
     if (!s.mysteryHidden && !s.iceCount && s.linkedSpecIndex === undefined && !s.padlocked && !protectedVanguardIdx.has(i)) {
       s.padlocked = true;
       padLeft--;
+    }
+  }
+
+  // Strict 1:1 Per-Color Conservation Self-Verification Gate
+  const verifySum: Record<PetColor, number> = { pink: 0, blue: 0, gold: 0, mint: 0, purple: 0 };
+  for (const sp of specs) verifySum[sp.color] += sp.ammo;
+  for (const g of garages) {
+    for (const q of g.queue) verifySum[q.color] += q.ammo;
+  }
+  for (const c of activeColors) {
+    if (verifySum[c] !== demand[c]) {
+      throw new Error(
+        `[gridBuilder] 1:1 conservation violated for color=${c}: grid+garage=${verifySum[c]} vs wave=${demand[c]}`,
+      );
     }
   }
 

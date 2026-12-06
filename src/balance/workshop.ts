@@ -42,10 +42,11 @@ export function computeWorkshopBuffs(blasterChargeLv: number, kittenNestLv: numb
   const nProg = (nLv - 1) / (MAX_WORKSHOP_LV - 1); // 0..1
 
   return {
-    lv2MergeBonusAmmo: Math.round(6 + bProg * 4),                // 6 -> 10
-    lv3FireRateMul: Number((1.0 - bProg * 0.16).toFixed(3)),     // 1.0 -> 0.84 (faster)
+    lv2MergeBonusAmmo: 0,
+    lv2FireRateMul: Number((1.0 - bProg * 0.28).toFixed(3)),      // 1.0 -> 0.72 (faster Lv.2 Crown Gatling)
+    lv3FireRateMul: Number((1.0 - bProg * 0.28).toFixed(3)),      // 1.0 -> 0.72 (faster Lv.3 Unicorn)
     dangerSlowdownFactor: Number((0.72 - nProg * 0.12).toFixed(3)), // 0.72 -> 0.60
-    openingLuckyChance: Number((bProg * 0.28).toFixed(3)),       // 0 -> 28%
+    openingLuckyChance: Number((bProg * 0.28).toFixed(3)),        // 0 -> 28%
   };
 }
 

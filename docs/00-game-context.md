@@ -5,7 +5,7 @@
 ## 1. Identity（项目身份）
 
 - **正式游戏名**：《奶油捏捏消》（工程目录：`code_5`，统一 `gameKey: naiyou`，独立微信小游戏 AppID：`wxea7d98de649f5f58`，著作权人：深圳幸运呱科技有限公司）
-- **当前阶段**：国际 Top-Grossing 2D 箭向疏通棋盘 × 零文字顶级 UI 全面重构版（`v2.0.0`，独立微信 AppID `wxea7d98de649f5f58` / `gameKey: naiyou`）——对标《Bus Fever Party》×《Girl Rescue: Dragon Out!》×《Pixel Flow!》完成核心玩法与视觉体系全面跃迁：① 底部升级为 **2D 箭向疏通棋盘**（`4×4 → 7×7` 六大创意轮廓、12 → 48 炮、1格轻炮与2格重炮、4向射线阻挡、逆向剥离 100% 无死循环生成、严格 1:1 分色弹药守恒）；② **7 大纯图形零文字机关**阶梯解锁（L1 三合一+炸弹、L3 双格重炮、L5 ❓丝带盲盒、L7 ❄冰冻计数 `3→2→1`、L9 🔗双核能量连体、L11 🚪地下车库出炮管道 `↑4`、L13 🔑钥匙怪+🔒矢量金锁链飞钥开锁）；③ **5 大主题甜点场景**（草莓花园/樱花街角/海盐沙滩/雪顶布丁/极光星空）+ 饱满长节奏波次（72 → 355 怪 / 86 → 577 HP）；④ **黄金三区零文字战斗 UI**（极简 `[||][↺][第X关+进度]` 顶栏彻底删除 35 字策略横幅、中段纯图形 `[VIP]+[4主位]+[2翡翠+扩展位]` 发射区、底栏里程碑解锁 `L4 VIP空降 / L7 颜色重排 / L10 彩虹清屏`、新机关仅首次聚光灯引导 `Show Once, Never Nag`）；⑤ 全 30 关 4 档 2D 棋盘 Bot 实测 **Random `14.9%` → Greedy `52.5%` → Smart `90.9%` → Smart+道具 `100.0%`**，16/16 Vitest、11/11 Base Kit、0 P0 关卡审计、三分辨率 59 FPS 实玩与微信主包 `3.29 MB` 全绿（详见 `docs/17-核心玩法与UI体验全面重构方案.md`）
+- **当前阶段**：国际 Top-Grossing 2D 箭向疏通棋盘 × 严格 1:1 炮泡守恒版（`v2.0.2`，独立微信 AppID `wxea7d98de649f5f58` / `gameKey: naiyou`）——① 底部 **2D 箭向疏通棋盘**（`4×4 → 7×7` 六大创意轮廓、14 → 48 炮、1格轻炮与2格重炮、4向射线阻挡、逆向剥离 100% 无死循环生成）；② **铁律级全周期 1:1 分色炮泡守恒**：所有普通奶油泡严格 1 血（移除隐藏 2/3 血冰壳与变色 Boss 1.35× 虚增弹药）、`3合1` 皇冠/独角兽纯靠 `2.3×/3.4×` 极速射速 + 腾 2 槽 + 破糖霜获利（零凭空赠弹、零双倍伤害）、炸弹拆弹给 `-220px` 击退减速、彩虹星给 `3s 1.75×` 狂热射速、道具清泡精确 `reconcileAmmoTrim` 同步消弹并吸收在途子弹、修复 `ensureQueueNeverDry` 遗漏在途子弹误刷幽灵炮 Bug——**全 30 关 + 3 每日挑战逐帧 `Grid+Garage+Slots+VIP+InFlight === TrackHP` 零差值，通关时棋盘与槽位 100% 清零**；③ **7 大纯图形零文字机关**阶梯解锁 + **5 大主题甜点场景** + **黄金三区零文字战斗 UI**（顶栏 `poppedUnits / totalUnitsInLevel` 与底盘总弹药 1:1 对齐）；④ 全 30 关 4 档 Bot 实测 **Random `6.3%` → Greedy `50.2%` → Smart `90.9%` → Smart+道具 `100.0%`**，20/20 Vitest、11/11 Base Kit、0 P0 关卡审计全绿（详见 `docs/17-核心玩法与UI体验全面重构方案.md`）
 - **引擎栈**：PixiJS v7 + TypeScript + Vite + Vitest（纯 `src/sim/` 确定性逻辑层与渲染解耦；接入工作室统一包 `@gp/publish-sdk`；支持 Web 即玩、微信小游戏、抖音小游戏及交互试玩广告切片）
 - **目标平台**：微信小游戏首发（`wxea7d98de649f5f58`）+ 抖音小游戏同步（预留海外 Web / Poki 弹性）
 - **发布绿灯状态**：尚未签发 `docs/release-greenlight.json`（已切独立正式 AppID，进入真机体验与小流测款筹备）
@@ -41,5 +41,5 @@
 
 ## 5. Active Priorities（当前唯一最高优先级）
 
-- **研发侧**：**《奶油捏捏消》`v2.0.1` 已上传至独立微信 AppID `wxea7d98de649f5f58` 开发/体验版**，完整对齐最新 `@gp/publish-sdk`（`v0.4.0` / `220bf8e`：订阅 `PublishAuth.onSessionChange` 承接开放平台 UnionID 后台静默补刷、并行 await `game-config` 消除启动期 GM 按钮竞态、模态框关闭自动重绘、标准 `executeStandardGmWipe` + `naiyou-api` `POST /save/wipe` 物理删档与离线防复活标记、启动/周期经分埋点冲刷、以及 5 连点诊断窗微信合法域名拦截自检提示）。
+- **研发侧**：**《奶油捏捏消》`v2.0.2` 已上传至独立微信 AppID `wxea7d98de649f5f58` 开发/体验版**，在 `v2.0.1` 最新 `@gp/publish-sdk`（`v0.4.0` UnionID 全局 GM + 标准物理清档 + 域名拦截自检）基础上，彻底根治底部炮弹数与顶部奶油泡泡数不对齐问题——全 30 关 + 3 每日挑战实现静态与逐帧 100% 严格 1:1 分色守恒（如 L1 严格 `72 颗泡泡 = 粉28 + 蓝24 + 金20 === 底部 14 炮弹药总和 72`，通关棋盘与槽位零残留）。
 - **运营/发行侧**：**【关键上线前置】请立即在微信公众平台（`wxea7d98de649f5f58` → 开发管理 → 开发设置 → 服务器域名 → `request合法域名`）添加 `https://rosa-env-d7grf78r5dbd37323.service.tcloudbase.com` 与 `https://rosa-env-d7grf78r5dbd37323-1414200063.ap-shanghai.app.tcloudbase.com`**（配置后真机无需「打开调试」即可直连 `publish-auth`、`game-config` 全局 UnionID GM、`naiyou-api` 云存档与 `analytics-ingest` 经分埋点）；随后办理软著与小程序备案并填入 `loading-cover.json`，接入正式广告位 ID 启动 Gate 0C 小流实测。
