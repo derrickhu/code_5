@@ -111,6 +111,8 @@ export class PixiUiOverlay {
   private modalLayer = new PIXI.Container();
   private modalDismissable = true;
   private activeModalKind: string | null = null;
+  private homeNeedsRebuild = false;
+  private lastRenderedGmAllowed = false;
   private adTimer = 0;
   private adCountdownText: PIXI.Text | null = null;
   private adRewardCallback: (() => void) | null = null;
@@ -189,10 +191,18 @@ export class PixiUiOverlay {
     this.buildToast();
     this.root.addChild(this.toastContainer);
 
-    // Dynamically refresh Home/GM badge when async GameManage or Cloud Save updates arrive
+    // Dynamically refresh Home/GM badge & open Settings/Pause modals when async GameManage or UnionID refresh arrives
     this.publish.onStateChange(() => {
+      const gmNow = this.publish.isGmAllowed();
       if (this.scene === 'home' && !this.modalLayer.visible) {
+        this.homeNeedsRebuild = false;
         this.homeHub.rebuildAll();
+      } else {
+        this.homeNeedsRebuild = true;
+        if (this.modalLayer.visible && gmNow !== this.lastRenderedGmAllowed) {
+          if (this.activeModalKind === 'settings') this.showSettingsModal();
+          else if (this.activeModalKind === 'pause') this.showPauseModal();
+        }
       }
     });
 
@@ -620,6 +630,10 @@ export class PixiUiOverlay {
       this.activeSimAdPlacement = null;
       this.adService.releaseSimLock(p);
     }
+    if (this.homeNeedsRebuild && this.scene === 'home') {
+      this.homeNeedsRebuild = false;
+      this.homeHub.rebuildAll();
+    }
   }
 
   /**
@@ -991,6 +1005,7 @@ export class PixiUiOverlay {
   showPauseModal(): void {
     this.paused = true;
     const gmAllowed = this.publish.isGmAllowed();
+    this.lastRenderedGmAllowed = gmAllowed;
     const host = this.openModal('pause', true);
     const panelW = 780;
     const panelH = gmAllowed ? 864 : 740;
@@ -1099,6 +1114,7 @@ export class PixiUiOverlay {
 
   showSettingsModal(): void {
     const gmAllowed = this.publish.isGmAllowed();
+    this.lastRenderedGmAllowed = gmAllowed;
     const host = this.openModal('settings', true);
     const panelW = 820;
     const panelH = gmAllowed ? 920 : 800;
@@ -1250,8 +1266,8 @@ export class PixiUiOverlay {
 
   showDiagnosticModal(): void {
     const host = this.openModal('diagnostics', true);
-    const panelW = 820;
-    const panelH = 820;
+    const panelW = 836;
+    const panelH = 900;
     const px = (this.vp.logicW - panelW) * 0.5;
     const py = (this.vp.logicH - panelH) * 0.5;
 
@@ -1259,27 +1275,49 @@ export class PixiUiOverlay {
     host.addChild(createRibbonBanner('gold', this.vp.logicW * 0.5, py + 4, 520, 114, '账号诊断信息', 34));
     host.addChild(createCloseButton(px + panelW - 14, py + 14, 92, () => this.closeModal()));
 
-    const snap = this.publish.getDiagnosticSnapshot();
+    let snap = this.publish.getDiagnosticSnapshot();
+    this.lastRenderedGmAllowed = snap.gmAllowed;
     let liveClaimCode = '';
-    const renderBodyText = (claimStatus: string) =>
-      `客户端版本：${snap.version.diagnosticSummary}\n玩家短码：${snap.playerCode}  ·  平台：${snap.platform}\nOpenID：${snap.openId}\nUnionID：${snap.unionId}\n存档状态：${snap.cloudStatus}\n一次性认领码：${claimStatus}`;
+    const renderBodyText = (claimStatus: string) => {
+      const lines = [
+        `客户端版本：${snap.version.diagnosticSummary}`,
+        `玩家短码：${snap.playerCode}  ·  平台：${snap.platform}`,
+        `OpenID：${snap.openId}`,
+        `UnionID：${snap.unionId}`,
+        `权限状态：${snap.gmSource}`,
+        `存档状态：${snap.cloudStatus}`,
+        `一次性认领码：${claimStatus}`,
+      ];
+      if (snap.lastNetworkHint) {
+        lines.push(`⚠ ${snap.lastNetworkHint}`);
+      }
+      return lines.join('\n');
+    };
 
-    host.addChild(createInsetWell(px + 60, py + 110, panelW - 120, 404));
-    const body = makeText(renderBodyText('申请中…'), 23, 0x5c3648, true, {
-      lineHeight: 42,
-      wordWrapWidth: panelW - 168,
+    host.addChild(createInsetWell(px + 54, py + 106, panelW - 108, 496));
+    const body = makeText(renderBodyText('申请中…'), 21, 0x5c3648, true, {
+      lineHeight: 36,
+      wordWrapWidth: panelW - 152,
     });
-    body.position.set(px + 86, py + 128);
+    body.position.set(px + 78, py + 122);
     host.addChild(body);
 
-    const hintTxt = makeText('提示：一次性认领码 5 分钟内有效，用于客服与后台核验账号状态', 20, 0x9b687c, true);
+    const hintTxt = makeText(
+      snap.domainBlocked
+        ? '提示：请先点右上角「…→打开调试」临时放行，或于微信后台配置 request 合法域名'
+        : '提示：一次性认领码 5 分钟内有效，用于客服与后台核验账号状态',
+      19,
+      snap.domainBlocked ? 0xc2274b : 0x9b687c,
+      true,
+    );
     hintTxt.anchor.set(0.5);
-    hintTxt.position.set(this.vp.logicW * 0.5, py + 486);
+    hintTxt.position.set(this.vp.logicW * 0.5, py + 576);
     host.addChild(hintTxt);
 
     // Async fetch 5-minute 6-digit claim code via unified GameManageClient
     void this.publish.requestClaimCode().then((reply) => {
       if (this.activeModalKind !== 'diagnostics' || body.destroyed) return;
+      snap = this.publish.getDiagnosticSnapshot();
       if (reply.ok && reply.claimCode) {
         liveClaimCode = reply.claimCode;
         body.text = renderBodyText(`${reply.claimCode}（${Math.ceil((reply.expiresInSec || 300) / 60)} 分钟有效）`);
@@ -1289,9 +1327,9 @@ export class PixiUiOverlay {
     });
 
     const copyCodeBtn = createJellyButton({
-      x: px + 60,
-      y: py + 530,
-      w: 336,
+      x: px + 54,
+      y: py + 618,
+      w: 350,
       h: 96,
       label: '复制认领码',
       tone: 'gold',
@@ -1305,21 +1343,22 @@ export class PixiUiOverlay {
     });
 
     const refreshBtn = createJellyButton({
-      x: px + panelW - 396,
-      y: py + 530,
-      w: 336,
+      x: px + panelW - 404,
+      y: py + 618,
+      w: 350,
       h: 96,
-      label: '刷新状态',
+      label: '刷新 UnionID/权限',
       tone: 'sky',
-      fontSize: 27,
+      fontSize: 25,
       onTap: () => {
         this.sound.play('tap', 1.08);
-        this.showToast('正在刷新账号与权限状态…');
+        this.showToast('正在强刷 UnionID 与远程权限…');
         void this.publish.refreshGameManage(true).then(() => {
           if (this.activeModalKind === 'diagnostics') {
             this.showDiagnosticModal();
           }
           if (this.publish.isGmAllowed()) {
+            this.homeNeedsRebuild = false;
             this.homeHub.rebuildAll();
           }
         });
@@ -1329,9 +1368,9 @@ export class PixiUiOverlay {
 
     if (this.publish.isGmAllowed()) {
       const gmBtn = createJellyButton({
-        x: px + 60,
-        y: py + 652,
-        w: 336,
+        x: px + 54,
+        y: py + 738,
+        w: 350,
         h: 98,
         label: '进入调试台',
         tone: 'primary',
@@ -1343,9 +1382,9 @@ export class PixiUiOverlay {
         },
       });
       const okBtn = createJellyButton({
-        x: px + panelW - 396,
-        y: py + 652,
-        w: 336,
+        x: px + panelW - 404,
+        y: py + 738,
+        w: 350,
         h: 98,
         label: '知道了',
         tone: 'cream',
@@ -1355,8 +1394,8 @@ export class PixiUiOverlay {
       host.addChild(gmBtn.container, okBtn.container);
     } else {
       const okBtn = createJellyButton({
-        x: px + 230,
-        y: py + 652,
+        x: px + 238,
+        y: py + 738,
         w: 360,
         h: 98,
         label: '知道了',

@@ -8,7 +8,7 @@ import {
  * - 独立微信小游戏 AppID：wxea7d98de649f5f58（AppSecret 严格仅驻留服务端 CloudBase publish-auth / game-analysis 环境变量）
  * - 通用 CloudBase 主备域名、publish-auth、analytics-ingest 与 GameManage 协议全部由统一包 @gp/publish-sdk 维护。
  */
-export const APP_BUILD_VERSION = '2.0.0';
+export const APP_BUILD_VERSION = '2.0.1';
 export const GAME_DISPLAY_NAME = '奶油捏捏消';
 export const COPYRIGHT_OWNER = '深圳幸运呱科技有限公司';
 
@@ -17,6 +17,7 @@ export const SAVE_NAMESPACE = 'naiyou';
 export const SAVE_PRIMARY_KEY = `${SAVE_NAMESPACE}_save_v1`;
 export const SAVE_BACKUP_KEY = `${SAVE_NAMESPACE}_save_v1_bak`;
 export const SAVE_CLOUD_META_KEY = `${SAVE_NAMESPACE}_cloud_meta_v1`;
+export const SAVE_PENDING_WIPE_KEY = `${SAVE_NAMESPACE}_pending_wipe_v1`;
 
 /** 统一登录主路径 gameKey（对齐 publish-auth 独立微信凭据 PUBLISH_WX_APPID_NAIYOU / SECRET） */
 export const PUBLISH_AUTH_GAME_KEY = 'naiyou';
@@ -30,6 +31,7 @@ export const ANALYTICS_GAME_KEY = 'naiyou';
 /** 独立 CloudBase 云存档后端路径（已部署 naiyou-api + naiyou_playerData 集合） */
 export const CLOUD_SAVE_PULL_PATH = `/${SAVE_NAMESPACE}-api/save/pull`;
 export const CLOUD_SAVE_PUSH_PATH = `/${SAVE_NAMESPACE}-api/save/push`;
+export const CLOUD_SAVE_WIPE_PATH = `/${SAVE_NAMESPACE}-api/save/wipe`;
 
 /** 主备域名引用自统一包 @gp/publish-sdk */
 export const CLOUD_PRIMARY_ORIGIN = DEFAULT_CLOUDBASE_ORIGIN;

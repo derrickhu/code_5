@@ -31,6 +31,21 @@ function _showDiag() {
   } catch (_) {}
 }
 
+// 桥接宿主 API（tt/ks/wx）到 globalThis 与 GameGlobal，确保真机 IIFE 沙箱中 @gp/publish-sdk 与业务层 100% 稳定识别宿主
+try {
+  var _rtHost = typeof globalThis !== 'undefined' ? globalThis : (typeof GameGlobal !== 'undefined' ? GameGlobal : null);
+  if (_rtHost) {
+    if (typeof tt !== 'undefined' && tt && !_rtHost.tt) _rtHost.tt = tt;
+    if (typeof ks !== 'undefined' && ks && !_rtHost.ks) _rtHost.ks = ks;
+    if (typeof wx !== 'undefined' && wx && !_rtHost.wx) _rtHost.wx = wx;
+  }
+  if (typeof GameGlobal !== 'undefined') {
+    if (typeof tt !== 'undefined' && tt && !GameGlobal.tt) GameGlobal.tt = tt;
+    if (typeof ks !== 'undefined' && ks && !GameGlobal.ks) GameGlobal.ks = ks;
+    if (typeof wx !== 'undefined' && wx && !GameGlobal.wx) GameGlobal.wx = wx;
+  }
+} catch (_) {}
+
 // 鸿蒙无 ICU，必须在 adapter 之前挂空 Intl
 if (typeof Intl === 'undefined') {
   var _g0 =

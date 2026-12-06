@@ -231,12 +231,34 @@ async function handlePush(req) {
   return { ok: true, userId, updatedAt: finalUpdatedAt, savedAt: now, mode: 'insert', sizeBytes: size, _id: addRes && (addRes.id || addRes._id) };
 }
 
+async function handleWipe(req) {
+  const { userId, platform } = await requireUser(req);
+  const col = getCollection();
+  let deleted = 0;
+  try {
+    const rmRes = await col.where({ userId }).remove();
+    deleted = Number((rmRes && (rmRes.deleted || (rmRes.stats && rmRes.stats.removed))) || 0);
+  } catch (err) {
+    // Fallback: delete individually if multi-remove unsupported
+    const found = await col.where({ userId }).limit(20).get();
+    const docs = (found && Array.isArray(found.data) && found.data) || [];
+    for (const d of docs) {
+      if (d && d._id) {
+        await col.doc(d._id).remove();
+        deleted++;
+      }
+    }
+  }
+  return { ok: true, userId, platform, wiped: true, deleted, ts: Date.now() };
+}
+
 const ROUTES = {
   'GET /': async () => ({ ok: true, service: `${GAME_KEY}-api`, collection: COLLECTION_NAME, ts: Date.now() }),
   'GET /health': async () => ({ ok: true, service: `${GAME_KEY}-api`, collection: COLLECTION_NAME, ts: Date.now() }),
   'POST /health': async () => ({ ok: true, service: `${GAME_KEY}-api`, collection: COLLECTION_NAME, ts: Date.now() }),
   'POST /save/pull': handlePull,
   'POST /save/push': handlePush,
+  'POST /save/wipe': handleWipe,
 };
 
 exports.main = async (event) => {

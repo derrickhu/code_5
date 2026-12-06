@@ -38,19 +38,25 @@ export interface MiniGameApi {
   nextTick?: (cb: () => void) => void;
 }
 
-/** 严守先 tt 后 wx 的宿主检测顺序 */
+/** 严守先 tt 后 wx 的宿主检测顺序（同时兼容 globalThis / GameGlobal / 模块顶层自由变量） */
 export function detectMiniGameHost(): HostKind {
-  const g = globalThis as unknown as { tt?: MiniGameApi; wx?: MiniGameApi };
-  if (typeof g.tt !== 'undefined' && g.tt) return 'douyin';
-  if (typeof g.wx !== 'undefined' && g.wx) return 'wechat';
+  const g = globalThis as unknown as { tt?: MiniGameApi; wx?: MiniGameApi; GameGlobal?: { tt?: MiniGameApi; wx?: MiniGameApi } };
+  const gg = g.GameGlobal;
+  if ((typeof g.tt !== 'undefined' && g.tt) || (gg && gg.tt) || (typeof (globalThis as any).tt !== 'undefined' && (globalThis as any).tt)) {
+    return 'douyin';
+  }
+  if ((typeof g.wx !== 'undefined' && g.wx) || (gg && gg.wx)) {
+    return 'wechat';
+  }
   return 'web';
 }
 
 export function getNativeApi(): MiniGameApi | null {
   const host = detectMiniGameHost();
-  const g = globalThis as unknown as { tt?: MiniGameApi; wx?: MiniGameApi };
-  if (host === 'douyin') return g.tt ?? null;
-  if (host === 'wechat') return g.wx ?? null;
+  const g = globalThis as unknown as { tt?: MiniGameApi; wx?: MiniGameApi; GameGlobal?: { tt?: MiniGameApi; wx?: MiniGameApi } };
+  const gg = g.GameGlobal;
+  if (host === 'douyin') return g.tt ?? gg?.tt ?? null;
+  if (host === 'wechat') return g.wx ?? gg?.wx ?? null;
   return null;
 }
 

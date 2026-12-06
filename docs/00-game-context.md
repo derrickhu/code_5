@@ -41,5 +41,5 @@
 
 ## 5. Active Priorities（当前唯一最高优先级）
 
-- **研发侧**：**《奶油捏捏消》`v2.0.0` 已上传至独立微信 AppID `wxea7d98de649f5f58` 开发/体验版**，完成 2D 箭向疏通棋盘引擎、7 大纯图形机关、5 大主题场景、黄金三区零文字战斗 UI 与一次性聚光灯引导重构，真机体验可直接扫码验收 L1–L30 完整心流。
-- **运营/发行侧**：待真机确认体验版手感、云存档与远程 GM 认领码链路无误后，配置微信后台合法请求域名（`https://rosa-env-d7grf78r5dbd37323.service.tcloudbase.com` 与 `https://rosa-env-d7grf78r5dbd37323-1414200063.ap-shanghai.app.tcloudbase.com`）、办理软著与小程序备案并填入 `loading-cover.json`，随后接入正式广告位 ID 启动 Gate 0C 小流实测。
+- **研发侧**：**《奶油捏捏消》`v2.0.1` 已上传至独立微信 AppID `wxea7d98de649f5f58` 开发/体验版**，完整对齐最新 `@gp/publish-sdk`（`v0.4.0` / `220bf8e`：订阅 `PublishAuth.onSessionChange` 承接开放平台 UnionID 后台静默补刷、并行 await `game-config` 消除启动期 GM 按钮竞态、模态框关闭自动重绘、标准 `executeStandardGmWipe` + `naiyou-api` `POST /save/wipe` 物理删档与离线防复活标记、启动/周期经分埋点冲刷、以及 5 连点诊断窗微信合法域名拦截自检提示）。
+- **运营/发行侧**：**【关键上线前置】请立即在微信公众平台（`wxea7d98de649f5f58` → 开发管理 → 开发设置 → 服务器域名 → `request合法域名`）添加 `https://rosa-env-d7grf78r5dbd37323.service.tcloudbase.com` 与 `https://rosa-env-d7grf78r5dbd37323-1414200063.ap-shanghai.app.tcloudbase.com`**（配置后真机无需「打开调试」即可直连 `publish-auth`、`game-config` 全局 UnionID GM、`naiyou-api` 云存档与 `analytics-ingest` 经分埋点）；随后办理软著与小程序备案并填入 `loading-cover.json`，接入正式广告位 ID 启动 Gate 0C 小流实测。
