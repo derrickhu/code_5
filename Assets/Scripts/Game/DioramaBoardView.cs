@@ -1,0 +1,879 @@
+using System.Collections.Generic;
+using SanGuo.Sim;
+using UnityEngine;
+
+namespace SanGuo.Game
+{
+    /// <summary>
+    /// Style A「瓷玉微缩沙盘」3D + 2.5D 混合实机渲染层：
+    /// - 底层：自定义 HLSL 流动青瓷江水着色器（CeladonWater）；
+    /// - 中层：真 3D 倒角青瓷/朱砂六边形砖（CeladonHexTile）+ 跨江石桥 + 自动合围 3D 迷你长城石墙与暖金灯笼；
+    /// - 上层：BiRefNet 零白边手办级 2.5D 建筑与三国 Q 版武将（接地 Contact AO 阴影 + 弹跳步态 + 击白 + 2★金辉）；
+    /// - 特效：双通光学 VFX（箭雨、刀光星芒、2合1 金龙合营阵、赤壁火船烈焰）+ 微震屏。
+    /// </summary>
+    public sealed class DioramaBoardView : MonoBehaviour
+    {
+        BattleSim _sim;
+        Camera _cam;
+
+        Transform _boardRoot;
+        Transform _tileRoot;
+        Transform _wallRoot;
+        Transform _bldRoot;
+        Transform _unitRoot;
+        Transform _tokenRoot;
+        Transform _vfxRoot;
+
+        Mesh _hexMesh;
+        Mesh _bridgeMesh;
+        Mesh _wallMesh;
+        Mesh _quadMesh;
+        Mesh _centerQuadMesh;
+
+        Material _waterMat;
+        Material _wallMat;
+        Material _enemyWallMat;
+        Material _shadowMat;
+        Material _islandShadowMat;
+        Material _lanternMat;
+        Material _lanternCoreMat;
+        Material _baseTileMat;
+        Material _baseSpriteMat;
+        Material _baseVfxAddMat;
+
+        readonly Dictionary<string, Texture2D> _textures = new Dictionary<string, Texture2D>();
+        readonly Dictionary<HexCoord, TileVisual> _tiles = new Dictionary<HexCoord, TileVisual>();
+        readonly Dictionary<int, BuildingVisual> _buildings = new Dictionary<int, BuildingVisual>();
+        readonly Dictionary<int, UnitVisual> _units = new Dictionary<int, UnitVisual>();
+        readonly Dictionary<HexCoord, TokenVisual> _tokens = new Dictionary<HexCoord, TokenVisual>();
+        readonly List<GameObject> _wallObjs = new List<GameObject>();
+        readonly List<VfxInstance> _vfxList = new List<VfxInstance>();
+
+        MaterialPropertyBlock _mpb;
+        Vector3 _camBasePos;
+        float _shakeTrauma;
+        int _lastWallCount = -1;
+
+        static readonly Color ColPlayerJade      = new Color(0.61f, 0.75f, 0.67f, 1f); // 宋代龙泉青瓷绿（冷地托暖建）
+        static readonly Color ColEnemyTerracotta = new Color(0.76f, 0.44f, 0.34f, 1f); // 博物馆哑光朱砂陶红
+        static readonly Color ColNeutralJade     = new Color(0.70f, 0.77f, 0.73f, 1f);
+        static readonly Color ColJadePulse       = new Color(0.32f, 0.98f, 0.70f, 1f);
+        static readonly Color ColEnemyPulse      = new Color(0.96f, 0.36f, 0.25f, 1f);
+
+        sealed class TileVisual
+        {
+            public HexCoord Coord;
+            public GameObject Go;
+            public MeshRenderer Renderer;
+            public Color CurrentColor;
+            public float FlipBounce;
+        }
+
+        sealed class BuildingVisual
+        {
+            public int Id;
+            public GameObject Root;
+            public MeshRenderer SpriteRend;
+            public Material SpriteMat;
+            public Transform SpriteTf;
+            public Transform HpFill;
+            public GameObject HpBarGo;
+            public Transform ProgRing;
+            public int StarLevel;
+            public float Aspect;
+        }
+
+        sealed class UnitVisual
+        {
+            public int Id;
+            public GameObject Root;
+            public MeshRenderer SpriteRend;
+            public Material SpriteMat;
+            public Transform SpriteTf;
+            public Transform HpFill;
+            public GameObject HpBarGo;
+            public float Aspect;
+        }
+
+        sealed class TokenVisual
+        {
+            public HexCoord Coord;
+            public SlotOfferKind Offer;
+            public GameObject Root;
+            public MeshRenderer Rend;
+            public Material Mat;
+            public Transform Tf;
+            public float Aspect;
+        }
+
+        sealed class VfxInstance
+        {
+            public GameObject Go;
+            public MeshRenderer Rend;
+            public Material Mat;
+            public Vector3 StartPos;
+            public Vector3 EndPos;
+            public float Age;
+            public float Duration;
+            public float StartScale;
+            public float EndScale;
+            public float SpinSpeed;
+            public bool IsProjectile;
+            public Color BaseColor;
+        }
+
+        public void Init(Camera cam)
+        {
+            _cam = cam;
+            _camBasePos = cam.transform.position;
+            _mpb = new MaterialPropertyBlock();
+
+            _boardRoot = MakeGroup("DioramaBoard", transform);
+            _tileRoot  = MakeGroup("HexTiles", _boardRoot);
+            _wallRoot  = MakeGroup("GreatWalls", _boardRoot);
+            _tokenRoot = MakeGroup("FrontierTokens", _boardRoot);
+            _bldRoot   = MakeGroup("Buildings", _boardRoot);
+            _unitRoot  = MakeGroup("Units", _boardRoot);
+            _vfxRoot   = MakeGroup("OpticalVfx", _boardRoot);
+
+            _hexMesh        = HexDioramaMeshes.BuildBeveledHexMesh();
+            _bridgeMesh     = HexDioramaMeshes.BuildStoneBridgeMesh();
+            _wallMesh       = HexDioramaMeshes.BuildGreatWallSegmentMesh();
+            _quadMesh       = HexDioramaMeshes.BuildBottomAnchoredQuad(1f, 1f);
+            _centerQuadMesh = BuildCenterQuad();
+
+            Shader waterSh  = Shader.Find("SanGuo/CeladonWater")       ?? Shader.Find("Unlit/Color");
+            Shader tileSh   = Shader.Find("SanGuo/CeladonHexTile")     ?? Shader.Find("Standard");
+            Shader wallSh   = Shader.Find("SanGuo/GraniteWall")        ?? Shader.Find("Standard");
+            Shader sprSh    = Shader.Find("SanGuo/DioramaSprite")      ?? Shader.Find("Sprites/Default");
+            Shader vfxAddSh = Shader.Find("SanGuo/OpticalVfxAdditive") ?? Shader.Find("Sprites/Default");
+
+            _waterMat      = new Material(waterSh);
+            _baseTileMat   = new Material(tileSh);
+            _wallMat       = new Material(wallSh);
+            _enemyWallMat  = new Material(wallSh);
+            _enemyWallMat.SetColor("_Color", new Color(0.45f, 0.41f, 0.44f, 1f));
+            _enemyWallMat.SetColor("_ShadowColor", new Color(0.22f, 0.21f, 0.24f, 1f));
+            _enemyWallMat.SetColor("_LanternTint", new Color(0.98f, 0.38f, 0.18f, 1f));
+            _baseSpriteMat = new Material(sprSh);
+            _baseVfxAddMat = new Material(vfxAddSh);
+
+            var softShadowTex = HexDioramaMeshes.BuildSoftShadowTexture();
+            _shadowMat = new Material(sprSh) { mainTexture = softShadowTex };
+            _islandShadowMat = new Material(sprSh) { mainTexture = softShadowTex };
+            _islandShadowMat.SetColor("_Color", new Color(0.06f, 0.18f, 0.18f, 0.82f));
+
+            var lanternTex = HexDioramaMeshes.BuildLanternGlowTexture();
+            _lanternMat = new Material(vfxAddSh) { mainTexture = lanternTex };
+            _lanternMat.SetFloat("_Boost", 1.55f);
+            _lanternCoreMat = new Material(sprSh) { mainTexture = lanternTex };
+            _lanternCoreMat.SetColor("_Color", new Color(1f, 0.86f, 0.32f, 1f));
+
+            LoadAllArtTextures();
+            BuildWaterBackdrop();
+        }
+
+        void LoadAllArtTextures()
+        {
+            string[] paths =
+            {
+                "Art/Buildings/bld_granary",
+                "Art/Buildings/bld_barracks_shu",
+                "Art/Buildings/bld_barracks_elite",
+                "Art/Buildings/bld_barracks_heavy",
+                "Art/Buildings/bld_tower_pagoda",
+                "Art/Buildings/bld_enemy_citadel",
+                "Art/Buildings/bld_enemy_barracks",
+                "Art/Buildings/bld_enemy_mine",
+                "Art/Units/unit_shu_spear",
+                "Art/Units/unit_shu_archer",
+                "Art/Units/unit_shu_guanyu",
+                "Art/Units/unit_shu_zhaoyun",
+                "Art/Units/unit_wei_soldier",
+                "Art/Units/unit_wei_archer",
+                "Art/Units/unit_wei_cavalry",
+                "Art/Units/unit_wei_boss",
+                "Art/Tokens/tok_mine",
+                "Art/Tokens/tok_mystery",
+                "Art/Tokens/tok_tower",
+                "Art/Tokens/tok_barracks",
+                "Art/Vfx/fx_arrow_bolt",
+                "Art/Vfx/fx_clash_burst",
+                "Art/Vfx/fx_merge_dragon",
+                "Art/Vfx/fx_chibi_fire",
+            };
+            foreach (string p in paths)
+            {
+                var tex = Resources.Load<Texture2D>(p);
+                if (tex != null)
+                {
+                    string key = p.Substring(p.LastIndexOf('/') + 1);
+                    _textures[key] = tex;
+                }
+            }
+        }
+
+        void BuildWaterBackdrop()
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            go.name = "CeladonRiverPlane";
+            Destroy(go.GetComponent<Collider>());
+            go.transform.SetParent(_boardRoot, false);
+            go.transform.position = new Vector3(0f, -0.22f, 0f);
+            go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+            go.transform.localScale = new Vector3(44f, 56f, 1f);
+            go.GetComponent<MeshRenderer>().sharedMaterial = _waterMat;
+        }
+
+        public void BindSim(BattleSim sim)
+        {
+            _sim = sim;
+            ClearDynamicObjects();
+            BuildTilesFromSim();
+            RebuildWalls();
+            SyncVisuals(0f);
+        }
+
+        void ClearDynamicObjects()
+        {
+            foreach (var kv in _tiles) if (kv.Value.Go != null) Destroy(kv.Value.Go);
+            _tiles.Clear();
+            foreach (var kv in _buildings) if (kv.Value.Root != null) Destroy(kv.Value.Root);
+            _buildings.Clear();
+            foreach (var kv in _units) if (kv.Value.Root != null) Destroy(kv.Value.Root);
+            _units.Clear();
+            foreach (var kv in _tokens) if (kv.Value.Root != null) Destroy(kv.Value.Root);
+            _tokens.Clear();
+            foreach (var go in _wallObjs) if (go != null) Destroy(go);
+            _wallObjs.Clear();
+            foreach (var v in _vfxList) if (v.Go != null) Destroy(v.Go);
+            _vfxList.Clear();
+            _lastWallCount = -1;
+        }
+
+        void BuildTilesFromSim()
+        {
+            if (_sim == null) return;
+            foreach (var kv in _sim.Grid)
+            {
+                var cell = kv.Value;
+                cell.Coord.ToWorldXZ(out float wx, out float wz);
+
+                var go = new GameObject($"Hex_{cell.Coord.Q}_{cell.Coord.R}");
+                go.transform.SetParent(_tileRoot, false);
+                go.transform.position = new Vector3(wx, 0f, wz);
+
+                // 岛屿入水投影（向右下微偏移呼应左上摄影棚暖光源，令瓷玉沙盘瞬间浮出水面！）
+                var wsh = new GameObject("WaterShadow");
+                wsh.transform.SetParent(go.transform, false);
+                wsh.transform.localPosition = new Vector3(0.22f, -0.205f, -0.22f);
+                wsh.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                wsh.transform.localScale = cell.Kind == TileKind.Bridge ? new Vector3(2.0f, 2.5f, 1f) : new Vector3(2.42f, 2.42f, 1f);
+                wsh.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+                wsh.AddComponent<MeshRenderer>().sharedMaterial = _islandShadowMat;
+
+                var mf = go.AddComponent<MeshFilter>();
+                var mr = go.AddComponent<MeshRenderer>();
+
+                if (cell.Kind == TileKind.Bridge)
+                {
+                    mf.sharedMesh = _bridgeMesh;
+                    mr.sharedMaterial = _wallMat;
+                }
+                else
+                {
+                    mf.sharedMesh = _hexMesh;
+                    mr.sharedMaterial = _baseTileMat;
+                }
+
+                Color startCol = cell.Owner == Faction.Player ? ColPlayerJade
+                               : cell.Owner == Faction.Enemy  ? ColEnemyTerracotta
+                               : ColNeutralJade;
+                _tiles[cell.Coord] = new TileVisual
+                {
+                    Coord = cell.Coord,
+                    Go = go,
+                    Renderer = mr,
+                    CurrentColor = startCol,
+                };
+            }
+        }
+
+        public void RebuildWalls()
+        {
+            foreach (var go in _wallObjs) if (go != null) Destroy(go);
+            _wallObjs.Clear();
+            if (_sim == null) return;
+
+            int edgeIdx = 0;
+            foreach (var w in _sim.Walls)
+            {
+                HexCoord.EdgeTransform(w.Cell, w.Dir, out float mx, out float mz, out float angRad);
+                var go = new GameObject("WallSeg");
+                go.transform.SetParent(_wallRoot, false);
+                go.transform.position = new Vector3(mx, 0.20f, mz);
+                go.transform.rotation = Quaternion.Euler(0f, angRad * Mathf.Rad2Deg, 0f);
+
+                var mf = go.AddComponent<MeshFilter>();
+                mf.sharedMesh = _wallMesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = w.Faction == Faction.Player ? _wallMat : _enemyWallMat;
+
+                // 每隔一段玩家长城挂 1 盏实体暖金纸灯笼 + 柔和光晕（1:1 复刻 style_A_battle.png 灵魂微景！）
+                if (w.Faction == Faction.Player && (edgeIdx % 2 == 0))
+                {
+                    var core = new GameObject("LanternBead");
+                    core.transform.SetParent(go.transform, false);
+                    core.transform.localPosition = new Vector3(0f, 0.56f, 0f);
+                    core.transform.rotation = _cam.transform.rotation;
+                    core.transform.localScale = new Vector3(0.24f, 0.24f, 1f);
+                    core.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+                    core.AddComponent<MeshRenderer>().sharedMaterial = _lanternCoreMat;
+
+                    var lg = new GameObject("AmberLanternHalo");
+                    lg.transform.SetParent(go.transform, false);
+                    lg.transform.localPosition = new Vector3(0f, 0.58f, 0f);
+                    lg.transform.rotation = _cam.transform.rotation;
+                    lg.transform.localScale = new Vector3(0.56f, 0.56f, 1f);
+                    lg.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+                    lg.AddComponent<MeshRenderer>().sharedMaterial = _lanternMat;
+                }
+
+                _wallObjs.Add(go);
+                edgeIdx++;
+            }
+            _lastWallCount = _sim.Walls.Count;
+        }
+
+        public void AddTrauma(float amount) => _shakeTrauma = Mathf.Clamp01(_shakeTrauma + amount);
+
+        /// <summary>响应模拟层事件，播双通光学特效与微震屏。</summary>
+        public void ProcessEvent(SimEvent ev)
+        {
+            switch (ev.Kind)
+            {
+                case SimEventKind.WallRebuilt:
+                    RebuildWalls();
+                    break;
+                case SimEventKind.Built:
+                    AddTrauma(0.16f);
+                    SpawnVfx("fx_clash_burst", new Vector3(ev.X, 0.55f, ev.Z), new Vector3(ev.X, 0.65f, ev.Z),
+                        0.42f, 0.5f, 1.5f, 140f, false,
+                        ev.Rarity >= Rarity.Epic ? new Color(1f, 0.85f, 0.25f, 1f) : new Color(0.75f, 0.96f, 0.82f, 0.9f));
+                    break;
+                case SimEventKind.TileFlipped:
+                    var c = HexCoord.FromWorldXZ(ev.X, ev.Z);
+                    if (_tiles.TryGetValue(c, out var tv)) tv.FlipBounce = 1.0f;
+                    break;
+                case SimEventKind.Merged2Star:
+                    AddTrauma(0.48f);
+                    SpawnVfx("fx_merge_dragon", new Vector3(ev.X, 0.38f, ev.Z), new Vector3(ev.X, 0.45f, ev.Z),
+                        0.95f, 0.6f, 2.95f, 95f, false, new Color(1f, 0.92f, 0.42f, 1f));
+                    SpawnVfx("fx_clash_burst", new Vector3(ev.X, 0.95f, ev.Z), new Vector3(ev.X, 1.25f, ev.Z),
+                        0.55f, 0.4f, 2.2f, -120f, false, new Color(1f, 0.96f, 0.65f, 1f));
+                    break;
+                case SimEventKind.ArrowFired:
+                    SpawnVfx("fx_arrow_bolt", new Vector3(ev.X, 0.85f, ev.Z), new Vector3(ev.TargetX, 0.65f, ev.TargetZ),
+                        0.26f, 0.85f, 0.85f, 0f, true, Color.white);
+                    break;
+                case SimEventKind.UnitHit:
+                    SpawnVfx("fx_clash_burst", new Vector3(ev.TargetX, 0.62f, ev.TargetZ), new Vector3(ev.TargetX, 0.74f, ev.TargetZ),
+                        0.24f, 0.35f, 0.92f, 210f, false, new Color(1f, 0.88f, 0.45f, 0.95f));
+                    break;
+                case SimEventKind.UltimateCast:
+                    AddTrauma(0.75f);
+                    for (int k = -1; k <= 1; k++)
+                    {
+                        SpawnVfx("fx_chibi_fire",
+                            new Vector3(k * 2.1f, 0.72f, -0.4f),
+                            new Vector3(k * 2.1f, 0.92f, 3.6f),
+                            0.85f, 1.45f, 3.5f, 95f * (k == 0 ? 1 : -1), false,
+                            new Color(1f, 0.44f, 0.10f, 0.92f));
+                    }
+                    break;
+                case SimEventKind.BuildingDestroyed:
+                    AddTrauma(0.35f);
+                    SpawnVfx("fx_chibi_fire", new Vector3(ev.X, 0.65f, ev.Z), new Vector3(ev.X, 0.95f, ev.Z),
+                        0.55f, 0.6f, 2.1f, 120f, false, new Color(1f, 0.65f, 0.25f, 1f));
+                    break;
+            }
+        }
+
+        void SpawnVfx(string texKey, Vector3 startPos, Vector3 endPos, float dur, float s0, float s1, float spin, bool isProj, Color col)
+        {
+            if (!_textures.TryGetValue(texKey, out var tex) || _vfxList.Count > 45) return;
+            var go = new GameObject("Vfx_" + texKey);
+            go.transform.SetParent(_vfxRoot, false);
+            go.transform.position = startPos;
+            go.transform.rotation = _cam.transform.rotation;
+
+            var mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = _centerQuadMesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            var mat = new Material(_baseVfxAddMat) { mainTexture = tex };
+            mat.SetColor("_Color", col);
+            mr.sharedMaterial = mat;
+
+            if (isProj)
+            {
+                Vector3 dir = endPos - startPos;
+                float ang = Mathf.Atan2(dir.z, dir.x) * Mathf.Rad2Deg;
+                go.transform.rotation = _cam.transform.rotation * Quaternion.Euler(0f, 0f, ang * 0.65f);
+            }
+
+            _vfxList.Add(new VfxInstance
+            {
+                Go = go, Rend = mr, Mat = mat,
+                StartPos = startPos, EndPos = endPos,
+                Age = 0f, Duration = dur,
+                StartScale = s0, EndScale = s1,
+                SpinSpeed = spin, IsProjectile = isProj, BaseColor = col
+            });
+        }
+
+        public void SyncVisuals(float dt)
+        {
+            if (_sim == null) return;
+            if (_sim.Walls.Count != _lastWallCount) RebuildWalls();
+
+            UpdateCameraShake(dt);
+            SyncTiles(dt);
+            SyncTokens(dt);
+            SyncBuildings(dt);
+            SyncUnits(dt);
+            UpdateVfx(dt);
+        }
+
+        void UpdateCameraShake(float dt)
+        {
+            if (_cam == null) return;
+            if (_shakeTrauma > 0f)
+            {
+                _shakeTrauma = Mathf.Max(0f, _shakeTrauma - dt * 1.9f);
+                float mag = _shakeTrauma * _shakeTrauma * 0.36f;
+                float ox = (Mathf.PerlinNoise(Time.unscaledTime * 35f, 1.3f) - 0.5f) * mag;
+                float oz = (Mathf.PerlinNoise(4.7f, Time.unscaledTime * 35f) - 0.5f) * mag;
+                _cam.transform.position = _camBasePos + new Vector3(ox, 0f, oz);
+            }
+            else
+            {
+                _cam.transform.position = _camBasePos;
+            }
+        }
+
+        void SyncTiles(float dt)
+        {
+            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 3.4f);
+            foreach (var kv in _tiles)
+            {
+                var tv = kv.Value;
+                if (!_sim.Grid.TryGetValue(kv.Key, out var cell)) continue;
+                if (cell.Kind == TileKind.Bridge) continue;
+
+                Color target = cell.Owner == Faction.Player ? ColPlayerJade
+                             : cell.Owner == Faction.Enemy  ? ColEnemyTerracotta
+                             : ColNeutralJade;
+                tv.CurrentColor = Color.Lerp(tv.CurrentColor, target, dt > 0f ? Mathf.Min(1f, dt * 8f) : 1f);
+
+                if (tv.FlipBounce > 0f)
+                {
+                    tv.FlipBounce = Mathf.Max(0f, tv.FlipBounce - dt * 2.8f);
+                    float yHop = Mathf.Sin(tv.FlipBounce * Mathf.PI) * 0.24f;
+                    tv.Go.transform.position = new Vector3(tv.Go.transform.position.x, yHop, tv.Go.transform.position.z);
+                }
+                else if (tv.Go.transform.position.y != 0f)
+                {
+                    tv.Go.transform.position = new Vector3(tv.Go.transform.position.x, 0f, tv.Go.transform.position.z);
+                }
+
+                bool canBuild = cell.PlayerOffer != SlotOfferKind.None;
+                bool affordable = canBuild && _sim.PlayerGold >= GameDefs.OfferCost(cell.PlayerOffer);
+
+                _mpb.Clear();
+                _mpb.SetColor("_Color", tv.CurrentColor);
+                _mpb.SetFloat("_CaptureGlow", cell.CaptureFlashTimer);
+                _mpb.SetColor("_HighlightColor", cell.Owner == Faction.Player ? ColJadePulse : ColEnemyPulse);
+                _mpb.SetFloat("_BuildableGlow", affordable ? (0.45f + 0.55f * pulse) : (canBuild ? 0.16f : 0f));
+                tv.Renderer.SetPropertyBlock(_mpb);
+            }
+        }
+
+        void SyncTokens(float dt)
+        {
+            var alive = new HashSet<HexCoord>();
+            float bob = Mathf.Sin(Time.time * 3.1f) * 0.045f;
+
+            foreach (var kv in _sim.Grid)
+            {
+                var cell = kv.Value;
+                if (cell.PlayerOffer == SlotOfferKind.None || cell.Building != null) continue;
+                alive.Add(kv.Key);
+
+                if (!_tokens.TryGetValue(kv.Key, out var tv) || tv.Offer != cell.PlayerOffer)
+                {
+                    if (tv != null && tv.Root != null) Destroy(tv.Root);
+                    tv = CreateTokenVisual(cell);
+                    _tokens[kv.Key] = tv;
+                }
+
+                bool afford = _sim.PlayerGold >= GameDefs.OfferCost(cell.PlayerOffer);
+                float sc = afford ? (0.94f + bob * 0.5f) : 0.82f;
+                tv.Tf.localScale = new Vector3(sc * tv.Aspect, sc, 1f);
+                tv.Mat.SetColor("_Color", afford ? Color.white : new Color(0.68f, 0.72f, 0.72f, 0.85f));
+            }
+
+            var toRemove = new List<HexCoord>();
+            foreach (var kv in _tokens)
+            {
+                if (!alive.Contains(kv.Key))
+                {
+                    if (kv.Value.Root != null) Destroy(kv.Value.Root);
+                    toRemove.Add(kv.Key);
+                }
+            }
+            foreach (var k in toRemove) _tokens.Remove(k);
+        }
+
+        TokenVisual CreateTokenVisual(HexCell cell)
+        {
+            cell.Coord.ToWorldXZ(out float wx, out float wz);
+            var root = new GameObject($"Tok_{cell.Coord.Q}_{cell.Coord.R}");
+            root.transform.SetParent(_tokenRoot, false);
+            root.transform.position = new Vector3(wx, 0.25f, wz + 0.14f);
+
+            var spr = new GameObject("Icon");
+            spr.transform.SetParent(root.transform, false);
+            spr.transform.rotation = _cam.transform.rotation;
+            spr.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+            var mr = spr.AddComponent<MeshRenderer>();
+
+            string key = cell.PlayerOffer == SlotOfferKind.Mystery25 ? "tok_mystery"
+                       : cell.PlayerOffer == SlotOfferKind.Granary50 ? "tok_mine"
+                       : cell.PlayerOffer == SlotOfferKind.Tower50   ? "tok_tower"
+                       : "tok_barracks";
+            var mat = new Material(_baseSpriteMat);
+            float aspect = 1f;
+            if (_textures.TryGetValue(key, out var tex))
+            {
+                mat.mainTexture = tex;
+                aspect = tex.width / (float)Mathf.Max(1, tex.height);
+            }
+            mr.sharedMaterial = mat;
+
+            return new TokenVisual { Coord = cell.Coord, Offer = cell.PlayerOffer, Root = root, Rend = mr, Mat = mat, Tf = spr.transform, Aspect = aspect };
+        }
+
+        void SyncBuildings(float dt)
+        {
+            var aliveIds = new HashSet<int>();
+            foreach (var b in _sim.Buildings)
+            {
+                aliveIds.Add(b.Id);
+                if (!_buildings.TryGetValue(b.Id, out var bv) || bv.StarLevel != b.StarLevel)
+                {
+                    if (bv != null && bv.Root != null) Destroy(bv.Root);
+                    bv = CreateBuildingVisual(b);
+                    _buildings[b.Id] = bv;
+                }
+
+                // 弹性出生动效 + 微微呼吸
+                float pop = b.SpawnAnim > 0f ? (1f + Mathf.Sin(b.SpawnAnim * Mathf.PI) * 0.28f) : 1f;
+                float breath = 1f + Mathf.Sin(Time.time * 2.2f + b.Id) * 0.018f;
+                float baseScale = b.Kind == BuildingKind.Citadel ? 2.55f
+                                : b.StarLevel >= 2 ? 2.18f
+                                : b.Kind == BuildingKind.Tower ? 1.88f : 1.74f;
+                bv.SpriteTf.localScale = new Vector3(baseScale * bv.Aspect * pop, baseScale * pop * breath, 1f);
+
+                bv.SpriteMat.SetFloat("_Flash", b.HitFlash);
+                bv.SpriteMat.SetFloat("_GoldRim", b.StarLevel >= 2 ? 0.85f : 0f);
+
+                // 血条（满血隐藏保持沙盘纯净，掉血立即显露）
+                float hpRatio = Mathf.Clamp01(b.Hp / Mathf.Max(1f, b.MaxHp));
+                bool showHp = hpRatio < 0.99f;
+                if (bv.HpBarGo.activeSelf != showHp) bv.HpBarGo.SetActive(showHp);
+                if (showHp) bv.HpFill.localScale = new Vector3(Mathf.Max(0.02f, hpRatio), 1f, 1f);
+
+                // 生产进度条（绿金细条位于建筑脚底前沿）
+                if (bv.ProgRing != null)
+                {
+                    float pr = b.Progress01;
+                    bv.ProgRing.localScale = new Vector3(Mathf.Max(0.02f, pr), 1f, 1f);
+                }
+            }
+
+            var toDel = new List<int>();
+            foreach (var kv in _buildings)
+            {
+                if (!aliveIds.Contains(kv.Key))
+                {
+                    if (kv.Value.Root != null) Destroy(kv.Value.Root);
+                    toDel.Add(kv.Key);
+                }
+            }
+            foreach (var id in toDel) _buildings.Remove(id);
+        }
+
+        BuildingVisual CreateBuildingVisual(BuildingState b)
+        {
+            b.Coord.ToWorldXZ(out float wx, out float wz);
+            var root = new GameObject($"Bld_{b.Id}_{b.Kind}");
+            root.transform.SetParent(_bldRoot, false);
+            root.transform.position = new Vector3(wx, 0.23f, wz);
+
+            // 1. 柔和接地 Contact AO 阴影
+            var sh = new GameObject("Shadow");
+            sh.transform.SetParent(root.transform, false);
+            sh.transform.localPosition = new Vector3(0.08f, 0.01f, -0.06f);
+            sh.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            sh.transform.localScale = new Vector3(1.55f, 1.32f, 1f);
+            sh.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+            sh.AddComponent<MeshRenderer>().sharedMaterial = _shadowMat;
+
+            // 2. Style A 高精度手办建筑立面
+            var spr = new GameObject("Sprite");
+            spr.transform.SetParent(root.transform, false);
+            spr.transform.localPosition = new Vector3(0f, 0.02f, -0.32f);
+            spr.transform.rotation = _cam.transform.rotation;
+            spr.AddComponent<MeshFilter>().sharedMesh = _quadMesh;
+            var mr = spr.AddComponent<MeshRenderer>();
+
+            string key = ResolveBuildingTexKey(b);
+            var mat = new Material(_baseSpriteMat);
+            float aspect = 1f;
+            if (_textures.TryGetValue(key, out var tex))
+            {
+                mat.mainTexture = tex;
+                aspect = tex.width / (float)Mathf.Max(1, tex.height);
+                spr.transform.localScale = new Vector3(1.7f * aspect, 1.7f, 1f);
+            }
+            mr.sharedMaterial = mat;
+
+            // 3. 紧凑脚底产兵/产金进度条（仅我方建筑显示）
+            Transform progFill = null;
+            if (b.Faction == Faction.Player)
+            {
+                var barBg = MakeWorldBar(root.transform, new Vector3(0f, 0.09f, -0.52f), 0.92f, 0.10f,
+                    new Color(0.10f, 0.16f, 0.15f, 0.78f),
+                    b.Kind == BuildingKind.Granary ? new Color(0.98f, 0.80f, 0.24f, 1f) : new Color(0.32f, 0.92f, 0.58f, 1f),
+                    out progFill);
+                _ = barBg;
+            }
+
+            // 4. 头顶血条（受击显现）
+            var hpBar = MakeWorldBar(root.transform, new Vector3(0f, 1.65f, 0.12f), 1.05f, 0.12f,
+                new Color(0.10f, 0.10f, 0.12f, 0.85f),
+                b.Faction == Faction.Player ? new Color(0.28f, 0.90f, 0.52f, 1f) : new Color(0.92f, 0.28f, 0.24f, 1f),
+                out var hpFill);
+            hpBar.SetActive(false);
+
+            return new BuildingVisual
+            {
+                Id = b.Id, Root = root, SpriteRend = mr, SpriteMat = mat,
+                SpriteTf = spr.transform, HpBarGo = hpBar, HpFill = hpFill,
+                ProgRing = progFill, StarLevel = b.StarLevel, Aspect = aspect
+            };
+        }
+
+        string ResolveBuildingTexKey(BuildingState b)
+        {
+            if (b.Faction == Faction.Enemy)
+            {
+                if (b.Kind == BuildingKind.Citadel) return "bld_enemy_citadel";
+                if (b.Kind == BuildingKind.Granary) return "bld_enemy_mine";
+                return "bld_enemy_barracks";
+            }
+            if (b.Kind == BuildingKind.Granary) return "bld_granary";
+            if (b.Kind == BuildingKind.Tower)   return "bld_tower_pagoda";
+            if (b.StarLevel >= 2)               return "bld_barracks_elite";
+            if (b.SpawnUnit == UnitKind.ShuGuanYu || b.SpawnUnit == UnitKind.ShuZhaoYun)
+                return "bld_barracks_heavy";
+            return "bld_barracks_shu";
+        }
+
+        void SyncUnits(float dt)
+        {
+            var aliveIds = new HashSet<int>();
+            foreach (var u in _sim.Units)
+            {
+                aliveIds.Add(u.Id);
+                if (!_units.TryGetValue(u.Id, out var uv))
+                {
+                    uv = CreateUnitVisual(u);
+                    _units[u.Id] = uv;
+                }
+
+                // Q 弹微缩手办小碎步跳跃 + 攻击前倾 Squash & Stretch
+                float hop = Mathf.Abs(Mathf.Sin(u.WalkPhase)) * 0.13f;
+                float stretch = 1f + Mathf.Sin(u.WalkPhase * 2f) * 0.05f;
+                float atkPunch = u.AttackAnim > 0f ? (1f + Mathf.Sin(u.AttackAnim * Mathf.PI) * 0.24f) : 1f;
+                uv.Root.transform.position = new Vector3(u.X, 0.24f + hop, u.Z);
+
+                float baseSz = (u.Kind == UnitKind.ShuGuanYu || u.Kind == UnitKind.ShuZhaoYun || u.Kind == UnitKind.WeiBoss)
+                    ? 1.18f : (u.Kind == UnitKind.WeiCavalry ? 1.12f : 0.90f);
+                if (u.StarLevel >= 2) baseSz *= 1.16f;
+
+                float flipX = u.Faction == Faction.Player ? (u.FacingX >= 0 ? 1f : -1f) : (u.FacingX <= 0 ? 1f : -1f);
+                uv.SpriteTf.localScale = new Vector3(baseSz * uv.Aspect * flipX * atkPunch, baseSz * stretch * atkPunch, 1f);
+                uv.SpriteMat.SetFloat("_Flash", u.HitFlash);
+                uv.SpriteMat.SetFloat("_GoldRim", u.StarLevel >= 2 ? 0.72f : 0f);
+
+                float hpRatio = Mathf.Clamp01(u.Hp / Mathf.Max(1f, u.MaxHp));
+                bool showHp = hpRatio < 0.98f;
+                if (uv.HpBarGo.activeSelf != showHp) uv.HpBarGo.SetActive(showHp);
+                if (showHp) uv.HpFill.localScale = new Vector3(Mathf.Max(0.02f, hpRatio), 1f, 1f);
+            }
+
+            var toDel = new List<int>();
+            foreach (var kv in _units)
+            {
+                if (!aliveIds.Contains(kv.Key))
+                {
+                    if (kv.Value.Root != null) Destroy(kv.Value.Root);
+                    toDel.Add(kv.Key);
+                }
+            }
+            foreach (var id in toDel) _units.Remove(id);
+        }
+
+        UnitVisual CreateUnitVisual(UnitState u)
+        {
+            var root = new GameObject($"Unit_{u.Id}_{u.Kind}");
+            root.transform.SetParent(_unitRoot, false);
+            root.transform.position = new Vector3(u.X, 0.24f, u.Z);
+
+            var sh = new GameObject("Shadow");
+            sh.transform.SetParent(root.transform, false);
+            sh.transform.localPosition = new Vector3(0.03f, 0.01f, -0.02f);
+            sh.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            sh.transform.localScale = new Vector3(0.72f, 0.56f, 1f);
+            sh.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+            sh.AddComponent<MeshRenderer>().sharedMaterial = _shadowMat;
+
+            var spr = new GameObject("Figurine");
+            spr.transform.SetParent(root.transform, false);
+            spr.transform.rotation = _cam.transform.rotation;
+            spr.AddComponent<MeshFilter>().sharedMesh = _quadMesh;
+            var mr = spr.AddComponent<MeshRenderer>();
+
+            var mat = new Material(_baseSpriteMat);
+            float aspect = 1f;
+            string key = GameDefs.Units[u.Kind].SpriteKey;
+            if (_textures.TryGetValue(key, out var tex))
+            {
+                mat.mainTexture = tex;
+                aspect = tex.width / (float)Mathf.Max(1, tex.height);
+            }
+            mr.sharedMaterial = mat;
+
+            var hpBar = MakeWorldBar(root.transform, new Vector3(0f, 1.05f, 0.06f), 0.68f, 0.09f,
+                new Color(0.08f, 0.08f, 0.10f, 0.82f),
+                u.Faction == Faction.Player ? new Color(0.32f, 0.94f, 0.56f, 1f) : new Color(0.95f, 0.28f, 0.24f, 1f),
+                out var hpFill);
+            hpBar.SetActive(false);
+
+            return new UnitVisual { Id = u.Id, Root = root, SpriteRend = mr, SpriteMat = mat, SpriteTf = spr.transform, HpBarGo = hpBar, HpFill = hpFill, Aspect = aspect };
+        }
+
+        void UpdateVfx(float dt)
+        {
+            for (int i = _vfxList.Count - 1; i >= 0; i--)
+            {
+                var v = _vfxList[i];
+                v.Age += dt;
+                float t = Mathf.Clamp01(v.Age / Mathf.Max(0.01f, v.Duration));
+                if (t >= 1f)
+                {
+                    if (v.Go != null) Destroy(v.Go);
+                    _vfxList.RemoveAt(i);
+                    continue;
+                }
+
+                float ease = 1f - (1f - t) * (1f - t);
+                Vector3 pos = Vector3.Lerp(v.StartPos, v.EndPos, ease);
+                if (v.IsProjectile) pos.y += Mathf.Sin(t * Mathf.PI) * 0.65f;
+                v.Go.transform.position = pos;
+
+                float sc = Mathf.Lerp(v.StartScale, v.EndScale, ease);
+                v.Go.transform.localScale = new Vector3(sc, sc, 1f);
+                if (Mathf.Abs(v.SpinSpeed) > 0.1f)
+                    v.Go.transform.Rotate(0f, 0f, v.SpinSpeed * dt, Space.Self);
+
+                float alpha = v.IsProjectile ? (1f - t * 0.25f) : (t < 0.2f ? t / 0.2f : 1f - (t - 0.2f) / 0.8f);
+                var c = v.BaseColor;
+                c.a = Mathf.Clamp01(alpha);
+                v.Mat.SetColor("_Color", c);
+            }
+        }
+
+        /// <summary>屏幕坐标射线拾取点击的六边形格（y=0.22 平面精准求交）。</summary>
+        public bool TryPickHexAtScreen(Vector2 screenPos, out HexCoord coord)
+        {
+            coord = default;
+            if (_cam == null || _sim == null) return false;
+            Ray ray = _cam.ScreenPointToRay(screenPos);
+            var plane = new Plane(Vector3.up, new Vector3(0f, 0.22f, 0f));
+            if (!plane.Raycast(ray, out float enter)) return false;
+            Vector3 hit = ray.GetPoint(enter);
+            HexCoord c = HexCoord.FromWorldXZ(hit.x, hit.z);
+            if (_sim.Grid.ContainsKey(c))
+            {
+                coord = c;
+                return true;
+            }
+            return false;
+        }
+
+        GameObject MakeWorldBar(Transform parent, Vector3 localPos, float width, float height, Color bgCol, Color fillCol, out Transform fillPivot)
+        {
+            var go = new GameObject("WorldBar");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.rotation = _cam.transform.rotation;
+
+            var bg = new GameObject("Bg");
+            bg.transform.SetParent(go.transform, false);
+            bg.transform.localScale = new Vector3(width, height, 1f);
+            bg.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+            var bgMat = new Material(Shader.Find("Sprites/Default")) { color = bgCol };
+            bg.AddComponent<MeshRenderer>().sharedMaterial = bgMat;
+
+            var pivot = new GameObject("FillPivot");
+            pivot.transform.SetParent(go.transform, false);
+            pivot.transform.localPosition = new Vector3(-width * 0.48f, 0f, -0.01f);
+            fillPivot = pivot.transform;
+
+            var fill = new GameObject("Fill");
+            fill.transform.SetParent(pivot.transform, false);
+            fill.transform.localPosition = new Vector3(width * 0.48f, 0f, 0f);
+            fill.transform.localScale = new Vector3(width * 0.96f, height * 0.72f, 1f);
+            fill.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+            var fMat = new Material(Shader.Find("Sprites/Default")) { color = fillCol };
+            fill.AddComponent<MeshRenderer>().sharedMaterial = fMat;
+
+            return go;
+        }
+
+        static Transform MakeGroup(string name, Transform parent)
+        {
+            var g = new GameObject(name);
+            g.transform.SetParent(parent, false);
+            return g.transform;
+        }
+
+        static Mesh BuildCenterQuad()
+        {
+            var m = new Mesh { name = "CenterQuad" };
+            m.vertices = new[]
+            {
+                new Vector3(-0.5f, -0.5f, 0f),
+                new Vector3( 0.5f, -0.5f, 0f),
+                new Vector3( 0.5f,  0.5f, 0f),
+                new Vector3(-0.5f,  0.5f, 0f),
+            };
+            m.uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };
+            m.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+            m.RecalculateNormals();
+            return m;
+        }
+    }
+}

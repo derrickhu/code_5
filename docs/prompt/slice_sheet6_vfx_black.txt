@@ -1,0 +1,8 @@
+Clean 2x2 grid of four isolated high-contrast painterly game VFX sprites on a pure pitch black #000000 background, generous pure black margin around every effect, NO grid lines, NO borders, NO characters, NO text, NO labels:
+
+- Top-left: Radiant flying minted coin-gold energy crossbow arrow bolt pointing horizontally right, blinding white-gold core, crisp painted amber-gold tail streaks and floating golden spark embers.
+- Top-right: Explosive melee clash impact starburst, incandescent white-gold cross flash center radiating crisp painted golden-amber shockwave spikes and tiny stylized spark flecks.
+- Bottom-left: Luminous circular golden Chinese dragon-seal upgrade aura ring viewed top-down, swirling incandescent white-gold and warm amber brushstroke dragon silhouette encircling a bright radiant golden star core.
+- Bottom-right: Sweeping curved vermilion-red and molten coin-gold fiery dragon flame wave arc, dynamic hand-painted anime fire brushstrokes with brilliant white-hot inner edge and trailing glowing embers.
+
+Pure pitch black #000000 void background everywhere outside the glowing effects, vibrant high-saturation painterly strokes with crisp silhouettes. NO TEXT, no numbers, no boxes, no watermarks.

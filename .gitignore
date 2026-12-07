@@ -1,17 +1,42 @@
-# Dependencies & build outputs
-node_modules/
-dist/
-build/
-.bundle/
-tmp/
+# Unity / Tuanjie generated folders
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/MemoryCaptures/
+/Recordings/
 
-# Local QA captures & raw generation scratch
-tools/qa_*/
-tools/_qa_*
-art_src/
-demos/
+# WeChat MiniGame & local QA outputs
+/wechat-minigame/
+/Packages/com.qq.weixin.minigame/
+/tools/.cdn_secret
+/tmp/
+*.apk
+*.aab
+*.unitypackage
+*.app
 
-# OS, logs & secrets
+# IDE & OS
+/.vs/
+/.vscode/
+/.idea/
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
 .DS_Store
 *.log
 .env

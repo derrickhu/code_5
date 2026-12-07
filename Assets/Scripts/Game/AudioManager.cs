@@ -1,0 +1,151 @@
+using System.Collections.Generic;
+using SanGuo.Platform;
+using UnityEngine;
+
+namespace SanGuo.Game
+{
+    /// <summary>
+    /// 商业采样音频管理器：
+    /// - 加载 Resources/Sfx/ 全 14 轨经母带精调的 ElevenLabs SFX 与 Lyria BGM；
+    /// - 传奇抽卡 / 2★合营 / 大招火船 / 胜利自动触发 BGM Ducking 闪避；
+    /// - 连点翻格与收金币支持 PlayCombo 递增升调；挂接微信来电与切后台自动恢复。
+    /// </summary>
+    public sealed class AudioManager : MonoBehaviour
+    {
+        public static AudioManager Instance { get; private set; }
+
+        AudioSource _bgm;
+        AudioSource _sfx;
+        readonly Dictionary<string, AudioClip> _clips = new Dictionary<string, AudioClip>();
+
+        float _bgmBaseVol = 0.42f;
+        float _duckTimer;
+        float _duckFactor = 1f;
+        float _lastFlipTime;
+        int _flipCombo;
+        float _lastClashTime;
+        bool _bgmMuted;
+        bool _sfxMuted;
+
+        public bool BgmMuted => _bgmMuted;
+        public bool SfxMuted => _sfxMuted;
+
+        public static AudioManager Create(Transform parent, bool bgmMuted, bool sfxMuted)
+        {
+            var go = new GameObject("AudioManager");
+            go.transform.SetParent(parent, false);
+            var mgr = go.AddComponent<AudioManager>();
+            mgr.Init(bgmMuted, sfxMuted);
+            return mgr;
+        }
+
+        void Init(bool bgmMuted, bool sfxMuted)
+        {
+            Instance = this;
+            _bgmMuted = bgmMuted;
+            _sfxMuted = sfxMuted;
+
+            _bgm = gameObject.AddComponent<AudioSource>();
+            _bgm.loop = true;
+            _bgm.playOnAwake = false;
+
+            _sfx = gameObject.AddComponent<AudioSource>();
+            _sfx.loop = false;
+            _sfx.playOnAwake = false;
+
+            string[] names =
+            {
+                "bgm_battle", "sfx_click", "sfx_build_snap", "sfx_tile_flip",
+                "sfx_coin", "sfx_mystery_pop", "sfx_epic_pull", "sfx_merge_star",
+                "sfx_arrow", "sfx_clash", "sfx_ultimate_fire", "sfx_stratagem",
+                "sfx_victory", "sfx_defeat"
+            };
+            for (int i = 0; i < names.Length; i++)
+            {
+                var c = Resources.Load<AudioClip>("Sfx/" + names[i]);
+                if (c != null) _clips[names[i]] = c;
+            }
+
+            if (_clips.TryGetValue("bgm_battle", out var bgmClip))
+            {
+                _bgm.clip = bgmClip;
+                _bgm.volume = _bgmMuted ? 0f : _bgmBaseVol;
+                _bgm.Play();
+            }
+
+            PlatformService.AudioShouldPause += OnPauseAudio;
+            PlatformService.AudioShouldResume += OnResumeAudio;
+        }
+
+        void OnDestroy()
+        {
+            PlatformService.AudioShouldPause -= OnPauseAudio;
+            PlatformService.AudioShouldResume -= OnResumeAudio;
+        }
+
+        void OnPauseAudio()
+        {
+            if (_bgm != null && _bgm.isPlaying) _bgm.Pause();
+        }
+
+        void OnResumeAudio()
+        {
+            if (_bgm != null && !_bgmMuted && _bgm.clip != null && !_bgm.isPlaying)
+                _bgm.UnPause();
+        }
+
+        public void SetBgmMuted(bool muted)
+        {
+            _bgmMuted = muted;
+            if (_bgm != null) _bgm.volume = muted ? 0f : _bgmBaseVol * _duckFactor;
+        }
+
+        public void SetSfxMuted(bool muted) => _sfxMuted = muted;
+
+        public void DuckBgm(float duration = 1.2f, float factor = 0.28f)
+        {
+            _duckTimer = Mathf.Max(_duckTimer, duration);
+            _duckFactor = Mathf.Min(_duckFactor, factor);
+        }
+
+        public void Play(string key, float volume = 0.85f, float pitchJitter = 0.04f)
+        {
+            if (_sfxMuted || _sfx == null) return;
+            if (!_clips.TryGetValue(key, out var clip) || clip == null) return;
+            _sfx.pitch = 1f + Random.Range(-pitchJitter, pitchJitter);
+            _sfx.PlayOneShot(clip, volume);
+        }
+
+        public void PlayTileFlip()
+        {
+            float now = Time.unscaledTime;
+            _flipCombo = (now - _lastFlipTime < 0.85f) ? Mathf.Min(_flipCombo + 1, 7) : 0;
+            _lastFlipTime = now;
+            if (_sfxMuted || _sfx == null || !_clips.TryGetValue("sfx_tile_flip", out var clip)) return;
+            _sfx.pitch = 1f + _flipCombo * 0.055f;
+            _sfx.PlayOneShot(clip, 0.72f);
+        }
+
+        public void PlayClashThrottled(bool isArrow)
+        {
+            float now = Time.unscaledTime;
+            if (now - _lastClashTime < 0.14f) return;
+            _lastClashTime = now;
+            Play(isArrow ? "sfx_arrow" : "sfx_clash", isArrow ? 0.52f : 0.45f, 0.08f);
+        }
+
+        void Update()
+        {
+            if (_duckTimer > 0f)
+            {
+                _duckTimer -= Time.unscaledDeltaTime;
+                if (_duckTimer <= 0f) _duckFactor = 1f;
+            }
+            if (_bgm != null)
+            {
+                float target = _bgmMuted ? 0f : _bgmBaseVol * _duckFactor;
+                _bgm.volume = Mathf.MoveTowards(_bgm.volume, target, Time.unscaledDeltaTime * 1.4f);
+            }
+        }
+    }
+}

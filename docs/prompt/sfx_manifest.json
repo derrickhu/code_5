@@ -1,0 +1,99 @@
+{
+  "defaults": {
+    "bitrate": "96k",
+    "prompt_influence": 0.45
+  },
+  "sfx": [
+    {
+      "name": "sfx_click",
+      "text": "crisp dry porcelain ceramic and smooth wood tabletop piece tap, clean UI button click, fast attack, no reverb, no music",
+      "duration": 0.2,
+      "output": "sfx_click.mp3",
+      "notes": "全局青瓷木质UI点击"
+    },
+    {
+      "name": "sfx_build_snap",
+      "text": "satisfying carved wooden miniature building snapping firmly onto a smooth jade stone board with a light solid thud, crisp tactile boardgame sound, dry, no reverb",
+      "duration": 0.38,
+      "output": "sfx_build_snap.mp3",
+      "notes": "建造建筑与城墙合围落子音"
+    },
+    {
+      "name": "sfx_tile_flip",
+      "text": "bright delicate celadon jade tile flipping over with a clean melodic ceramic clink and rising harmonic sparkle, short dry tactile chime, no music",
+      "duration": 0.3,
+      "output": "sfx_tile_flip.mp3",
+      "notes": "踩格翻色占领青瓷清脆音"
+    },
+    {
+      "name": "sfx_coin",
+      "text": "two crisp ancient brass gold coins clinking brightly together, short clean metallic harvest chime, dry, no reverb",
+      "duration": 0.28,
+      "output": "sfx_coin.mp3",
+      "notes": "粮仓产金币收获音"
+    },
+    {
+      "name": "sfx_mystery_pop",
+      "text": "playful carved wooden mystery box popping open with a crisp hollow cork pop and tiny rising sparkle, short dry sound, no music",
+      "duration": 0.4,
+      "output": "sfx_mystery_pop.mp3",
+      "notes": "25金问号盲盒翻开音"
+    },
+    {
+      "name": "sfx_epic_pull",
+      "text": "bright ascending Chinese guzheng harp arpeggio chord layered with luminous jade bell shimmer, rewarding epic card reveal sound, clean short tail, no vocals",
+      "duration": 0.9,
+      "output": "sfx_epic_pull.mp3",
+      "notes": "开出史诗/传奇名将兵营捷报音"
+    },
+    {
+      "name": "sfx_merge_star",
+      "text": "two heavy jade tiles slamming together followed by a resonant golden bronze chime burst and triumphant ascending magical sparkle, crisp impactful upgrade merge sound, no vocals",
+      "duration": 1.1,
+      "output": "sfx_merge_star.mp3",
+      "notes": "2合1相邻兵营合营升星金光爆发音"
+    },
+    {
+      "name": "sfx_arrow",
+      "text": "tight wooden repeating crossbow mechanical twang and crisp sharp arrow whoosh, short dry sound effect, no reverb",
+      "duration": 0.25,
+      "output": "sfx_arrow.mp3",
+      "notes": "连弩箭塔/弓手发射音"
+    },
+    {
+      "name": "sfx_clash",
+      "text": "crisp bright metallic miniature sword and halberd clash impact with sharp wood-shield knock, short dry combat hit, no reverb",
+      "duration": 0.28,
+      "output": "sfx_clash.mp3",
+      "notes": "近战兵团刀枪交锋受击音"
+    },
+    {
+      "name": "sfx_ultimate_fire",
+      "text": "deep resonant Chinese war drum strike bursting into a sweeping roaring dragon flame wave whoosh and crackling golden fire sparks, dramatic ultimate ability sound, no vocals",
+      "duration": 1.8,
+      "output": "sfx_ultimate_fire.mp3",
+      "notes": "主公大招火烧赤壁全屏灼烧音"
+    },
+    {
+      "name": "sfx_stratagem",
+      "text": "crisp silk bamboo scroll unfurling swiftly with a dignified resonant jade bell chime, tactical card choice prompt sound, no music",
+      "duration": 0.65,
+      "output": "sfx_stratagem.mp3",
+      "notes": "军师急报3选1锦囊弹出音"
+    },
+    {
+      "name": "sfx_victory",
+      "text": "triumphant Chinese war drums roll culminating in bright celebratory bronze bells and uplifting pentatonic guzheng victory flourish, joyful game win fanfare, no vocals",
+      "duration": 2.2,
+      "output": "sfx_victory.mp3",
+      "notes": "攻城大捷胜利音效"
+    },
+    {
+      "name": "sfx_defeat",
+      "text": "solemn low Chinese brass war horn descending with a soft muffled wooden drum fade, brief game defeat sting, no vocals",
+      "duration": 1.6,
+      "output": "sfx_defeat.mp3",
+      "notes": "战败音效"
+    }
+  ]
+}
