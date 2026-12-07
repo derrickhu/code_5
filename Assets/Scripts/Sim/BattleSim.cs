@@ -9,6 +9,7 @@ namespace SanGuo.Sim
         public TileKind Kind;
         public Faction Owner;
         public SlotOfferKind PlayerOffer;
+        public SlotOfferKind EnemyOffer;
         public BuildingState Building;
         public float CaptureFlashTimer;
 
@@ -57,7 +58,8 @@ namespace SanGuo.Sim
         public bool IsRanged;
         public float HitFlash;
         public float WalkPhase;
-        public float AttackAnim;
+        public float AttackAnim; // 1.0 -> 0.0 over 0.42s (驱动 4 帧真实攻击动作)
+        public bool IsMoving;
     }
 
     public struct WallEdge
@@ -105,14 +107,18 @@ namespace SanGuo.Sim
     }
 
     /// <summary>
-    /// 《三国占城令》纯 C# 确定性六边形占城微 RTS 仿真内核：
-    /// 85% 原味复刻《占城大师》（6档盲盒拓荒、自动合围城墙、踩格翻色、主公大招、全城崩塌KO）
-    /// + 15% 三大微创新（2:00/1:00军师3选1锦囊、相邻同兵营2合1升星腾格、九州战役+公平体验）。
+    /// 《三国占城令》v0.2.0 确定性联机 PvP 六边形占城微 RTS 仿真内核：
+    /// - 1:1 复刻《占城大师》视频实测金币成长曲线（1.5/s 被动 + 2.4/s 每粮仓，75金 + 1营1仓公平对称开局）
+    /// - 1:1 复刻官方 6 档盲盒概率表（?25 / 粮仓50 / 塔50 / 兵营50·100·250）
+    /// - 完整支持双人实时联网指令同步（镜像坐标 -q,-r）、云端玩家获胜 Ghost 回放与中等难度公平天梯指挥官。
     /// </summary>
     public sealed class BattleSim
     {
         public readonly StageDef Stage;
         public readonly PlayerProgress Progress;
+        public readonly PvpOpponentInfo Opponent;
+        public readonly bool IsLivePeerPvp;
+
         public readonly Dictionary<HexCoord, HexCell> Grid = new Dictionary<HexCoord, HexCell>();
         public readonly List<BuildingState> Buildings = new List<BuildingState>();
         public readonly List<UnitState> Units = new List<UnitState>();
@@ -120,14 +126,27 @@ namespace SanGuo.Sim
         public readonly List<MergePair> MergePairs = new List<MergePair>();
         public readonly List<SimEvent> Events = new List<SimEvent>();
 
+        // 联机帧指令队列（发送至云端房间 + 录制成 Ghost 镜像）
+        public readonly List<PvpNetAction> OutboundActions = new List<PvpNetAction>();
+        public readonly List<PvpNetAction> RecordedActions = new List<PvpNetAction>();
+
         public float RemainingTime { get; private set; }
         public float ElapsedTime { get; private set; }
+        public int CurrentTick => (int)Math.Round(ElapsedTime * 10f);
         public float PlayerGold { get; private set; }
         public float EnemyGold { get; private set; }
+        public float PlayerGoldPerSec { get; private set; }
+        public float EnemyGoldPerSec { get; private set; }
+        public int PlayerGranaryCount { get; private set; }
+        public int EnemyGranaryCount { get; private set; }
+
         public float UltimateCharge { get; private set; } // 0..100
+        public float EnemyUltimateCharge { get; private set; }
         public bool UltimateReady => UltimateCharge >= 100f;
         public float DoubleSpawnTimer { get; private set; }
+        public float EnemyDoubleSpawnTimer { get; private set; }
         public float PlayerDmgBuff { get; private set; } = 1f;
+        public float EnemyDmgBuff { get; private set; } = 1f;
 
         public int PlayerTileCount { get; private set; }
         public int EnemyTileCount { get; private set; }
@@ -136,6 +155,7 @@ namespace SanGuo.Sim
         public int PlayerUnitsKilled { get; private set; }
         public int WoodEarnedInMatch { get; private set; }
         public int MergeCountInMatch { get; private set; }
+        public int EnemyMergeCount { get; private set; }
         public int BuiltCountInMatch { get; private set; }
         public int ShuSynergyCount { get; private set; }
         public int RangedSynergyCount { get; private set; }
@@ -149,23 +169,53 @@ namespace SanGuo.Sim
 
         readonly Random _rng;
         readonly List<HexCoord> _bridges = new List<HexCoord>();
+        readonly List<PvpNetAction> _ghostQueue = new List<PvpNetAction>();
+        int _ghostCursor;
         int _nextId = 1;
+        int _outboundSeq;
         float _passiveGoldAccum;
         float _enemyAiTimer;
         int _stratagemWavesTriggered;
-        int _offerSeq;
+        int _offerSeqPlayer;
+        int _offerSeqEnemy;
 
-        public BattleSim(StageDef stage, PlayerProgress progress = null, int seed = 20261207, bool revengeBoost = false)
+        public BattleSim(
+            StageDef stage,
+            PlayerProgress progress = null,
+            int seed = 20261207,
+            bool revengeBoost = false,
+            bool isLivePeerPvp = false,
+            PvpOpponentInfo opponent = null,
+            List<PvpNetAction> ghostActions = null)
         {
             Stage = stage ?? GameDefs.Stages[0];
             Progress = progress ?? new PlayerProgress();
+            IsLivePeerPvp = isLivePeerPvp;
+            Opponent = opponent ?? new PvpOpponentInfo
+            {
+                uid = "ladder_caoren",
+                nickName = "征南曹仁",
+                trophies = Math.Max(920, Progress.Trophies + 15),
+                rankName = GameDefs.RankNameFor(Math.Max(920, Progress.Trophies + 15)),
+                power = Progress.Power + 80,
+                isLivePeer = isLivePeerPvp,
+            };
+
+            if (ghostActions != null && ghostActions.Count > 0)
+            {
+                _ghostQueue.AddRange(ghostActions);
+                _ghostQueue.Sort((a, b) => a.tick.CompareTo(b.tick));
+            }
+
             _rng = new Random(seed + Stage.Index * 7919);
 
             RemainingTime = Stage.MatchDurationSec;
-            PlayerGold = Stage.StartGold + Progress.TerritoryGoldBonus + (revengeBoost ? 100 : 0);
-            EnemyGold = Stage.StartGold * 0.85f;
-            UltimateCharge = revengeBoost ? 100f : 18f;
-            _enemyAiTimer = 5.5f;
+            // 公平对称 75 金开局（复仇加速提供 +60 金与满怒）
+            PlayerGold = Stage.StartGold + Progress.TerritoryGoldBonus + (revengeBoost ? 60 : 0);
+            EnemyGold = Stage.StartGold;
+            UltimateCharge = revengeBoost ? 100f : 12f;
+            EnemyUltimateCharge = 12f;
+            _enemyAiTimer = 6.8f;
 
             BuildMap(Stage.MapVariant);
             PlaceStartingBases();
@@ -173,12 +223,13 @@ namespace SanGuo.Sim
             RecountTerritory();
         }
 
+        public static HexCoord MirrorCoord(HexCoord c) => new HexCoord(-c.Q, -c.R);
+
         void BuildMap(int variant)
         {
             Grid.Clear();
             _bridges.Clear();
 
-            // 精致的 9:16 竖屏对称六边形沙盘（r = -5 .. +5，居中对齐视觉黄金区）
             for (int r = -5; r <= 5; r++)
             {
                 int qMin, qMax;
@@ -189,7 +240,6 @@ namespace SanGuo.Sim
 
                 for (int q = qMin; q <= qMax; q++)
                 {
-                    // 让 x 轴尽量左右对称（因为 pointy-top x 依赖 q + r*0.5）
                     float xCenter = q + r * 0.5f;
                     if (Math.Abs(xCenter) > 2.85f) continue;
 
@@ -197,25 +247,12 @@ namespace SanGuo.Sim
                     TileKind kind = TileKind.Land;
                     Faction owner = r < 0 ? Faction.Player : (r > 0 ? Faction.Enemy : Faction.None);
 
-                    // 中央河道与过江石桥地形设计（对应三章特色地貌）
                     if (r == 0)
                     {
                         bool isBridge = false;
-                        if (variant == 0)
-                        {
-                            // 赤壁双桥（1:1 对齐 style_A_battle.png 双石桥 + 中央青瓷江水！）
-                            isBridge = (q == -2 || q == 2);
-                        }
-                        else if (variant == 1)
-                        {
-                            // 虎牢单关（中路唯一重兵石桥，两侧绝险江水）
-                            isBridge = (q == 0);
-                        }
-                        else
-                        {
-                            // 官渡三路（左/中/右三桥全线对攻）
-                            isBridge = (q == -2 || q == 0 || q == 2);
-                        }
+                        if (variant == 0)      isBridge = (q == -2 || q == 2);          // 赤壁双桥
+                        else if (variant == 1) isBridge = (q == 0);                     // 虎牢单关
+                        else                   isBridge = (q == -2 || q == 0 || q == 2);// 官渡三路
 
                         if (isBridge)
                         {
@@ -229,9 +266,9 @@ namespace SanGuo.Sim
                             owner = Faction.None;
                         }
                     }
-                    else if (variant == 0 && r == 1 && (q == -1 || q == 0))
+                    else if (variant == 0 && Math.Abs(r) == 1 && (q == 0 && r == 1 || q == 0 && r == -1))
                     {
-                        // 河湾微缩江岔，让水面更有层次感
+                        // 严格中心对称微缩江湾
                         kind = TileKind.Water;
                         owner = Faction.None;
                     }
@@ -249,40 +286,27 @@ namespace SanGuo.Sim
 
         void PlaceStartingBases()
         {
-            // 玩家南岸起始 4 座联动微型古建群（1 粮仓 + 2 相邻蜀汉枪兵营 + 1 守桥连弩塔），
-            // 开局即呈现 style_A_battle.png 标志性迷你长城合围 + 暖金灯笼 + 立即体验「合营 2★」！
-            var pCenter = PickNearestLand(0f, -5.8f, Faction.Player);
-            var pLeft = pCenter.Neighbor(3);  // W
-            var pRight = pCenter.Neighbor(0); // E
-            var pFront = pCenter.Neighbor(1); // NE (面朝双桥守卫)
-            if (!Grid.ContainsKey(pLeft)) pLeft = pCenter.Neighbor(2);
-            if (!Grid.ContainsKey(pRight)) pRight = pCenter.Neighbor(1);
-            if (!Grid.ContainsKey(pFront) || pFront == pLeft || pFront == pRight) pFront = pCenter.Neighbor(2);
+            // 1:1 复刻《占城大师》公平对称起手：双方各持 1 兵营 + 1 粮仓（自动连城围墙 + 暖灯笼），
+            // 开局 75 金，需深思熟虑决定先补第 2 座粮仓滚雪球、开 ?25 盲盒还是速建第 2 座兵营抢合营！
+            var pBarracks = PickNearestLand(0.4f, -5.8f, Faction.Player);
+            var pGranary = pBarracks.Neighbor(3); // W
+            if (!Grid.ContainsKey(pGranary)) pGranary = pBarracks.Neighbor(2);
 
-            SpawnBuildingInternal(pCenter, Faction.Player, BuildingKind.Barracks, UnitKind.ShuSpear, 1, false);
-            if (Grid.ContainsKey(pLeft))
-                SpawnBuildingInternal(pLeft, Faction.Player, BuildingKind.Granary, UnitKind.ShuSpear, 1, false);
-            if (Grid.ContainsKey(pRight))
-                SpawnBuildingInternal(pRight, Faction.Player, BuildingKind.Barracks, UnitKind.ShuSpear, 1, false);
-            if (Grid.ContainsKey(pFront) && Grid[pFront].Building == null)
-                SpawnBuildingInternal(pFront, Faction.Player, BuildingKind.Tower, UnitKind.ShuArcher, 1, false);
+            var pStartBar = SpawnBuildingInternal(pBarracks, Faction.Player, BuildingKind.Barracks, UnitKind.ShuSpear, 1, false);
+            // 双方主营具备对称城主级护城耐久（2650 HP），确保挂机也不在 85 秒内瞬间暴毙，主动操作更有拉锯爽感
+            pStartBar.MaxHp = 2650f * Progress.TerritoryHpMultiplier;
+            pStartBar.Hp = pStartBar.MaxHp;
+            if (Grid.ContainsKey(pGranary))
+                SpawnBuildingInternal(pGranary, Faction.Player, BuildingKind.Granary, UnitKind.ShuSpear, 1, false);
 
-            // 敌方北岸起始朱砂主城 + 1 敌金矿 + 1 敌兵营 + 1 守桥箭塔（对称拉锯，确保双桥激战自然推进到 2:00 军师急报！）
-            var eCenter = PickNearestLand(0f, 5.8f, Faction.Enemy);
-            var eLeft = eCenter.Neighbor(3);
-            var eRight = eCenter.Neighbor(0);
-            var eFront = eCenter.Neighbor(4); // SW (面朝双桥守卫)
-            if (!Grid.ContainsKey(eLeft)) eLeft = eCenter.Neighbor(4);
-            if (!Grid.ContainsKey(eRight)) eRight = eCenter.Neighbor(5);
-            if (!Grid.ContainsKey(eFront) || eFront == eLeft || eFront == eRight) eFront = eCenter.Neighbor(5);
+            // 敌方严格中心对称开局：1 敌主城营(同等产兵) + 1 敌金矿
+            var eBarracks = Grid.ContainsKey(MirrorCoord(pBarracks)) ? MirrorCoord(pBarracks) : PickNearestLand(-0.4f, 5.8f, Faction.Enemy);
+            var eGranary = Grid.ContainsKey(MirrorCoord(pGranary)) ? MirrorCoord(pGranary) : eBarracks.Neighbor(0);
+            if (!Grid.ContainsKey(eGranary)) eGranary = eBarracks.Neighbor(5);
 
-            SpawnBuildingInternal(eCenter, Faction.Enemy, BuildingKind.Citadel, UnitKind.WeiSword, 1, false);
-            if (Grid.ContainsKey(eLeft))
-                SpawnBuildingInternal(eLeft, Faction.Enemy, BuildingKind.Granary, UnitKind.WeiSword, 1, false);
-            if (Grid.ContainsKey(eRight))
-                SpawnBuildingInternal(eRight, Faction.Enemy, BuildingKind.Barracks, UnitKind.WeiSword, 1, false);
-            if (Grid.ContainsKey(eFront) && Grid[eFront].Building == null)
-                SpawnBuildingInternal(eFront, Faction.Enemy, BuildingKind.Tower, UnitKind.WeiArcher, 1, false);
+            SpawnBuildingInternal(eBarracks, Faction.Enemy, BuildingKind.Citadel, UnitKind.WeiSword, 1, false);
+            if (Grid.ContainsKey(eGranary) && Grid[eGranary].Building == null)
+                SpawnBuildingInternal(eGranary, Faction.Enemy, BuildingKind.Granary, UnitKind.WeiSword, 1, false);
         }
 
         HexCoord PickNearestLand(float targetX, float targetZ, Faction preferOwner)
@@ -306,36 +330,39 @@ namespace SanGuo.Sim
 
         public void Step(float dt)
         {
-            if (IsFinished || IsPausedForStratagem || dt <= 0f) return;
-            dt = Math.Min(dt, 0.1f);
+            if (IsFinished || dt <= 0f) return;
+            // 实时双人联机时弹锦囊不暂停全局时钟（防不同步）；单人/镜像天梯可暂停安心挑策
+            if (IsPausedForStratagem && !IsLivePeerPvp) return;
 
+            dt = Math.Min(dt, 0.1f);
             ElapsedTime += dt;
             RemainingTime = Math.Max(0f, RemainingTime - dt);
 
-            // 1. 被动基础军饷（每秒稳定增长，避免卡死）
+            // 1. 1:1 复刻《占城大师》基础被动金币（1.5 金/秒）
             _passiveGoldAccum += dt;
             if (_passiveGoldAccum >= 0.5f)
             {
                 _passiveGoldAccum -= 0.5f;
-                PlayerGold += 5.5f + Progress.TerritoryGoldBonus * 0.15f;
-                EnemyGold += Stage.EnemyGoldPerSec * 0.5f;
+                float add = GameDefs.BasePassiveGoldPerSec * 0.5f;
+                PlayerGold += add;
+                EnemyGold += add;
             }
 
-            if (DoubleSpawnTimer > 0f)
-                DoubleSpawnTimer = Math.Max(0f, DoubleSpawnTimer - dt);
+            if (DoubleSpawnTimer > 0f) DoubleSpawnTimer = Math.Max(0f, DoubleSpawnTimer - dt);
+            if (EnemyDoubleSpawnTimer > 0f) EnemyDoubleSpawnTimer = Math.Max(0f, EnemyDoubleSpawnTimer - dt);
 
-            // 2. 检查微创新①：2:00 与 1:00「军师急报」3选1锦囊触发
+            // 2. 检查 2:00 与 1:00「军师急报」3选1锦囊触发
             if (_stratagemWavesTriggered == 0 && RemainingTime <= 120f)
             {
                 _stratagemWavesTriggered = 1;
                 TriggerStratagemChoice();
-                return;
+                if (!IsLivePeerPvp) return;
             }
             if (_stratagemWavesTriggered == 1 && RemainingTime <= 60f)
             {
                 _stratagemWavesTriggered = 2;
                 TriggerStratagemChoice();
-                return;
+                if (!IsLivePeerPvp) return;
             }
 
             // 3. 地块闪光衰减
@@ -345,110 +372,176 @@ namespace SanGuo.Sim
                     cell.CaptureFlashTimer = Math.Max(0f, cell.CaptureFlashTimer - dt * 1.4f);
             }
 
-            // 4. 建筑运行（粮仓产金 / 兵营出兵 / 连弩箭塔射箭）
+            // 4. 建筑运行（粮仓 5s +12 金滚动成长 / 兵营出兵 / 连弩塔射箭）
             StepBuildings(dt);
 
-            // 5. 敌方指挥官 AI 拓荒
-            StepEnemyAi(dt);
+            // 5. 敌方指挥官（实时联机由云端远程指令驱动；否则优先回放真实玩家 Ghost + 中等难度公平天梯 AI）
+            if (!IsLivePeerPvp)
+            {
+                StepGhostPlayback();
+                StepEnemyCommander(dt);
+            }
 
-            // 6. 兵团自动行军、过桥交锋与踩格翻色占领
+            // 6. 兵团真实步态行军、过桥交锋与踩格翻色
             StepUnits(dt);
 
-            // 7. 统计领地与胜负判定
+            // 7. 统计领地、实时金速与胜负判定
             RecountTerritory();
             CheckVictory();
         }
 
-        /// <summary>玩家点击己方建筑相邻的前沿六边形地块进行盲盒建造。</summary>
-        public bool TryBuildAt(HexCoord coord)
+        void RecordLocalAction(string kind, int q = 0, int r = 0, int q2 = 0, int r2 = 0, int idx = 0)
         {
-            if (IsFinished || IsPausedForStratagem) return false;
+            var act = new PvpNetAction
+            {
+                seq = ++_outboundSeq,
+                tick = CurrentTick,
+                kind = kind,
+                q = q, r = r, q2 = q2, r2 = r2, idx = idx
+            };
+            OutboundActions.Add(act);
+            RecordedActions.Add(act);
+        }
+
+        /// <summary>执行来自云端联机房间（或真实玩家 Ghost）的镜像对手指令。</summary>
+        public void ApplyRemoteAction(PvpNetAction act)
+        {
+            if (act == null || IsFinished) return;
+            switch (act.kind)
+            {
+                case "build":
+                    TryBuildAtInternal(MirrorCoord(new HexCoord(act.q, act.r)), Faction.Enemy, false);
+                    break;
+                case "merge":
+                    TryMergeBarracksInternal(MirrorCoord(new HexCoord(act.q, act.r)), MirrorCoord(new HexCoord(act.q2, act.r2)), Faction.Enemy, false);
+                    break;
+                case "ultimate":
+                    TryCastEnemyUltimate();
+                    break;
+                case "stratagem":
+                    EnemyGold += 85f;
+                    EnemyDoubleSpawnTimer = Math.Max(EnemyDoubleSpawnTimer, 10f);
+                    break;
+            }
+        }
+
+        public bool TryBuildAt(HexCoord coord) => TryBuildAtInternal(coord, Faction.Player, true);
+
+        bool TryBuildAtInternal(HexCoord coord, Faction faction, bool recordOutbound)
+        {
+            if (IsFinished || (faction == Faction.Player && IsPausedForStratagem && !IsLivePeerPvp)) return false;
             if (!Grid.TryGetValue(coord, out var cell)) return false;
-            if (cell.Kind != TileKind.Land || cell.Owner != Faction.Player) return false;
-            if (cell.Building != null || cell.PlayerOffer == SlotOfferKind.None) return false;
+            if (cell.Kind != TileKind.Land || cell.Owner != faction || cell.Building != null) return false;
 
-            int cost = GameDefs.OfferCost(cell.PlayerOffer);
-            if (PlayerGold < cost) return false;
+            SlotOfferKind offer = faction == Faction.Player ? cell.PlayerOffer : cell.EnemyOffer;
+            if (offer == SlotOfferKind.None) return false;
 
-            PlayerGold -= cost;
-            SlotOfferKind offer = cell.PlayerOffer;
-            cell.PlayerOffer = SlotOfferKind.None;
+            int cost = GameDefs.OfferCost(offer);
+            float gold = faction == Faction.Player ? PlayerGold : EnemyGold;
+            if (gold < cost) return false;
+
+            if (faction == Faction.Player) PlayerGold -= cost;
+            else EnemyGold -= cost;
+
+            if (faction == Faction.Player) cell.PlayerOffer = SlotOfferKind.None;
+            else cell.EnemyOffer = SlotOfferKind.None;
+
             coord.ToWorldXZ(out float wx, out float wz);
 
             if (offer == SlotOfferKind.Granary50)
             {
-                SpawnBuildingInternal(coord, Faction.Player, BuildingKind.Granary, UnitKind.ShuSpear, 1, true);
+                SpawnBuildingInternal(coord, faction, BuildingKind.Granary,
+                    faction == Faction.Player ? UnitKind.ShuSpear : UnitKind.WeiSword, 1, true);
             }
             else if (offer == SlotOfferKind.Tower50)
             {
-                SpawnBuildingInternal(coord, Faction.Player, BuildingKind.Tower, UnitKind.ShuArcher, 1, true);
+                SpawnBuildingInternal(coord, faction, BuildingKind.Tower,
+                    faction == Faction.Player ? UnitKind.ShuArcher : UnitKind.WeiArcher, 1, true);
             }
             else if (offer == SlotOfferKind.Mystery25)
             {
-                // 25 金盲盒：65% 空地 / 12% 普通 / 17% 史诗 / 6% 传奇（保留极高心跳爽感）
+                // 1:1 复刻《占城大师》官方指南概率：没有 70% · 普通 10% · 史诗 15% · 传奇 5%
                 double roll = _rng.NextDouble();
-                if (roll < 0.65)
+                if (roll < 0.70)
                 {
-                    Events.Add(new SimEvent
-                    {
-                        Kind = SimEventKind.MysteryEmpty,
-                        Faction = Faction.Player,
-                        X = wx, Z = wz,
-                        Label = "空盲盒"
-                    });
-                    // 空盲盒返还一次立刻重刷的 50 金槽位，绝不留死格
-                    cell.PlayerOffer = SlotOfferKind.Barracks50;
-                    return true;
+                    if (faction == Faction.Player)
+                        Events.Add(new SimEvent { Kind = SimEventKind.MysteryEmpty, Faction = faction, X = wx, Z = wz, Label = "空盲盒·再试手气" });
                 }
-                UnitKind u = roll < 0.77 ? UnitKind.ShuSpear : (roll < 0.94 ? UnitKind.ShuGuanYu : UnitKind.ShuZhaoYun);
-                SpawnBuildingInternal(coord, Faction.Player, BuildingKind.Barracks, u, 1, true);
+                else
+                {
+                    UnitKind uk;
+                    if (roll < 0.80)      uk = faction == Faction.Player ? UnitKind.ShuSpear : UnitKind.WeiSword;
+                    else if (roll < 0.95) uk = faction == Faction.Player ? UnitKind.ShuGuanYu : UnitKind.WeiCavalry;
+                    else                  uk = faction == Faction.Player ? UnitKind.ShuZhaoYun : UnitKind.WeiBoss;
+                    SpawnBuildingInternal(coord, faction, BuildingKind.Barracks, uk, 1, true);
+                }
             }
             else
             {
-                UnitKind u = RollBarracksUnit(offer, Faction.Player);
-                SpawnBuildingInternal(coord, Faction.Player, BuildingKind.Barracks, u, 1, true);
+                UnitKind uk = RollBarracksUnit(offer, faction);
+                SpawnBuildingInternal(coord, faction, BuildingKind.Barracks, uk, 1, true);
             }
 
-            BuiltCountInMatch++;
+            if (faction == Faction.Player)
+            {
+                BuiltCountInMatch++;
+                UltimateCharge = Math.Min(100f, UltimateCharge + 6f);
+                if (recordOutbound) RecordLocalAction("build", coord.Q, coord.R);
+            }
+            else
+            {
+                EnemyUltimateCharge = Math.Min(100f, EnemyUltimateCharge + 6f);
+            }
+
             RecomputeWallsAndFrontiers();
             RecountTerritory();
             return true;
         }
 
-        /// <summary>微创新②：将两座相邻同兵种 1★ 兵营「2 合 1」融合成 2★ 黄金龙纹精锐营，并腾出副格！</summary>
-        public bool TryMergeBarracks(HexCoord primary, HexCoord secondary)
+        public bool TryMergeBarracks(HexCoord primary, HexCoord secondary) =>
+            TryMergeBarracksInternal(primary, secondary, Faction.Player, true);
+
+        bool TryMergeBarracksInternal(HexCoord primary, HexCoord secondary, Faction faction, bool recordOutbound)
         {
-            if (IsFinished || IsPausedForStratagem) return false;
+            if (IsFinished || (faction == Faction.Player && IsPausedForStratagem && !IsLivePeerPvp)) return false;
             if (primary.DistanceTo(secondary) != 1) return false;
             if (!Grid.TryGetValue(primary, out var c1) || !Grid.TryGetValue(secondary, out var c2)) return false;
             var b1 = c1.Building;
             var b2 = c2.Building;
             if (b1 == null || b2 == null) return false;
-            if (b1.Faction != Faction.Player || b2.Faction != Faction.Player) return false;
+            if (b1.Faction != faction || b2.Faction != faction) return false;
             if (b1.Kind != BuildingKind.Barracks || b2.Kind != BuildingKind.Barracks) return false;
             if (b1.StarLevel != 1 || b2.StarLevel != 1 || b1.SpawnUnit != b2.SpawnUnit) return false;
 
-            // 移除副格建筑，腾出宝贵前线格；主格晋升 2★ 精锐营并立即产 1 名金星精锐兵！
             Buildings.Remove(b2);
             c2.Building = null;
 
             b1.StarLevel = 2;
             b1.MaxHp *= 1.85f;
             b1.Hp = b1.MaxHp;
-            b1.ActionInterval *= 0.80f;
-            b1.ActionTimer = b1.ActionInterval * 0.75f;
+            b1.ActionInterval *= 0.82f;
+            b1.ActionTimer = b1.ActionInterval * 0.72f;
             b1.SpawnAnim = 1.0f;
 
             SpawnUnitFromBuilding(b1);
-            MergeCountInMatch++;
-            UltimateCharge = Math.Min(100f, UltimateCharge + 14f);
+            if (faction == Faction.Player)
+            {
+                MergeCountInMatch++;
+                UltimateCharge = Math.Min(100f, UltimateCharge + 14f);
+                if (recordOutbound) RecordLocalAction("merge", primary.Q, primary.R, secondary.Q, secondary.R);
+            }
+            else
+            {
+                EnemyMergeCount++;
+                EnemyUltimateCharge = Math.Min(100f, EnemyUltimateCharge + 14f);
+            }
 
             primary.ToWorldXZ(out float px, out float pz);
             secondary.ToWorldXZ(out float sx, out float sz);
             Events.Add(new SimEvent
             {
                 Kind = SimEventKind.Merged2Star,
-                Faction = Faction.Player,
+                Faction = faction,
                 X = px, Z = pz,
                 TargetX = sx, TargetZ = sz,
                 Rarity = Rarity.Legendary,
@@ -460,13 +553,13 @@ namespace SanGuo.Sim
             return true;
         }
 
-        /// <summary>主动释放主公宝物大招【赤壁火船】：横扫中前线敌军并染绿前排敌格。</summary>
         public bool TryCastUltimate()
         {
-            if (IsFinished || IsPausedForStratagem || !UltimateReady) return false;
+            if (IsFinished || (IsPausedForStratagem && !IsLivePeerPvp) || !UltimateReady) return false;
             UltimateCharge = 0f;
+            RecordLocalAction("ultimate");
 
-            float dmg = 165f * Progress.TerritoryAtkMultiplier * PlayerDmgBuff;
+            float dmg = 175f * Progress.TerritoryAtkMultiplier * PlayerDmgBuff;
             for (int i = Units.Count - 1; i >= 0; i--)
             {
                 var u = Units[i];
@@ -481,21 +574,20 @@ namespace SanGuo.Sim
                 }
             }
 
-            // 灼伤前排敌方建筑并翻绿前线最多 4 格敌方空地
-            int flipped = 0;
             foreach (var b in Buildings)
             {
                 if (b.Faction == Faction.Enemy)
                 {
-                    b.Hp -= dmg * 0.65f;
+                    b.Hp -= dmg * 0.52f;
                     b.HitFlash = 1f;
                 }
             }
             CleanupDeadBuildings();
 
+            int flipped = 0;
             foreach (var cell in Grid.Values)
             {
-                if (flipped >= 4) break;
+                if (flipped >= 3) break;
                 if (cell.Kind == TileKind.Land && cell.Owner == Faction.Enemy && cell.Building == null && cell.Coord.R <= 2)
                 {
                     cell.Owner = Faction.Player;
@@ -518,6 +610,53 @@ namespace SanGuo.Sim
             return true;
         }
 
+        bool TryCastEnemyUltimate()
+        {
+            if (IsFinished || EnemyUltimateCharge < 100f) return false;
+            EnemyUltimateCharge = 0f;
+            float dmg = 165f * Stage.EnemyStatMult * EnemyDmgBuff;
+            for (int i = Units.Count - 1; i >= 0; i--)
+            {
+                var u = Units[i];
+                if (u.Faction != Faction.Player) continue;
+                u.Hp -= dmg;
+                u.HitFlash = 1f;
+                if (u.Hp <= 0f) Units.RemoveAt(i);
+            }
+            foreach (var b in Buildings)
+            {
+                if (b.Faction == Faction.Player)
+                {
+                    b.Hp -= dmg * 0.45f;
+                    b.HitFlash = 1f;
+                }
+            }
+            CleanupDeadBuildings();
+            int flipped = 0;
+            foreach (var cell in Grid.Values)
+            {
+                if (flipped >= 2) break;
+                if (cell.Kind == TileKind.Land && cell.Owner == Faction.Player && cell.Building == null && cell.Coord.R >= -2)
+                {
+                    cell.Owner = Faction.Enemy;
+                    cell.CaptureFlashTimer = 1f;
+                    flipped++;
+                    cell.Coord.ToWorldXZ(out float fx, out float fz);
+                    Events.Add(new SimEvent { Kind = SimEventKind.TileFlipped, Faction = Faction.Enemy, X = fx, Z = fz });
+                }
+            }
+            Events.Add(new SimEvent
+            {
+                Kind = SimEventKind.UltimateCast,
+                Faction = Faction.Enemy,
+                X = 0f, Z = -1.2f,
+                Label = $"{Opponent.nickName} 发动【铁骑火矢】!"
+            });
+            RecountTerritory();
+            CheckVictory();
+            return true;
+        }
+
         void TriggerStratagemChoice()
         {
             IsPausedForStratagem = true;
@@ -530,9 +669,26 @@ namespace SanGuo.Sim
                 pool.RemoveAt(idx);
             }
             Events.Add(new SimEvent { Kind = SimEventKind.StratagemOpened, Faction = Faction.Player, Label = "军师急报" });
+
+            // 公平天梯 PvP 对称原则：在 2:00 与 1:00 军师急报节点，天梯对手也同步获得 1 项对等军略（不白送玩家单边碾压）
+            if (!IsLivePeerPvp && _ghostQueue.Count == 0)
+            {
+                if (_stratagemWavesTriggered == 1)
+                {
+                    EnemyGold += 95f;
+                    EnemyDoubleSpawnTimer = Math.Max(EnemyDoubleSpawnTimer, 11f);
+                }
+                else
+                {
+                    EnemyDmgBuff += 0.14f;
+                    EnemyGold += 110f;
+                    foreach (var b in Buildings)
+                        if (b.Faction == Faction.Enemy)
+                            b.Hp = Math.Min(b.MaxHp, b.Hp + b.MaxHp * 0.25f);
+                }
+            }
         }
 
-        /// <summary>微创新①：选择 1 项锦囊，或通过激励视频触发「三项全都要」！</summary>
         public bool ChooseStratagem(int index, bool takeAllViaAd = false)
         {
             if (!IsPausedForStratagem || PendingStratagems.Count == 0) return false;
@@ -547,6 +703,7 @@ namespace SanGuo.Sim
                 ApplySingleStratagem(PendingStratagems[index]);
             }
 
+            RecordLocalAction("stratagem", 0, 0, 0, 0, takeAllViaAd ? 9 : index);
             PendingStratagems.Clear();
             IsPausedForStratagem = false;
             RecomputeWallsAndFrontiers();
@@ -560,10 +717,10 @@ namespace SanGuo.Sim
             switch (def.Id)
             {
                 case StratagemId.DoubleSpawn:
-                    DoubleSpawnTimer = 18f;
+                    DoubleSpawnTimer = 16f;
                     break;
                 case StratagemId.GoldWindfall:
-                    PlayerGold += 200f;
+                    PlayerGold += 120f;
                     break;
                 case StratagemId.DropGuanYu:
                     HexCoord spot = FindBestFrontlineEmptyHex(Faction.Player);
@@ -574,22 +731,22 @@ namespace SanGuo.Sim
                     }
                     else
                     {
-                        PlayerGold += 160f;
+                        PlayerGold += 110f;
                     }
                     break;
                 case StratagemId.FireOilStrike:
                     for (int i = Units.Count - 1; i >= 0; i--)
                     {
                         if (Units[i].Faction != Faction.Enemy) continue;
-                        Units[i].Hp *= 0.58f;
+                        Units[i].Hp *= 0.62f;
                         Units[i].HitFlash = 1f;
                     }
                     break;
                 case StratagemId.IronWalls:
-                    PlayerDmgBuff += 0.25f;
+                    PlayerDmgBuff += 0.18f;
                     foreach (var b in Buildings)
                         if (b.Faction == Faction.Player)
-                            b.Hp = Math.Min(b.MaxHp, b.Hp + b.MaxHp * 0.5f);
+                            b.Hp = Math.Min(b.MaxHp, b.Hp + b.MaxHp * 0.45f);
                     break;
                 case StratagemId.InstantUltimate:
                     UltimateCharge = 100f;
@@ -619,14 +776,15 @@ namespace SanGuo.Sim
 
         UnitKind RollBarracksUnit(SlotOfferKind offer, Faction faction)
         {
+            // 1:1 复刻《占城大师》官方指南概率表（cn_match_3s.jpg t=116s）
             double r = _rng.NextDouble();
             Rarity tier;
             if (offer == SlotOfferKind.Barracks250)
                 tier = r < 0.90 ? Rarity.Epic : Rarity.Legendary;
             else if (offer == SlotOfferKind.Barracks100)
-                tier = r < 0.48 ? Rarity.Common : (r < 0.86 ? Rarity.Rare : (r < 0.96 ? Rarity.Epic : Rarity.Legendary));
+                tier = r < 0.50 ? Rarity.Common : (r < 0.90 ? Rarity.Rare : (r < 0.98 ? Rarity.Epic : Rarity.Legendary));
             else
-                tier = r < 0.72 ? Rarity.Common : (r < 0.92 ? Rarity.Rare : (r < 0.985 ? Rarity.Epic : Rarity.Legendary));
+                tier = r < 0.74 ? Rarity.Common : (r < 0.94 ? Rarity.Rare : (r < 0.99 ? Rarity.Epic : Rarity.Legendary));
 
             if (faction == Faction.Player)
             {
@@ -651,14 +809,14 @@ namespace SanGuo.Sim
         {
             var cell = Grid[coord];
             var udef = GameDefs.Units[unitKind];
-            float hpMult = faction == Faction.Player ? Progress.TerritoryHpMultiplier : (0.92f + Stage.Index * 0.14f);
-            float baseHp = kind == BuildingKind.Citadel ? 1650f
-                         : kind == BuildingKind.Granary ? 360f
-                         : kind == BuildingKind.Tower ? 500f
-                         : udef.BuildingHp * 1.40f;
+            float hpMult = faction == Faction.Player ? Progress.TerritoryHpMultiplier : Stage.EnemyStatMult;
+            float baseHp = kind == BuildingKind.Citadel ? 2650f
+                         : kind == BuildingKind.Granary ? 1320f
+                         : kind == BuildingKind.Tower ? 1420f
+                         : udef.BuildingHp;
 
-            float interval = kind == BuildingKind.Granary ? 4.8f
-                           : kind == BuildingKind.Tower ? 1.45f
+            float interval = kind == BuildingKind.Granary ? GameDefs.GranaryCycleSec
+                           : kind == BuildingKind.Tower ? 1.55f
                            : udef.SpawnInterval;
 
             var b = new BuildingState
@@ -672,12 +830,13 @@ namespace SanGuo.Sim
                 MaxHp = baseHp * hpMult,
                 Hp = baseHp * hpMult,
                 ActionInterval = interval,
-                ActionTimer = interval * 0.55f,
+                ActionTimer = interval * 0.45f,
                 SpawnAnim = 1.0f,
             };
             cell.Building = b;
             cell.Owner = faction;
             cell.PlayerOffer = SlotOfferKind.None;
+            cell.EnemyOffer = SlotOfferKind.None;
             Buildings.Add(b);
 
             if (emitEvent)
@@ -700,32 +859,47 @@ namespace SanGuo.Sim
 
         void StepBuildings(float dt)
         {
-            // 计算蜀汉阵营羁绊（≥4 兵营产兵提速 18%，≥6 提速 32%）
-            int pBarracks = 0, pRanged = 0;
+            int pBarracks = 0, pRanged = 0, eBarracks = 0;
             for (int i = 0; i < Buildings.Count; i++)
             {
                 var b = Buildings[i];
-                if (b.Faction == Faction.Player && b.Kind == BuildingKind.Barracks)
+                if (b.Kind == BuildingKind.Barracks || b.Kind == BuildingKind.Citadel)
                 {
-                    pBarracks++;
-                    if (GameDefs.Units[b.SpawnUnit].IsRanged) pRanged++;
+                    if (b.Faction == Faction.Player)
+                    {
+                        pBarracks++;
+                        if (GameDefs.Units[b.SpawnUnit].IsRanged) pRanged++;
+                    }
+                    else if (b.Faction == Faction.Enemy)
+                    {
+                        eBarracks++;
+                    }
                 }
             }
             ShuSynergyCount = pBarracks;
             RangedSynergyCount = pRanged;
-            float synergySpeed = pBarracks >= 6 ? 1.32f : (pBarracks >= 4 ? 1.18f : 1.0f);
+            float pSynSpeed = pBarracks >= 6 ? 1.24f : (pBarracks >= 4 ? 1.12f : 1.0f);
+            float eSynSpeed = eBarracks >= 6 ? 1.24f : (eBarracks >= 4 ? 1.12f : 1.0f);
 
             for (int i = 0; i < Buildings.Count; i++)
             {
                 var b = Buildings[i];
-                if (b.HitFlash > 0f) b.HitFlash = Math.Max(0f, b.HitFlash - dt * 4f);
-                if (b.SpawnAnim > 0f) b.SpawnAnim = Math.Max(0f, b.SpawnAnim - dt * 3f);
+                if (b.HitFlash > 0f) b.HitFlash = Math.Max(0f, b.HitFlash - dt * 3.5f);
+                if (b.SpawnAnim > 0f) b.SpawnAnim = Math.Max(0f, b.SpawnAnim - dt * 2.8f);
 
                 float rate = 1f;
-                if (b.Faction == Faction.Player && b.Kind == BuildingKind.Barracks)
+                if (b.Kind == BuildingKind.Barracks || b.Kind == BuildingKind.Citadel)
                 {
-                    rate *= synergySpeed;
-                    if (DoubleSpawnTimer > 0f) rate *= 2.0f;
+                    if (b.Faction == Faction.Player)
+                    {
+                        rate *= pSynSpeed;
+                        if (DoubleSpawnTimer > 0f) rate *= 2.0f;
+                    }
+                    else
+                    {
+                        rate *= eSynSpeed;
+                        if (EnemyDoubleSpawnTimer > 0f) rate *= 2.0f;
+                    }
                 }
 
                 b.ActionTimer += dt * rate;
@@ -734,7 +908,7 @@ namespace SanGuo.Sim
                 if (b.Kind == BuildingKind.Granary)
                 {
                     b.ActionTimer -= b.ActionInterval;
-                    int payout = 18 + (b.Faction == Faction.Player ? Progress.TerritoryGoldBonus : Stage.Index * 3);
+                    int payout = GameDefs.GranaryBasePayout + (b.Faction == Faction.Player ? Progress.TerritoryTilesUnlocked / 3 : 0);
                     if (b.Faction == Faction.Player) PlayerGold += payout;
                     else EnemyGold += payout;
                     b.Coord.ToWorldXZ(out float bx, out float bz);
@@ -742,13 +916,12 @@ namespace SanGuo.Sim
                 }
                 else if (b.Kind == BuildingKind.Tower)
                 {
-                    // 连弩箭塔搜索 3.8 格内最近敌军射箭
                     b.Coord.ToWorldXZ(out float bx, out float bz);
                     UnitState target = FindNearestEnemyUnit(bx, bz, b.Faction, 3.85f);
                     if (target != null)
                     {
                         b.ActionTimer = 0f;
-                        float dmg = 34f * (b.Faction == Faction.Player ? Progress.TerritoryAtkMultiplier * PlayerDmgBuff : 1f);
+                        float dmg = 30f * (b.Faction == Faction.Player ? Progress.TerritoryAtkMultiplier * PlayerDmgBuff : Stage.EnemyStatMult * EnemyDmgBuff);
                         target.Hp -= dmg;
                         target.HitFlash = 1f;
                         Events.Add(new SimEvent
@@ -779,10 +952,10 @@ namespace SanGuo.Sim
             var def = GameDefs.Units[b.SpawnUnit];
             b.Coord.ToWorldXZ(out float bx, out float bz);
             float starMult = b.StarLevel >= 2 ? 1.85f : 1.0f;
-            float metaAtk = b.Faction == Faction.Player ? Progress.TerritoryAtkMultiplier * PlayerDmgBuff : (0.90f + Stage.Index * 0.14f);
-            float metaHp = b.Faction == Faction.Player ? Progress.TerritoryHpMultiplier : (0.90f + Stage.Index * 0.14f);
-            float jx = (float)(_rng.NextDouble() - 0.5) * 0.45f;
-            float jz = (b.Faction == Faction.Player ? 0.35f : -0.35f);
+            float metaAtk = b.Faction == Faction.Player ? Progress.TerritoryAtkMultiplier * PlayerDmgBuff : Stage.EnemyStatMult * EnemyDmgBuff;
+            float metaHp = b.Faction == Faction.Player ? Progress.TerritoryHpMultiplier : Stage.EnemyStatMult;
+            float jx = (float)(_rng.NextDouble() - 0.5) * 0.42f;
+            float jz = (b.Faction == Faction.Player ? 0.36f : -0.36f);
 
             Units.Add(new UnitState
             {
@@ -801,69 +974,138 @@ namespace SanGuo.Sim
                 Range = def.AttackRange,
                 MoveSpeed = def.MoveSpeed,
                 IsRanged = def.IsRanged,
-                WalkPhase = (float)(_rng.NextDouble() * 6.28),
+                WalkPhase = (float)(_rng.NextDouble() * 4.0),
+                IsMoving = true,
             });
         }
 
-        void StepEnemyAi(float dt)
+        void StepGhostPlayback()
+        {
+            while (_ghostCursor < _ghostQueue.Count && _ghostQueue[_ghostCursor].tick <= CurrentTick)
+            {
+                ApplyRemoteAction(_ghostQueue[_ghostCursor]);
+                _ghostCursor++;
+            }
+        }
+
+        /// <summary>
+        /// 中等难度公平天梯对手指挥官（与玩家完全一致的金币成长公式，零经济作弊）：
+        /// - 0..45s：先建 2~3 座粮仓滚雪球 + 补 1~2 座兵营；
+        /// - 45..115s：防线承压时补连弩塔、主动 2合1 升星、攒 100 金出精锐骑射；
+        /// - 115..180s：攒 250 金出虎将营 + 满怒放反击技！
+        /// </summary>
+        void StepEnemyCommander(float dt)
         {
             _enemyAiTimer -= dt;
             if (_enemyAiTimer > 0f) return;
-            // 前 50 秒温和节奏（保证新手一定能体验到 2:00 军师急报），中后盘逐步加快施压
-            float paceMult = ElapsedTime < 50f ? 1.35f : (ElapsedTime < 110f ? 1.0f : 0.82f);
-            _enemyAiTimer = Stage.EnemyAiInterval * paceMult;
+            // 前期 0..60s 从容落子（不给新手高压快点压迫感），2:00 军师急报后随金币滚雪球提速对决
+            _enemyAiTimer = ElapsedTime < 60f ? Stage.EnemyDecisionInterval
+                          : (EnemyGold >= 100f ? 2.2f : (ElapsedTime < 115f ? Stage.EnemyDecisionInterval * 0.52f : Stage.EnemyDecisionInterval * 0.42f));
 
-            // 找所有与敌方已有建筑相邻的空敌格
-            var candidates = new List<HexCoord>();
+            // 1. 优先检查敌方满怒反击大招（当玩家兵团压入北岸或中盘团战胶着时释放）
+            if (EnemyUltimateCharge >= 100f)
+            {
+                int invading = 0;
+                for (int i = 0; i < Units.Count; i++)
+                    if (Units[i].Faction == Faction.Player && Units[i].Z > -0.6f) invading++;
+                if (invading >= 2)
+                {
+                    TryCastEnemyUltimate();
+                    return;
+                }
+            }
+
+            // 2. 主动执行相邻同营 2合1 升星（与玩家对等运用核心机制！）
+            for (int i = 0; i < Buildings.Count; i++)
+            {
+                var a = Buildings[i];
+                if (a.Faction != Faction.Enemy || a.Kind != BuildingKind.Barracks || a.StarLevel != 1) continue;
+                for (int d = 0; d < 6; d++)
+                {
+                    if (!Grid.TryGetValue(a.Coord.Neighbor(d), out var nb) || nb.Building == null) continue;
+                    var b = nb.Building;
+                    if (b.Id != a.Id && b.Faction == Faction.Enemy && b.Kind == BuildingKind.Barracks && b.StarLevel == 1 && b.SpawnUnit == a.SpawnUnit)
+                    {
+                        if (TryMergeBarracksInternal(a.Coord, b.Coord, Faction.Enemy, false))
+                            return;
+                    }
+                }
+            }
+
+            // 3. 收集所有敌方前沿合法槽位
+            var offers = new List<HexCell>();
             foreach (var cell in Grid.Values)
             {
-                if (cell.Kind != TileKind.Land || cell.Owner != Faction.Enemy || cell.Building != null) continue;
-                if (HasAdjacentBuilding(cell.Coord, Faction.Enemy))
-                    candidates.Add(cell.Coord);
+                if (cell.Kind == TileKind.Land && cell.Owner == Faction.Enemy && cell.Building == null && cell.EnemyOffer != SlotOfferKind.None)
+                    offers.Add(cell);
             }
-            if (candidates.Count == 0 || EnemyGold < 50f) return;
+            if (offers.Count == 0) return;
 
-            // 优先向前线扩展
-            candidates.Sort((a, b) => a.R.CompareTo(b.R));
-            HexCoord pick = candidates[_rng.Next(Math.Min(3, candidates.Count))];
-
-            int enemyMines = 0, enemyTowers = 0;
+            int mines = EnemyGranaryCount;
+            int towers = 0, barracks = 0;
             foreach (var b in Buildings)
             {
                 if (b.Faction != Faction.Enemy) continue;
-                if (b.Kind == BuildingKind.Granary) enemyMines++;
-                if (b.Kind == BuildingKind.Tower) enemyTowers++;
+                if (b.Kind == BuildingKind.Tower) towers++;
+                if (b.Kind == BuildingKind.Barracks || b.Kind == BuildingKind.Citadel) barracks++;
             }
 
-            if (enemyMines < 2 + Stage.Index && EnemyGold >= 50f && _rng.NextDouble() < 0.42)
+            // 阶段目标：前期先抢粮仓至 3 座（跟玩家一样滚金币成长！），中期补塔/100金精营，后期憋 250 金神营
+            int targetMines = ElapsedTime < 55f ? 3 : (ElapsedTime < 110f ? 4 : 5);
+            bool underPressure = PlayerTileCount > EnemyTileCount + 3;
+
+            HexCell chosen = null;
+
+            // (a) 优先建粮仓滚经济（除非已明显承压且兵营太少）
+            if (mines < targetMines && (!underPressure || barracks >= 2))
             {
-                EnemyGold -= 50f;
-                SpawnBuildingInternal(pick, Faction.Enemy, BuildingKind.Granary, UnitKind.WeiSword, 1, true);
+                chosen = offers.Find(c => c.EnemyOffer == SlotOfferKind.Granary50);
+                if (chosen != null)
+                {
+                    if (EnemyGold >= 50f) TryBuildAtInternal(chosen.Coord, Faction.Enemy, false);
+                    return; // 刻意等够 50 金建粮仓，呈现真实人类攒钱节奏！
+                }
             }
-            else if (enemyTowers < 1 + Stage.Index && EnemyGold >= 50f && _rng.NextDouble() < 0.25)
+
+            // (b) 承压补防塔
+            if (underPressure && towers < 2)
             {
-                EnemyGold -= 50f;
-                SpawnBuildingInternal(pick, Faction.Enemy, BuildingKind.Tower, UnitKind.WeiArcher, 1, true);
+                chosen = offers.Find(c => c.EnemyOffer == SlotOfferKind.Tower50);
+                if (chosen != null && EnemyGold >= 50f)
+                {
+                    TryBuildAtInternal(chosen.Coord, Faction.Enemy, false);
+                    return;
+                }
             }
-            else if (ElapsedTime > 55f && EnemyGold >= 250f && _rng.NextDouble() < 0.55)
+
+            // (c) 后期（>=105s）若刷出 250 金神营且经济充裕，攒钱必买！
+            if (ElapsedTime >= 105f && mines >= 3)
             {
-                EnemyGold -= 250f;
-                UnitKind u = RollBarracksUnit(SlotOfferKind.Barracks250, Faction.Enemy);
-                SpawnBuildingInternal(pick, Faction.Enemy, BuildingKind.Barracks, u, 1, true);
+                var elite250 = offers.Find(c => c.EnemyOffer == SlotOfferKind.Barracks250);
+                if (elite250 != null)
+                {
+                    if (EnemyGold >= 250f) TryBuildAtInternal(elite250.Coord, Faction.Enemy, false);
+                    else if (EnemyGold >= 150f) return; // 攒钱等 250 金神营
+                }
             }
-            else if (ElapsedTime > 30f && EnemyGold >= 100f && _rng.NextDouble() < 0.60)
+
+            // (d) 中期（>=45s）优先买 100 金精营
+            if (ElapsedTime >= 45f)
             {
-                EnemyGold -= 100f;
-                UnitKind u = RollBarracksUnit(SlotOfferKind.Barracks100, Faction.Enemy);
-                SpawnBuildingInternal(pick, Faction.Enemy, BuildingKind.Barracks, u, 1, true);
+                var mid100 = offers.Find(c => c.EnemyOffer == SlotOfferKind.Barracks100);
+                if (mid100 != null)
+                {
+                    if (EnemyGold >= 100f) { TryBuildAtInternal(mid100.Coord, Faction.Enemy, false); return; }
+                    if (EnemyGold >= 70f && !underPressure) return; // 稍微攒 3 秒买 100 金精营
+                }
             }
-            else
-            {
-                EnemyGold -= 50f;
-                UnitKind u = RollBarracksUnit(SlotOfferKind.Barracks50, Faction.Enemy);
-                SpawnBuildingInternal(pick, Faction.Enemy, BuildingKind.Barracks, u, 1, true);
-            }
-            RecomputeWallsAndFrontiers();
+
+            // (e) 常规 50 金兵营或 ?25 盲盒
+            chosen = offers.Find(c => c.EnemyOffer == SlotOfferKind.Barracks50)
+                  ?? offers.Find(c => c.EnemyOffer == SlotOfferKind.Tower50)
+                  ?? offers.Find(c => c.EnemyOffer == SlotOfferKind.Mystery25);
+            if (chosen != null && EnemyGold >= GameDefs.OfferCost(chosen.EnemyOffer))
+                TryBuildAtInternal(chosen.Coord, Faction.Enemy, false);
         }
 
         void StepUnits(float dt)
@@ -877,22 +1119,26 @@ namespace SanGuo.Sim
                     {
                         PlayerUnitsKilled++;
                         WoodEarnedInMatch += (u.Kind == UnitKind.WeiBoss ? 10 : 3);
-                        UltimateCharge = Math.Min(100f, UltimateCharge + 6.5f);
+                        UltimateCharge = Math.Min(100f, UltimateCharge + 5.5f);
+                    }
+                    else
+                    {
+                        EnemyUltimateCharge = Math.Min(100f, EnemyUltimateCharge + 5.5f);
                     }
                     Units.RemoveAt(i);
                     continue;
                 }
 
-                if (u.HitFlash > 0f) u.HitFlash = Math.Max(0f, u.HitFlash - dt * 5f);
-                if (u.AttackAnim > 0f) u.AttackAnim = Math.Max(0f, u.AttackAnim - dt * 4f);
+                if (u.HitFlash > 0f) u.HitFlash = Math.Max(0f, u.HitFlash - dt * 4.5f);
+                if (u.AttackAnim > 0f) u.AttackAnim = Math.Max(0f, u.AttackAnim - dt / 0.42f);
                 if (u.AttackTimer > 0f) u.AttackTimer = Math.Max(0f, u.AttackTimer - dt);
 
-                // 1. 优先索敌：射程内的敌兵 > 射程内的敌建筑
                 UnitState enemyUnit = FindNearestEnemyUnit(u.X, u.Z, u.Faction, u.Range + 0.35f);
                 BuildingState enemyBld = enemyUnit == null ? FindNearestEnemyBuilding(u.X, u.Z, u.Faction, u.Range + 0.72f) : null;
 
                 if (enemyUnit != null)
                 {
+                    u.IsMoving = false;
                     u.FacingX = enemyUnit.X >= u.X ? 1f : -1f;
                     if (u.AttackTimer <= 0f)
                     {
@@ -914,14 +1160,15 @@ namespace SanGuo.Sim
 
                 if (enemyBld != null)
                 {
+                    u.IsMoving = false;
                     enemyBld.Coord.ToWorldXZ(out float bx, out float bz);
                     u.FacingX = bx >= u.X ? 1f : -1f;
                     if (u.AttackTimer <= 0f)
                     {
                         u.AttackTimer = u.AttackCd;
                         u.AttackAnim = 1f;
-                        // 合围城墙给集群建筑提供 22% 减伤（凸显连城城墙的真实策略价值！）
-                        float dmg = u.Attack * (IsBuildingWalled(enemyBld) ? 0.78f : 1.0f);
+                        // 合围城墙 32% 减伤（凸显连城防守价值，延长阵地拉锯爽感）
+                        float dmg = u.Attack * (IsBuildingWalled(enemyBld) ? 0.68f : 1.0f);
                         enemyBld.Hp -= dmg;
                         enemyBld.HitFlash = 1f;
                         Events.Add(new SimEvent
@@ -936,21 +1183,19 @@ namespace SanGuo.Sim
                     continue;
                 }
 
-                // 2. 自动跨桥寻路推进（如果尚未过河，优先奔向最近石桥；过河后奔向最近敌军建筑或敌兵）
+                // 自动跨桥寻路推进（步态周期严格绑定真实地面位移，彻底消除滑步！）
                 ComputeWaypoint(u, out float tx, out float tz);
                 float dx = tx - u.X;
                 float dz = tz - u.Z;
                 float dist = (float)Math.Sqrt(dx * dx + dz * dz);
                 if (dist > 0.05f)
                 {
+                    float oldX = u.X, oldZ = u.Z;
                     float step = u.MoveSpeed * dt;
                     float nx = u.X + (dx / dist) * step;
                     float nz = u.Z + (dz / dist) * step;
-
-                    // 简易软分离防叠成完全一点
                     ApplySoftSeparation(u, i, ref nx, ref nz, dt);
 
-                    // 保证不落入河水（只在 Land / Bridge 上行走）
                     HexCoord nextHex = HexCoord.FromWorldXZ(nx, nz);
                     if (Grid.ContainsKey(nextHex))
                     {
@@ -959,22 +1204,28 @@ namespace SanGuo.Sim
                     }
                     else
                     {
-                        // 沿直线朝目标微拉回可行走桥面
                         u.X += (dx / dist) * step * 0.65f;
                         u.Z += (dz / dist) * step * 0.65f;
                     }
-                    u.FacingX = dx >= 0f ? 1f : -1f;
-                    u.WalkPhase += dt * 11f;
+                    float moved = (float)Math.Sqrt((u.X - oldX) * (u.X - oldX) + (u.Z - oldZ) * (u.Z - oldZ));
+                    u.IsMoving = moved > 0.0005f;
+                    u.FacingX = Math.Abs(dx) > 0.06f ? (dx >= 0f ? 1f : -1f) : u.FacingX;
+                    // 每走 0.65 世界格完成 1 个 4 帧迈步循环（步态自然扎实！）
+                    u.WalkPhase += moved * 6.2f;
+                }
+                else
+                {
+                    u.IsMoving = false;
                 }
 
-                // 3. 踩格翻色占领！（核心爽点：踩到敌方空陆地格立刻翻色！）
+                // 踩格翻色占领
                 HexCoord curHex = HexCoord.FromWorldXZ(u.X, u.Z);
                 if (Grid.TryGetValue(curHex, out var cell) && cell.Kind == TileKind.Land && cell.Building == null && cell.Owner != u.Faction)
                 {
                     cell.Owner = u.Faction;
                     cell.CaptureFlashTimer = 1.0f;
-                    if (u.Faction == Faction.Player)
-                        UltimateCharge = Math.Min(100f, UltimateCharge + 4.0f);
+                    if (u.Faction == Faction.Player) UltimateCharge = Math.Min(100f, UltimateCharge + 3.5f);
+                    else EnemyUltimateCharge = Math.Min(100f, EnemyUltimateCharge + 3.5f);
                     curHex.ToWorldXZ(out float fx, out float fz);
                     Events.Add(new SimEvent { Kind = SimEventKind.TileFlipped, Faction = u.Faction, X = fx, Z = fz });
                 }
@@ -995,11 +1246,11 @@ namespace SanGuo.Sim
                 float rx = nx - o.X;
                 float rz = nz - o.Z;
                 float d2 = rx * rx + rz * rz;
-                if (d2 > 0.0001f && d2 < 0.22f)
+                if (d2 > 0.0001f && d2 < 0.24f)
                 {
                     float d = (float)Math.Sqrt(d2);
-                    pushX += (rx / d) * (0.47f - d);
-                    pushZ += (rz / d) * (0.47f - d);
+                    pushX += (rx / d) * (0.49f - d);
+                    pushZ += (rz / d) * (0.49f - d);
                     count++;
                 }
             }
@@ -1012,7 +1263,6 @@ namespace SanGuo.Sim
 
         void ComputeWaypoint(UnitState u, out float tx, out float tz)
         {
-            // 先看附近 2.6 格内有无可直接迎击的敌兵（且同在河一侧或桥上）
             UnitState nearEnemy = FindNearestEnemyUnit(u.X, u.Z, u.Faction, 2.4f);
             if (nearEnemy != null && Math.Sign(nearEnemy.Z) == Math.Sign(u.Z))
             {
@@ -1021,7 +1271,6 @@ namespace SanGuo.Sim
                 return;
             }
 
-            // 未过河时先瞄准最近的石桥中心点
             bool needCross = (u.Faction == Faction.Player && u.Z < -0.55f)
                           || (u.Faction == Faction.Enemy && u.Z > 0.55f);
             if (needCross && _bridges.Count > 0)
@@ -1039,7 +1288,6 @@ namespace SanGuo.Sim
                 return;
             }
 
-            // 已过河：奔向最近敌方建筑
             BuildingState b = FindNearestEnemyBuilding(u.X, u.Z, u.Faction, 999f);
             if (b != null)
             {
@@ -1073,14 +1321,16 @@ namespace SanGuo.Sim
                 {
                     cell.Owner = Faction.Player;
                     cell.CaptureFlashTimer = 1f;
-                    PlayerGold += 35f;
+                    PlayerGold += 30f;
                     WoodEarnedInMatch += 12;
-                    UltimateCharge = Math.Min(100f, UltimateCharge + 15f);
+                    UltimateCharge = Math.Min(100f, UltimateCharge + 14f);
                 }
                 else
                 {
                     cell.Owner = Faction.Enemy;
                     cell.CaptureFlashTimer = 1f;
+                    EnemyGold += 30f;
+                    EnemyUltimateCharge = Math.Min(100f, EnemyUltimateCharge + 14f);
                 }
                 b.Coord.ToWorldXZ(out float bx, out float bz);
                 Events.Add(new SimEvent { Kind = SimEventKind.BuildingDestroyed, Faction = b.Faction, X = bx, Z = bz });
@@ -1130,10 +1380,31 @@ namespace SanGuo.Sim
             return false;
         }
 
-        /// <summary>重算自动合围城墙外缘 + 前沿盲盒可建槽位 + 相邻可 2 合 1 兵营对。</summary>
+        static readonly SlotOfferKind[] GuaranteedOffers =
+        {
+            SlotOfferKind.Granary50,
+            SlotOfferKind.Mystery25,
+            SlotOfferKind.Barracks50,
+            SlotOfferKind.Tower50,
+            SlotOfferKind.Barracks100,
+            SlotOfferKind.Barracks250,
+        };
+
+        SlotOfferKind RollNextOffer(ref int seq)
+        {
+            if (seq < GuaranteedOffers.Length) return GuaranteedOffers[seq++];
+            double roll = _rng.NextDouble();
+            return roll < 0.24 ? SlotOfferKind.Mystery25
+                 : roll < 0.42 ? SlotOfferKind.Granary50
+                 : roll < 0.54 ? SlotOfferKind.Tower50
+                 : roll < 0.74 ? SlotOfferKind.Barracks50
+                 : roll < 0.90 ? SlotOfferKind.Barracks100
+                 : SlotOfferKind.Barracks250;
+        }
+
         public void RecomputeWallsAndFrontiers()
         {
-            // 1. 自动合围城墙（连接 ≥2 座建筑的外边界全部自动生成迷你长城石墙！）
+            // 1. 自动合围城墙
             Walls.Clear();
             foreach (var b in Buildings)
             {
@@ -1149,55 +1420,36 @@ namespace SanGuo.Sim
                 }
             }
 
-            // 2. 刷新玩家前沿可建盲盒槽位（仅相邻空己方格亮起；已有槽位保持稳定不乱跳）
-            var newlyRevealed = new List<HexCell>();
+            // 2. 双向公平前沿盲盒槽位（玩家侧 + 敌方侧完全对称刷出 6 档）
             foreach (var cell in Grid.Values)
             {
-                if (cell.Kind != TileKind.Land || cell.Owner != Faction.Player || cell.Building != null)
+                if (cell.Kind != TileKind.Land || cell.Building != null)
                 {
                     cell.PlayerOffer = SlotOfferKind.None;
+                    cell.EnemyOffer = SlotOfferKind.None;
                     continue;
                 }
-                if (HasAdjacentBuilding(cell.Coord, Faction.Player))
+
+                if (cell.Owner == Faction.Player && HasAdjacentBuilding(cell.Coord, Faction.Player))
                 {
                     if (cell.PlayerOffer == SlotOfferKind.None)
-                        newlyRevealed.Add(cell);
+                        cell.PlayerOffer = RollNextOffer(ref _offerSeqPlayer);
+                    cell.EnemyOffer = SlotOfferKind.None;
+                }
+                else if (cell.Owner == Faction.Enemy && HasAdjacentBuilding(cell.Coord, Faction.Enemy))
+                {
+                    if (cell.EnemyOffer == SlotOfferKind.None)
+                        cell.EnemyOffer = RollNextOffer(ref _offerSeqEnemy);
+                    cell.PlayerOffer = SlotOfferKind.None;
                 }
                 else
                 {
                     cell.PlayerOffer = SlotOfferKind.None;
+                    cell.EnemyOffer = SlotOfferKind.None;
                 }
             }
 
-            // 开局前 6 个前沿槽位按保底顺序配齐全部 6 种类型（盲盒25/粮仓50/连弩50/兵营50/100/250），视觉丰富且绝不卡开局！
-            SlotOfferKind[] guaranteed =
-            {
-                SlotOfferKind.Mystery25,
-                SlotOfferKind.Granary50,
-                SlotOfferKind.Tower50,
-                SlotOfferKind.Barracks50,
-                SlotOfferKind.Barracks100,
-                SlotOfferKind.Barracks250,
-            };
-            foreach (var cell in newlyRevealed)
-            {
-                if (_offerSeq < guaranteed.Length)
-                {
-                    cell.PlayerOffer = guaranteed[_offerSeq++];
-                }
-                else
-                {
-                    double roll = _rng.NextDouble();
-                    cell.PlayerOffer = roll < 0.22 ? SlotOfferKind.Mystery25
-                                     : roll < 0.36 ? SlotOfferKind.Granary50
-                                     : roll < 0.48 ? SlotOfferKind.Tower50
-                                     : roll < 0.72 ? SlotOfferKind.Barracks50
-                                     : roll < 0.90 ? SlotOfferKind.Barracks100
-                                     : SlotOfferKind.Barracks250;
-                }
-            }
-
-            // 3. 扫描可 2 合 1 的相邻同兵种 1★ 兵营对（微创新②）
+            // 3. 扫描玩家可 2 合 1 的相邻同兵种 1★ 兵营对
             MergePairs.Clear();
             var used = new HashSet<int>();
             for (int i = 0; i < Buildings.Count; i++)
@@ -1212,7 +1464,6 @@ namespace SanGuo.Sim
                     if (b.Id == a.Id || used.Contains(b.Id)) continue;
                     if (b.Faction == Faction.Player && b.Kind == BuildingKind.Barracks && b.StarLevel == 1 && b.SpawnUnit == a.SpawnUnit)
                     {
-                        // 优先把靠前线（R 更大）的格作为主合营位，腾出后方格或次位
                         var prim = a.Coord.R >= b.Coord.R ? a.Coord : b.Coord;
                         var sec = a.Coord.R >= b.Coord.R ? b.Coord : a.Coord;
                         MergePairs.Add(new MergePair { Primary = prim, Secondary = sec, UnitKind = a.SpawnUnit });
@@ -1228,7 +1479,7 @@ namespace SanGuo.Sim
 
         void RecountTerritory()
         {
-            int pt = 0, et = 0, pb = 0, eb = 0;
+            int pt = 0, et = 0, pb = 0, eb = 0, pg = 0, eg = 0;
             foreach (var c in Grid.Values)
             {
                 if (c.Kind != TileKind.Land) continue;
@@ -1237,32 +1488,43 @@ namespace SanGuo.Sim
             }
             foreach (var b in Buildings)
             {
-                if (b.Faction == Faction.Player) pb++;
-                else if (b.Faction == Faction.Enemy) eb++;
+                if (b.Faction == Faction.Player)
+                {
+                    pb++;
+                    if (b.Kind == BuildingKind.Granary) pg++;
+                }
+                else if (b.Faction == Faction.Enemy)
+                {
+                    eb++;
+                    if (b.Kind == BuildingKind.Granary) eg++;
+                }
             }
             PlayerTileCount = pt;
             EnemyTileCount = et;
             PlayerBuildingCount = pb;
             EnemyBuildingCount = eb;
+            PlayerGranaryCount = pg;
+            EnemyGranaryCount = eg;
+
+            float pGranaryRate = (GameDefs.GranaryBasePayout + Progress.TerritoryTilesUnlocked / 3) / GameDefs.GranaryCycleSec;
+            float eGranaryRate = GameDefs.GranaryBasePayout / GameDefs.GranaryCycleSec;
+            PlayerGoldPerSec = GameDefs.BasePassiveGoldPerSec + pg * pGranaryRate;
+            EnemyGoldPerSec = GameDefs.BasePassiveGoldPerSec + eg * eGranaryRate;
         }
 
         void CheckVictory()
         {
             if (IsFinished) return;
             if (EnemyBuildingCount == 0)
-            {
-                FinishMatch(Faction.Player, true, "敌方全城崩塌沉江，大获全胜！");
-            }
+                FinishMatch(Faction.Player, true, $"攻破【{Opponent.nickName}】全城，大获全胜！");
             else if (PlayerBuildingCount == 0)
-            {
-                FinishMatch(Faction.Enemy, true, "我方城池失守，重整旗鼓再战！");
-            }
+                FinishMatch(Faction.Enemy, true, $"城池失守于【{Opponent.nickName}】，整军再战！");
             else if (RemainingTime <= 0f)
             {
                 bool pWin = PlayerTileCount >= EnemyTileCount;
                 FinishMatch(pWin ? Faction.Player : Faction.Enemy, false,
-                    pWin ? $"倒计时结束，我方以 {PlayerTileCount} : {EnemyTileCount} 占城取胜！"
-                         : $"倒计时结束，敌方以 {EnemyTileCount} : {PlayerTileCount} 暂占上风！");
+                    pWin ? $"决战结束，我方以 {PlayerTileCount} : {EnemyTileCount} 占城险胜！"
+                         : $"决战结束，【{Opponent.nickName}】以 {EnemyTileCount} : {PlayerTileCount} 暂占上风！");
             }
         }
 
@@ -1277,15 +1539,14 @@ namespace SanGuo.Sim
             if (winner == Faction.Player)
             {
                 Progress.MatchesWon++;
+                Progress.Trophies += 28;
                 Progress.Wood += Stage.RewardWood + WoodEarnedInMatch;
                 Progress.Coins += Stage.RewardCoins;
-                if (Stage.Index + 1 > Progress.UnlockedStage && Stage.Index + 1 < GameDefs.Stages.Length)
-                    Progress.UnlockedStage = Stage.Index + 1;
             }
             else
             {
-                // 战败也给保底木材，驱动「领地开荒变强 -> 破壁复仇」正循环
-                Progress.Wood += Math.Max(25, WoodEarnedInMatch);
+                Progress.Trophies = Math.Max(0, Progress.Trophies - (Progress.Trophies <= 860 ? 6 : 16));
+                Progress.Wood += Math.Max(30, WoodEarnedInMatch);
                 Progress.Coins += 60;
             }
 

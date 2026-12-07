@@ -93,6 +93,7 @@ namespace SanGuo.Game
             public Transform HpFill;
             public GameObject HpBarGo;
             public float Aspect;
+            public bool HasAnimSheet;
         }
 
         sealed class TokenVisual
@@ -193,6 +194,14 @@ namespace SanGuo.Game
                 "Art/Units/unit_wei_archer",
                 "Art/Units/unit_wei_cavalry",
                 "Art/Units/unit_wei_boss",
+                "Art/Units/unit_shu_spear_anim",
+                "Art/Units/unit_shu_archer_anim",
+                "Art/Units/unit_shu_guanyu_anim",
+                "Art/Units/unit_shu_zhaoyun_anim",
+                "Art/Units/unit_wei_soldier_anim",
+                "Art/Units/unit_wei_archer_anim",
+                "Art/Units/unit_wei_cavalry_anim",
+                "Art/Units/unit_wei_boss_anim",
                 "Art/Tokens/tok_mine",
                 "Art/Tokens/tok_mystery",
                 "Art/Tokens/tok_tower",
@@ -702,18 +711,44 @@ namespace SanGuo.Game
                     _units[u.Id] = uv;
                 }
 
-                // Q 弹微缩手办小碎步跳跃 + 攻击前倾 Squash & Stretch
-                float hop = Mathf.Abs(Mathf.Sin(u.WalkPhase)) * 0.13f;
-                float stretch = 1f + Mathf.Sin(u.WalkPhase * 2f) * 0.05f;
-                float atkPunch = u.AttackAnim > 0f ? (1f + Mathf.Sin(u.AttackAnim * Mathf.PI) * 0.24f) : 1f;
-                uv.Root.transform.position = new Vector3(u.X, 0.24f + hop, u.Z);
+                // 真实多帧步态动画（Walk 0..3 严格绑定地面位移，Attack 0..3 完整演绎蓄力→劈刺→收招→回防！）
+                bool attacking = u.AttackAnim > 0.01f;
+                float lungeX = attacking ? u.FacingX * Mathf.Sin(u.AttackAnim * Mathf.PI) * 0.14f : 0f;
+                float hop = (!attacking && u.IsMoving) ? Mathf.Abs(Mathf.Sin(u.WalkPhase * Mathf.PI * 0.5f)) * (uv.HasAnimSheet ? 0.038f : 0.12f) : 0f;
+                float atkPunch = attacking ? (1f + Mathf.Sin(u.AttackAnim * Mathf.PI) * (uv.HasAnimSheet ? 0.08f : 0.22f)) : 1f;
+                uv.Root.transform.position = new Vector3(u.X + lungeX, 0.24f + hop, u.Z);
+
+                if (uv.HasAnimSheet)
+                {
+                    int col;
+                    float rowY;
+                    if (attacking)
+                    {
+                        // Unity UV 底部 row=0 对应图集下排 Attack 0..3
+                        col = Mathf.Clamp(Mathf.FloorToInt((1f - u.AttackAnim) * 4f), 0, 3);
+                        rowY = 0f;
+                    }
+                    else
+                    {
+                        // Unity UV 顶部 row=1 对应图集上排 Walk 0..3
+                        col = u.IsMoving ? (Mathf.FloorToInt(u.WalkPhase) & 3) : 1;
+                        rowY = 0.5f;
+                    }
+                    // 2-texel ASTC 4x4 块边界防渗色内缩（杜绝斜视角双线性过滤借到邻帧像素）
+                    const float ix = 2f / 1024f;
+                    const float iy = 2f / 512f;
+                    uv.SpriteMat.SetVector("_UvRect", new Vector4(col * 0.25f + ix, rowY + iy, 0.25f - 2f * ix, 0.5f - 2f * iy));
+                }
 
                 float baseSz = (u.Kind == UnitKind.ShuGuanYu || u.Kind == UnitKind.ShuZhaoYun || u.Kind == UnitKind.WeiBoss)
-                    ? 1.18f : (u.Kind == UnitKind.WeiCavalry ? 1.12f : 0.90f);
-                if (u.StarLevel >= 2) baseSz *= 1.16f;
+                    ? 1.38f : (u.Kind == UnitKind.WeiCavalry ? 1.32f : 1.10f);
+                if (u.StarLevel >= 2) baseSz *= 1.15f;
 
-                float flipX = u.Faction == Faction.Player ? (u.FacingX >= 0 ? 1f : -1f) : (u.FacingX <= 0 ? 1f : -1f);
-                uv.SpriteTf.localScale = new Vector3(baseSz * uv.Aspect * flipX * atkPunch, baseSz * stretch * atkPunch, 1f);
+                // 所有 4x2 动画图集均为标准朝右绘制，直接用 FacingX 精准镜像朝向！
+                float flipX = uv.HasAnimSheet
+                    ? (u.FacingX >= 0f ? 1f : -1f)
+                    : (u.Faction == Faction.Player ? (u.FacingX >= 0 ? 1f : -1f) : (u.FacingX <= 0 ? 1f : -1f));
+                uv.SpriteTf.localScale = new Vector3(baseSz * uv.Aspect * flipX * atkPunch, baseSz * atkPunch, 1f);
                 uv.SpriteMat.SetFloat("_Flash", u.HitFlash);
                 uv.SpriteMat.SetFloat("_GoldRim", u.StarLevel >= 2 ? 0.72f : 0f);
 
@@ -757,21 +792,30 @@ namespace SanGuo.Game
 
             var mat = new Material(_baseSpriteMat);
             float aspect = 1f;
+            bool hasAnim = false;
             string key = GameDefs.Units[u.Kind].SpriteKey;
-            if (_textures.TryGetValue(key, out var tex))
+            if (_textures.TryGetValue(key + "_anim", out var animTex))
+            {
+                mat.mainTexture = animTex;
+                mat.SetVector("_UvRect", new Vector4(0f, 0.5f, 0.25f, 0.5f));
+                aspect = 1f; // 4x2 图集每帧均为脚底对齐的 256x256 正方格
+                hasAnim = true;
+            }
+            else if (_textures.TryGetValue(key, out var tex))
             {
                 mat.mainTexture = tex;
+                mat.SetVector("_UvRect", new Vector4(0f, 0f, 1f, 1f));
                 aspect = tex.width / (float)Mathf.Max(1, tex.height);
             }
             mr.sharedMaterial = mat;
 
-            var hpBar = MakeWorldBar(root.transform, new Vector3(0f, 1.05f, 0.06f), 0.68f, 0.09f,
+            var hpBar = MakeWorldBar(root.transform, new Vector3(0f, 1.16f, 0.06f), 0.72f, 0.09f,
                 new Color(0.08f, 0.08f, 0.10f, 0.82f),
                 u.Faction == Faction.Player ? new Color(0.32f, 0.94f, 0.56f, 1f) : new Color(0.95f, 0.28f, 0.24f, 1f),
                 out var hpFill);
             hpBar.SetActive(false);
 
-            return new UnitVisual { Id = u.Id, Root = root, SpriteRend = mr, SpriteMat = mat, SpriteTf = spr.transform, HpBarGo = hpBar, HpFill = hpFill, Aspect = aspect };
+            return new UnitVisual { Id = u.Id, Root = root, SpriteRend = mr, SpriteMat = mat, SpriteTf = spr.transform, HpBarGo = hpBar, HpFill = hpFill, Aspect = aspect, HasAnimSheet = hasAnim };
         }
 
         void UpdateVfx(float dt)

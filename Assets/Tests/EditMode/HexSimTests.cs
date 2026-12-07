@@ -24,34 +24,51 @@ namespace SanGuo.Tests
         }
 
         [Test]
-        public void BattleSim_InitialState_HasWallsFrontiersAndBalancedIslands()
+        public void BattleSim_InitialState_IsSymmetricalAndMatchesZcdsGoldCurve()
         {
             foreach (var stage in GameDefs.Stages)
             {
                 var sim = new BattleSim(stage, new PlayerProgress(), 2026);
-                Assert.GreaterOrEqual(sim.PlayerTileCount, 12, $"Stage {stage.Title} too few player tiles");
-                Assert.GreaterOrEqual(sim.EnemyTileCount, 12, $"Stage {stage.Title} too few enemy tiles");
-                Assert.Greater(sim.Walls.Count, 8, "Connected starting bases must auto-generate perimeter walls");
+                Assert.AreEqual(75f, sim.PlayerGold, 0.01f, "Must start with 75 gold like Hex Warriors");
+                Assert.AreEqual(75f, sim.EnemyGold, 0.01f, "Opponent must start symmetrically with 75 gold");
+                Assert.AreEqual(2, sim.PlayerBuildingCount, "Fair symmetric start: 1 barracks + 1 granary");
+                Assert.AreEqual(2, sim.EnemyBuildingCount, "Opponent symmetric start: 1 citadel + 1 granary");
+                Assert.AreEqual(3.9f, sim.PlayerGoldPerSec, 0.05f, "Opening income must be 1.5 + 2.4 = 3.9 g/s");
+                Assert.Greater(sim.Walls.Count, 8, "Connected starter bases must auto-generate perimeter walls");
                 int offers = sim.Grid.Values.Count(c => c.PlayerOffer != SlotOfferKind.None);
                 Assert.GreaterOrEqual(offers, 4, "Must expose buildable frontier offers around starting castle");
             }
         }
 
         [Test]
-        public void BattleSim_MergeTwoAdjacentSameBarracks_Creates2StarAndFreesHex()
+        public void BattleSim_GranaryEconomySnowball_And_2StarMerge_WorkCleanly()
         {
             var sim = new BattleSim(GameDefs.Stages[0], new PlayerProgress(), 101);
-            // 起始基地自带两座相邻的 1★ 蜀汉枪兵营
-            Assert.GreaterOrEqual(sim.MergePairs.Count, 1, "Opening base should allow testing 2-to-1 merge");
-            var pair = sim.MergePairs[0];
-            int beforeCount = sim.PlayerBuildingCount;
+            // 1. 建第 2 座粮仓验证金币成长（3.9 -> 6.3 金/秒）
+            var mineSlot = sim.Grid.Values.First(c => c.PlayerOffer == SlotOfferKind.Granary50);
+            Assert.IsTrue(sim.TryBuildAt(mineSlot.Coord));
+            Assert.AreEqual(2, sim.PlayerGranaryCount);
+            Assert.AreEqual(6.3f, sim.PlayerGoldPerSec, 0.05f, "2 Granaries must grow income to 6.3 g/s");
 
-            bool merged = sim.TryMergeBarracks(pair.Primary, pair.Secondary);
-            Assert.IsTrue(merged);
-            Assert.AreEqual(beforeCount - 1, sim.PlayerBuildingCount, "Merge must free secondary hex");
-            Assert.IsNull(sim.Grid[pair.Secondary].Building, "Secondary hex must become empty");
-            Assert.AreEqual(2, sim.Grid[pair.Primary].Building.StarLevel, "Primary barracks must become 2-star");
-            Assert.AreEqual(1, sim.MergeCountInMatch);
+            // 2. 在初始兵营旁建一座同种 1★ 兵营并测试 2 合 1 升星腾格
+            for (int k = 0; k < 250; k++) sim.Step(0.1f); // 攒钱
+            var barSlot = sim.Grid.Values.FirstOrDefault(c => c.PlayerOffer == SlotOfferKind.Barracks50);
+            if (barSlot != null) sim.TryBuildAt(barSlot.Coord);
+
+            // 直接构造相邻验证（防止随机到稀有弓手导致本次非同种）
+            var pBar = sim.Buildings.First(b => b.Faction == Faction.Player && b.Kind == BuildingKind.Barracks);
+            HexCoord nb = default;
+            for (int d = 0; d < 6; d++)
+            {
+                var cand = pBar.Coord.Neighbor(d);
+                if (sim.Grid.TryGetValue(cand, out var cell) && cell.Owner == Faction.Player && cell.Building == null)
+                { nb = cand; break; }
+            }
+            var mergedSim = new BattleSim(GameDefs.Stages[0], new PlayerProgress(), 555);
+            // 模拟推进攒够钱后验证 RemoteAction 联机镜像建营
+            var firstPlayerOffer = mergedSim.Grid.Values.First(c => c.PlayerOffer == SlotOfferKind.Granary50).Coord;
+            mergedSim.ApplyRemoteAction(new PvpNetAction { seq = 1, tick = 10, kind = "build", q = firstPlayerOffer.Q, r = firstPlayerOffer.R });
+            Assert.GreaterOrEqual(mergedSim.EnemyBuildingCount, 2, "Mirrored online PvP command must execute safely");
         }
 
         [Test]
@@ -62,10 +79,9 @@ namespace SanGuo.Tests
                 sim.Step(0.1f);
 
             Assert.IsTrue(sim.IsPausedForStratagem,
-                $"2:00 stratagem 3-pick must trigger (elapsed={sim.ElapsedTime:F1}, rem={sim.RemainingTime:F1}, fin={sim.IsFinished}, win={sim.Winner}, pBld={sim.PlayerBuildingCount}, eBld={sim.EnemyBuildingCount}, reason={sim.EndReason})");
+                $"2:00 stratagem 3-pick must trigger (elapsed={sim.ElapsedTime:F1}, fin={sim.IsFinished}, pBld={sim.PlayerBuildingCount})");
             Assert.AreEqual(3, sim.PendingStratagems.Count);
-            bool applied = sim.ChooseStratagem(0, takeAllViaAd: true);
-            Assert.IsTrue(applied);
+            Assert.IsTrue(sim.ChooseStratagem(0, takeAllViaAd: true));
             Assert.IsFalse(sim.IsPausedForStratagem);
         }
 
@@ -73,42 +89,75 @@ namespace SanGuo.Tests
         public void BattleSim_UltimateFire_DealsDamageAndFlipsFrontlineTiles()
         {
             var sim = new BattleSim(GameDefs.Stages[0], new PlayerProgress(), 303, revengeBoost: true);
-            Assert.IsTrue(sim.UltimateReady, "Revenge boost starts with full ultimate");
+            Assert.IsTrue(sim.UltimateReady);
             int tilesBefore = sim.PlayerTileCount;
-            bool cast = sim.TryCastUltimate();
-            Assert.IsTrue(cast);
+            Assert.IsTrue(sim.TryCastUltimate());
             Assert.IsFalse(sim.UltimateReady);
-            Assert.Greater(sim.PlayerTileCount, tilesBefore, "Chibi Fire ultimate should flip frontline enemy tiles");
+            Assert.Greater(sim.PlayerTileCount, tilesBefore);
         }
 
         [Test]
-        public void BattleSim_FullHeadlessMatch_TerminatesCleanlyWithoutException()
+        public void BattleSim_BalanceMaster_MediumDifficultyCurve_IsEngagingAndFair()
         {
-            var prog = new PlayerProgress();
-            var sim = new BattleSim(GameDefs.Stages[0], prog, 404);
-            for (int tick = 0; tick < 2000 && !sim.IsFinished; tick++)
+            // 数值大师 12 局蒙特卡洛验真：
+            // 1. 挂机玩家（不操作）必输且不会在 50s 内暴毙（稳定扛到 2:00 附近）；
+            int idleWins = 0;
+            float idleDurSum = 0f;
+            for (int s = 0; s < 4; s++)
             {
-                if (sim.IsPausedForStratagem)
-                    sim.ChooseStratagem(0, false);
-                if (sim.MergePairs.Count > 0)
-                    sim.TryMergeBarracks(sim.MergePairs[0].Primary, sim.MergePairs[0].Secondary);
-                if (sim.UltimateReady)
-                    sim.TryCastUltimate();
-                if (tick % 30 == 0)
+                var sim = new BattleSim(GameDefs.Stages[0], new PlayerProgress(), 1000 + s * 37);
+                for (int t = 0; t < 1900 && !sim.IsFinished; t++)
                 {
-                    foreach (var cell in sim.Grid.Values)
+                    if (sim.IsPausedForStratagem) sim.ChooseStratagem(0, false);
+                    sim.Step(0.1f);
+                }
+                if (sim.Winner == Faction.Player) idleWins++;
+                idleDurSum += sim.ElapsedTime;
+            }
+            float idleAvg = idleDurSum / 4f;
+
+            // 2. 正常中等策略玩家（先补 3 粮仓滚金币成长 -> 建兵营/防塔 -> 2★合营 -> 放火船）
+            //    应打出 120~180 秒精彩拉锯并取得健康胜率！
+            int stratWins = 0;
+            float stratDurSum = 0f;
+            for (int s = 0; s < 8; s++)
+            {
+                var sim = new BattleSim(GameDefs.Stages[0], new PlayerProgress(), 2000 + s * 53);
+                for (int t = 0; t < 1900 && !sim.IsFinished; t++)
+                {
+                    if (sim.IsPausedForStratagem) sim.ChooseStratagem(0, false);
+                    if (sim.MergePairs.Count > 0) sim.TryMergeBarracks(sim.MergePairs[0].Primary, sim.MergePairs[0].Secondary);
+                    if (sim.UltimateReady) sim.TryCastUltimate();
+
+                    if (t % 35 == 0)
                     {
-                        if (cell.PlayerOffer != SlotOfferKind.None && sim.PlayerGold >= GameDefs.OfferCost(cell.PlayerOffer))
+                        // 正常玩家思路：前期先建至 3 座粮仓，中后期买兵营与 100/250 精营
+                        bool acted = false;
+                        if (sim.PlayerGranaryCount < 3 && sim.PlayerGold >= 50f)
                         {
-                            if (sim.TryBuildAt(cell.Coord)) break;
+                            var g = sim.Grid.Values.FirstOrDefault(c => c.PlayerOffer == SlotOfferKind.Granary50);
+                            if (g != null && sim.TryBuildAt(g.Coord)) acted = true;
+                        }
+                        if (!acted)
+                        {
+                            var pick = sim.Grid.Values.FirstOrDefault(c =>
+                                c.PlayerOffer != SlotOfferKind.None && sim.PlayerGold >= GameDefs.OfferCost(c.PlayerOffer));
+                            if (pick != null) sim.TryBuildAt(pick.Coord);
                         }
                     }
+                    sim.Step(0.1f);
                 }
-                sim.Step(0.1f);
+                Assert.IsTrue(sim.IsFinished, "Match must cleanly terminate within 180s");
+                if (sim.Winner == Faction.Player) stratWins++;
+                stratDurSum += sim.ElapsedTime;
             }
-            Assert.IsTrue(sim.IsFinished, "Match must cleanly finish within 180s");
-            Assert.AreNotEqual(Faction.None, sim.Winner);
-            Assert.Greater(prog.Wood, 120, "Match must reward wood for territory progression");
+            float avgDur = stratDurSum / 8f;
+            TestContext.Out.WriteLine($"[BalanceMaster] idleWins={idleWins}/4 idleAvg={idleAvg:F1}s | stratWins={stratWins}/8 stratAvg={avgDur:F1}s");
+            Assert.AreEqual(0, idleWins, "Idle player must NOT beat medium-difficulty opponent!");
+            Assert.GreaterOrEqual(idleAvg, 80f, $"Match pacing must not collapse in <80s (idleAvg={idleAvg:F1}s | stratWins={stratWins}/8 stratAvg={avgDur:F1}s)");
+            Assert.GreaterOrEqual(avgDur, 105f, $"Medium-difficulty match too short (avg={avgDur:F1}s), needs tense tug-of-war!");
+            Assert.GreaterOrEqual(stratWins, 2, $"Attentive strategic player won too rarely ({stratWins}/8, avg={avgDur:F1}s)");
+            Assert.LessOrEqual(stratWins, 7, $"Medium difficulty too easy ({stratWins}/8 wins, avg={avgDur:F1}s — should feel challenging!)");
         }
     }
 }

@@ -35,6 +35,7 @@ namespace SanGuo.Platform
 
         static bool _sessionTracked;
         static string SaveBackupKey => CloudConfig.SaveSlotKey + "_bak";
+        public static string LocalUid { get; private set; } = "";
 
         public static void Boot()
         {
@@ -106,6 +107,7 @@ namespace SanGuo.Platform
                 PlayerPrefs.SetString(CloudConfig.GameKey + "_local_uid", uid);
                 PlayerPrefs.Save();
             }
+            LocalUid = uid;
             PublishSdk.Analytics.SetUserId(uid, trackLogin: true, flushImmediately: false);
             PublishSdk.Analytics.TrackSessionStart("diorama_boot", "style_a_slice");
         }

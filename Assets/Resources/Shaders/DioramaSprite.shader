@@ -4,6 +4,7 @@ Shader "SanGuo/DioramaSprite"
     {
         _MainTex ("Sprite Texture", 2D) = "white" {}
         _Color ("Tint", Color) = (1, 1, 1, 1)
+        _UvRect ("UV Frame Rect (x,y,w,h)", Vector) = (0, 0, 1, 1)
         _Flash ("Hit Flash", Range(0, 1)) = 0
         _GoldRim ("2-Star Gold Sheen", Range(0, 1)) = 0
     }
@@ -27,13 +28,15 @@ Shader "SanGuo/DioramaSprite"
 
             sampler2D _MainTex;
             fixed4 _Color;
+            float4 _UvRect;
             float _Flash, _GoldRim;
 
             v2f vert(appdata v)
             {
                 v2f o;
                 o.pos = UnityObjectToClipPos(v.vertex);
-                o.uv = v.uv;
+                // 支持 4x2 真实兵团帧动画零 GC UV 切片（默认 0,0,1,1 兼容全部单帧建筑/令牌）
+                o.uv = v.uv * _UvRect.zw + _UvRect.xy;
                 o.color = v.color * _Color;
                 return o;
             }
@@ -43,14 +46,14 @@ Shader "SanGuo/DioramaSprite"
                 fixed4 c = tex2D(_MainTex, i.uv) * i.color;
                 if (c.a < 0.02) discard;
 
-                // Subtle warm golden shimmer for 2-star merged elite barracks/champions
+                // 2★ 金龙合营暖金光辉脉动
                 if (_GoldRim > 0.001)
                 {
-                    float pulse = 0.55 + 0.45 * sin(_Time.y * 4.5 + i.uv.y * 6.0);
+                    float pulse = 0.55 + 0.45 * sin(_Time.y * 4.5 + i.uv.y * 12.0);
                     c.rgb += fixed3(0.32, 0.24, 0.06) * (_GoldRim * pulse);
                 }
 
-                // Crisp translucent hit flash (preserves rich architectural & figurine detail — never solid white cutout!)
+                // 半透明保纹理暖金受击闪（绝不糊白成纸片）
                 c.rgb = lerp(c.rgb, fixed3(1.0, 0.86, 0.56), _Flash * 0.48) + fixed3(0.16, 0.10, 0.03) * _Flash;
                 return c;
             }

@@ -17,9 +17,13 @@ namespace SanGuo.Game
     /// - 2:00 / 1:00「军师急报」3选1锦囊木牍弹窗（含看广三项全要）
     /// - 战后胜负结算 & 战败破壁诊断弹窗
     /// </summary>
-    public sealed class DioramaHudView : MonoBehaviour
+    public sealed partial class DioramaHudView : MonoBehaviour
     {
         public event Action<int> OnStartStage;
+        public event Action OnOpenLeaderboard;
+        public event Action OnOpenFriendRoom;
+        public event Action OnCancelMatchmake;
+        public event Action<string> OnFriendRoomAction; // "" = create, "1234" = join
         public event Action OnUnlockTerritory;
         public event Action OnToggleSpeed;
         public event Action OnToggleAudio;
@@ -46,14 +50,15 @@ namespace SanGuo.Game
         GameObject _titlePanel;
         Text _titleTerrInfo;
         Text _titleTerrBtnTxt;
+        Text _titleOnlineRankTxt;
         readonly List<Image> _stageCardBgs = new List<Image>();
         readonly List<Text> _stageCardLocks = new List<Text>();
         int _selectedStageIdx;
 
         GameObject _battleHud;
-        Text _pTileTxt, _eTileTxt, _timerTxt, _stageTagTxt;
+        Text _pTileTxt, _eTileTxt, _timerTxt, _stageTagTxt, _netBadgeTxt;
         Image _tileRatioFill;
-        Text _goldTxt, _synergyTxt, _speedTxt, _audioTxt;
+        Text _goldTxt, _goldRateTxt, _synergyTxt, _speedTxt, _audioTxt;
         Image _ultFillImg, _ultRingImg;
         Button _ultBtn;
         Text _ultStateTxt;
@@ -147,6 +152,7 @@ namespace SanGuo.Game
             BuildTitlePanel(phoneRoot);
             BuildStratagemModal(phoneRoot);
             BuildResultModal(phoneRoot);
+            BuildPvpModals(phoneRoot);
             BuildLoadingSplash(phoneRoot);
         }
 
@@ -158,6 +164,7 @@ namespace SanGuo.Game
             _battleHud.SetActive(false);
             _stratagemModal.SetActive(false);
             _resultModal.SetActive(false);
+            HideAllPvpModals();
             if (_splashFill != null)
             {
                 var rt = _splashFill.rectTransform;
@@ -166,7 +173,7 @@ namespace SanGuo.Game
             if (_splashPct != null) _splashPct.text = $"正在铺展青瓷微缩沙盘… {Mathf.RoundToInt(progress01 * 100f)}%";
         }
 
-        public void ShowTitle(PlayerProgress prog, int selectedStage)
+        public void ShowTitle(PlayerProgress prog, int selectedStage, bool isOnline = true)
         {
             _selectedStageIdx = Mathf.Clamp(selectedStage, 0, GameDefs.Stages.Length - 1);
             if (_splashFullBg != null) _splashFullBg.SetActive(false);
@@ -175,11 +182,12 @@ namespace SanGuo.Game
             _battleHud.SetActive(false);
             _stratagemModal.SetActive(false);
             _resultModal.SetActive(false);
+            HideAllPvpModals();
             ClearWorldBadges();
-            RefreshTitleState(prog);
+            RefreshTitleState(prog, isOnline);
         }
 
-        public void RefreshTitleState(PlayerProgress prog)
+        public void RefreshTitleState(PlayerProgress prog, bool isOnline = true)
         {
             for (int i = 0; i < _stageCardBgs.Count; i++)
             {
@@ -187,16 +195,21 @@ namespace SanGuo.Game
                 bool sel = i == _selectedStageIdx;
                 _stageCardBgs[i].color = sel ? new Color(0.18f, 0.42f, 0.34f, 0.96f)
                                              : (unlocked ? ColMahoganyCard : new Color(0.14f, 0.14f, 0.15f, 0.84f));
-                _stageCardLocks[i].text = sel ? "已选" : (unlocked ? "可战" : "通关解锁");
+                _stageCardLocks[i].text = sel ? "已选战场" : (unlocked ? "可匹配" : "通关解锁");
                 _stageCardLocks[i].color = sel ? ColGoldTrim : (unlocked ? ColJadeBright : new Color(0.65f, 0.65f, 0.65f, 1f));
             }
             int atkPct = Mathf.RoundToInt((prog.TerritoryAtkMultiplier - 1f) * 100f);
             _titleTerrInfo.text = $"九州领地 {prog.TerritoryTilesUnlocked}/24 · 攻血+{atkPct}% · 木材 {prog.Wood}";
             int cost = prog.NextTerritoryWoodCost;
             _titleTerrBtnTxt.text = prog.TerritoryTilesUnlocked >= 24 ? "领地圆满" : $"拓土 ({cost}木)";
+            if (_titleOnlineRankTxt != null)
+            {
+                string dot = isOnline ? "在线" : "本地";
+                _titleOnlineRankTxt.text = $"{prog.NickName} · {prog.RankName} · {prog.Trophies}杯 · {dot}";
+            }
         }
 
-        public void ShowBattle(BattleSim sim)
+        public void ShowBattle(BattleSim sim, int pingMs = 48)
         {
             if (_splashFullBg != null) _splashFullBg.SetActive(false);
             _splashPanel.SetActive(false);
@@ -204,7 +217,13 @@ namespace SanGuo.Game
             _battleHud.SetActive(true);
             _stratagemModal.SetActive(false);
             _resultModal.SetActive(false);
-            _stageTagTxt.text = $"{sim.Stage.Code} · {sim.Stage.Title}";
+            HideAllPvpModals();
+            _stageTagTxt.text = $"{sim.Stage.Title} · VS {sim.Opponent.nickName} ({sim.Opponent.trophies}杯)";
+            if (_netBadgeTxt != null)
+            {
+                _netBadgeTxt.text = sim.IsLivePeerPvp ? $"实时联机 {pingMs}ms"
+                                  : (sim.Opponent.isGhost ? "云端镜像对战" : "天梯联机实战");
+            }
             SyncBattleHud(sim, 1f, false);
         }
 
@@ -237,23 +256,22 @@ namespace SanGuo.Game
             _resTitleTxt.text = _lastMatchWon ? "攻城大捷" : "暂退整军";
             _resTitleTxt.color = _lastMatchWon ? ColGoldTrim : new Color(0.95f, 0.56f, 0.48f, 1f);
             _resReasonTxt.text = sim.EndReason;
-            int woodGain = _lastMatchWon ? (sim.Stage.RewardWood + sim.WoodEarnedInMatch) : Mathf.Max(25, sim.WoodEarnedInMatch);
-            int coinGain = _lastMatchWon ? sim.Stage.RewardCoins : 60;
-            _resStatsTxt.text = $"占领地块：{sim.PlayerTileCount} 格 vs 敌方 {sim.EnemyTileCount} 格\n"
-                              + $"歼敌：{sim.PlayerUnitsKilled} 名   ·   2★合营：{sim.MergeCountInMatch} 次\n"
-                              + $"战利品：+{woodGain} 木材   +{coinGain} 军饷（当前木材 {prog.Wood}）";
+            int woodGain = _lastMatchWon ? (sim.Stage.RewardWood + sim.WoodEarnedInMatch) : Mathf.Max(30, sim.WoodEarnedInMatch);
+            int trophyDelta = _lastMatchWon ? 28 : (prog.Trophies <= 860 ? -6 : -16);
+            string deltaStr = trophyDelta >= 0 ? $"+{trophyDelta}" : $"{trophyDelta}";
+            _resStatsTxt.text = $"占领地块：{sim.PlayerTileCount} 格 vs {sim.Opponent.nickName} {sim.EnemyTileCount} 格\n"
+                              + $"天梯奖杯：{deltaStr} 杯（当前 {prog.Trophies} 杯 · {prog.RankName}）\n"
+                              + $"歼敌 {sim.PlayerUnitsKilled} 名 · 2★合营 {sim.MergeCountInMatch} 次 · 获木材 +{woodGain}";
 
             if (_lastMatchWon)
             {
-                bool hasNext = sim.Stage.Index + 1 < GameDefs.Stages.Length;
-                _resDiagTxt.text = "军师建言：可先在首页消耗木材点亮【九州领地】永久攻血光环，再征讨下一座名城！";
-                _resPrimaryBtnTxt.text = hasNext ? "挥师下一章" : "再战本关";
+                _resDiagTxt.text = "联机捷报：本局胜利打法已同步天梯战绩！继续拓土提升领地光环，冲击更高段位！";
+                _resPrimaryBtnTxt.text = "继续联网匹配";
             }
             else
             {
-                // 制作人红线：战败必给破壁诊断 + 天命复仇正向闭环
-                _resDiagTxt.text = "破壁诊断：开局优先抢 2 座粮仓稳军饷，凑齐相邻同营立刻点【合营 2★】腾前线格并攒满【赤壁火船】清桥！";
-                _resPrimaryBtnTxt.text = "满怒+100金 立刻复仇";
+                _resDiagTxt.text = "破壁复盘：开局优先建 2~3 座粮仓拉升每秒军饷成长，凑齐相邻同营立刻【合营 2★】控桥反打！";
+                _resPrimaryBtnTxt.text = "满怒+60金 立刻复仇";
             }
         }
 
@@ -267,7 +285,12 @@ namespace SanGuo.Game
 
         public void SpawnFloatText(Vector3 worldPos, string text, Color color)
         {
-            if (PortraitViewport.FloatLayer == null || _floatTexts.Count > 24) return;
+            if (PortraitViewport.FloatLayer == null) return;
+            while (_floatTexts.Count >= 8)
+            {
+                if (_floatTexts[0].Go != null) Destroy(_floatTexts[0].Go);
+                _floatTexts.RemoveAt(0);
+            }
             var go = new GameObject("FloatTxt");
             go.transform.SetParent(PortraitViewport.FloatLayer, false);
             var rt = go.AddComponent<RectTransform>();
@@ -300,9 +323,11 @@ namespace SanGuo.Game
             _timerTxt.color = sec <= 30 ? new Color(1f, 0.45f, 0.32f, 1f) : ColGoldTrim;
 
             _goldTxt.text = $"{Mathf.FloorToInt(sim.PlayerGold)}";
-            string syn = sim.ShuSynergyCount >= 6 ? $"蜀营 {sim.ShuSynergyCount} · 产兵+32%"
-                       : sim.ShuSynergyCount >= 4 ? $"蜀营 {sim.ShuSynergyCount} · 产兵+18%"
-                       : $"蜀营 {sim.ShuSynergyCount}/4 · 远程 {sim.RangedSynergyCount}";
+            if (_goldRateTxt != null)
+                _goldRateTxt.text = $"+{sim.PlayerGoldPerSec:F1}/秒";
+            string syn = sim.ShuSynergyCount >= 6 ? $"蜀营 {sim.ShuSynergyCount} · 产兵+24%"
+                       : sim.ShuSynergyCount >= 4 ? $"蜀营 {sim.ShuSynergyCount} · 产兵+12%"
+                       : $"粮仓 {sim.PlayerGranaryCount} · 蜀营 {sim.ShuSynergyCount}/4";
             if (sim.DoubleSpawnTimer > 0f) syn = $"★连营倍兵 {Mathf.CeilToInt(sim.DoubleSpawnTimer)}s";
             _synergyTxt.text = syn;
             _speedTxt.text = speedMult > 1.2f ? "1.5×" : "1.0×";
@@ -575,16 +600,32 @@ namespace SanGuo.Game
             var prt = _titlePanel.AddComponent<RectTransform>();
             StretchFull(prt);
 
-            // 顶部牌匾（露出中央活体 3D 青瓷沙盘！）
-            var head = MakeRoundedBox("HeadPlaque", prt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -34), new Vector2(760, 178), ColMahogany);
+            // 顶部牌匾 + 联机段位条（露出中央活体 3D 青瓷沙盘！）
+            var head = MakeRoundedBox("HeadPlaque", prt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -24), new Vector2(760, 168), ColMahogany);
             AddBorderOutline(head.gameObject, ColGoldTrim);
-            var hTitle = MakeText("HTitle", head, "三国占城令", _brushFont, 88, ColGoldTrim, TextAnchor.MiddleCenter);
+            var hTitle = MakeText("HTitle", head, "三国占城令", _brushFont, 84, ColGoldTrim, TextAnchor.MiddleCenter);
             hTitle.rectTransform.anchoredPosition = new Vector2(0, 22);
-            hTitle.rectTransform.sizeDelta = new Vector2(720, 104);
+            hTitle.rectTransform.sizeDelta = new Vector2(720, 98);
             AddShadowOutline(hTitle.gameObject, new Color(0.08f, 0.04f, 0.02f, 0.95f));
-            var hSub = MakeText("HSub", head, "瓷玉微缩沙盘 · 九州名城争锋", _heavyFont, 26, ColCreamText, TextAnchor.MiddleCenter);
-            hSub.rectTransform.anchoredPosition = new Vector2(0, -52);
-            hSub.rectTransform.sizeDelta = new Vector2(720, 40);
+            var hSub = MakeText("HSub", head, "瓷玉微缩沙盘 · 实时联机占城对战", _heavyFont, 25, ColCreamText, TextAnchor.MiddleCenter);
+            hSub.rectTransform.anchoredPosition = new Vector2(0, -48);
+            hSub.rectTransform.sizeDelta = new Vector2(720, 38);
+
+            // 联机段位与快捷入口条（牌匾正下方，绝不撞微信右上胶囊）
+            var rankBar = MakeRoundedBox("OnlineRankBar", prt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -206), new Vector2(980, 68), ColCeladonDeep);
+            AddBorderOutline(rankBar.gameObject, new Color(0.42f, 0.80f, 0.64f, 0.8f));
+            _titleOnlineRankTxt = MakeText("RankTxt", rankBar, "蜀汉主公 · 白银校尉 · 1000杯 · 在线", _heavyFont, 25, ColCreamText, TextAnchor.MiddleLeft);
+            _titleOnlineRankTxt.rectTransform.anchorMin = new Vector2(0, 0);
+            _titleOnlineRankTxt.rectTransform.anchorMax = new Vector2(0.66f, 1);
+            _titleOnlineRankTxt.rectTransform.offsetMin = new Vector2(24, 0);
+            _titleOnlineRankTxt.rectTransform.offsetMax = Vector2.zero;
+
+            var lbBtn = MakeButton("LeaderboardBtn", rankBar, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-176, 0), new Vector2(146, 50), ColMahoganyCard, "天下战榜", _heavyFont, 24, ColGoldTrim, out _);
+            AddBorderOutline(lbBtn.gameObject, ColGoldTrim);
+            lbBtn.onClick.AddListener(() => OnOpenLeaderboard?.Invoke());
+
+            var frBtn = MakeButton("FriendRoomBtn", rankBar, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-16, 0), new Vector2(146, 50), new Color(0.18f, 0.56f, 0.40f, 1f), "好友约战", _heavyFont, 24, ColCreamText, out _);
+            frBtn.onClick.AddListener(() => OnOpenFriendRoom?.Invoke());
 
             // 底部控制区：九州领地木材加点条 + 3章战役卡 + 巨大玉金开战钮
             var dock = MakeRoundedBox("BottomDock", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 34), new Vector2(1004, 520), new Color(0.11f, 0.08f, 0.07f, 0.92f));
@@ -639,8 +680,8 @@ namespace SanGuo.Game
                 _stageCardLocks.Add(cLock);
             }
 
-            // 居中主 CTA 按钮（≥40px 大字高对比）
-            var startBtn = MakeButton("StartBattleBtn", dock, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 36), new Vector2(560, 112), new Color(0.18f, 0.62f, 0.42f, 1f), "开 战 占 城", _heavyFont, 44, ColCreamText, out _);
+            // 居中联机主 CTA 按钮（≥40px 大字高对比）
+            var startBtn = MakeButton("StartBattleBtn", dock, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 36), new Vector2(620, 112), new Color(0.18f, 0.62f, 0.42f, 1f), "联 机 匹 配 对 战", _heavyFont, 42, ColCreamText, out _);
             AddBorderOutline(startBtn.gameObject, ColGoldTrim);
             startBtn.onClick.AddListener(() => OnStartStage?.Invoke(_selectedStageIdx));
         }
@@ -689,6 +730,10 @@ namespace SanGuo.Game
             var audBtn = MakeButton("AudioBtn", hrt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(166, -158), new Vector2(118, 52), ColCeladonDeep, "音效", _heavyFont, 26, ColCreamText, out _audioTxt);
             audBtn.onClick.AddListener(() => OnToggleAudio?.Invoke());
 
+            var netPill = MakeRoundedBox("NetBadge", hrt, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-34, -158), new Vector2(236, 52), ColCeladonDeep);
+            _netBadgeTxt = MakeText("NetTxt", netPill, "天梯联机实战", _boldFont, 23, ColJadeBright, TextAnchor.MiddleCenter);
+            StretchFull(_netBadgeTxt.rectTransform);
+
             // 顶部战术捷报横幅（位于主页/音效钮正下方 y=-220，100% 零遮挡单行利落）
             var banRt = MakeRoundedBox("Banner", hrt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -220), new Vector2(640, 56), new Color(0.18f, 0.11f, 0.08f, 0.95f));
             AddBorderOutline(banRt.gameObject, ColGoldTrim);
@@ -697,21 +742,24 @@ namespace SanGuo.Game
             _bannerGo = banRt.gameObject;
             _bannerGo.SetActive(false);
 
-            // 左下角：军饷钱袋 + 蜀汉羁绊条 + 倍速切换
-            var goldBox = MakeRoundedBox("GoldPurse", hrt, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(34, 34), new Vector2(268, 92), ColMahogany);
+            // 左下角：军饷钱袋（同步显露每秒金币成长增速 +3.9/秒 -> +16.0/秒！）+ 粮仓蜀营条 + 倍速切换
+            var goldBox = MakeRoundedBox("GoldPurse", hrt, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(34, 34), new Vector2(328, 96), ColMahogany);
             AddBorderOutline(goldBox.gameObject, ColGoldTrim);
-            var goldLbl = MakeText("GLbl", goldBox, "军饷", _boldFont, 24, new Color(0.92f, 0.84f, 0.62f, 1f), TextAnchor.MiddleLeft);
-            goldLbl.rectTransform.anchorMin = new Vector2(0, 0); goldLbl.rectTransform.anchorMax = new Vector2(0.40f, 1);
-            goldLbl.rectTransform.offsetMin = new Vector2(24, 0); goldLbl.rectTransform.offsetMax = Vector2.zero;
-            _goldTxt = MakeText("GVal", goldBox, "130", _numFont, 46, ColGoldTrim, TextAnchor.MiddleRight);
-            _goldTxt.rectTransform.anchorMin = new Vector2(0.35f, 0); _goldTxt.rectTransform.anchorMax = new Vector2(1, 1);
-            _goldTxt.rectTransform.offsetMin = Vector2.zero; _goldTxt.rectTransform.offsetMax = new Vector2(-24, 0);
+            var goldLbl = MakeText("GLbl", goldBox, "军饷", _boldFont, 23, new Color(0.92f, 0.84f, 0.62f, 1f), TextAnchor.MiddleLeft);
+            goldLbl.rectTransform.anchorMin = new Vector2(0, 0.48f); goldLbl.rectTransform.anchorMax = new Vector2(0.46f, 1f);
+            goldLbl.rectTransform.offsetMin = new Vector2(22, 0); goldLbl.rectTransform.offsetMax = Vector2.zero;
+            _goldRateTxt = MakeText("GRate", goldBox, "+3.9/秒", _heavyFont, 23, ColJadeBright, TextAnchor.MiddleLeft);
+            _goldRateTxt.rectTransform.anchorMin = new Vector2(0, 0.04f); _goldRateTxt.rectTransform.anchorMax = new Vector2(0.50f, 0.52f);
+            _goldRateTxt.rectTransform.offsetMin = new Vector2(22, 0); _goldRateTxt.rectTransform.offsetMax = Vector2.zero;
+            _goldTxt = MakeText("GVal", goldBox, "75", _numFont, 48, ColGoldTrim, TextAnchor.MiddleRight);
+            _goldTxt.rectTransform.anchorMin = new Vector2(0.45f, 0); _goldTxt.rectTransform.anchorMax = new Vector2(1, 1);
+            _goldTxt.rectTransform.offsetMin = Vector2.zero; _goldTxt.rectTransform.offsetMax = new Vector2(-22, 0);
 
-            var synBox = MakeRoundedBox("SynergyPill", hrt, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(34, 138), new Vector2(380, 52), ColCeladonDeep);
-            _synergyTxt = MakeText("SynTxt", synBox, "蜀营 2/4 · 远程 0", _heavyFont, 25, ColCreamText, TextAnchor.MiddleCenter);
+            var synBox = MakeRoundedBox("SynergyPill", hrt, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(34, 142), new Vector2(380, 50), ColCeladonDeep);
+            _synergyTxt = MakeText("SynTxt", synBox, "粮仓 1 · 蜀营 1/4", _heavyFont, 24, ColCreamText, TextAnchor.MiddleCenter);
             StretchFull(_synergyTxt.rectTransform);
 
-            var spdBtn = MakeButton("SpeedBtn", hrt, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(316, 46), new Vector2(126, 68), ColCeladonDeep, "1.0×", _numFont, 30, ColGoldTrim, out _speedTxt);
+            var spdBtn = MakeButton("SpeedBtn", hrt, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(376, 48), new Vector2(118, 68), ColCeladonDeep, "1.0×", _numFont, 28, ColGoldTrim, out _speedTxt);
             spdBtn.onClick.AddListener(() => OnToggleSpeed?.Invoke());
 
             // 右下角：主公宝物大招球（赤壁火船，径向充能环）
@@ -754,7 +802,7 @@ namespace SanGuo.Game
         {
             _stratagemModal = MakePanel("StratagemModal", root, new Color(0.04f, 0.07f, 0.07f, 0.78f));
             var mrt = _stratagemModal.GetComponent<RectTransform>();
-            StretchFull(mrt);
+            StretchModalBackdrop(mrt);
 
             var box = MakeRoundedBox("Box", mrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(960, 1080), ColMahogany);
             AddBorderOutline(box.gameObject, ColGoldTrim);
@@ -807,7 +855,7 @@ namespace SanGuo.Game
         {
             _resultModal = MakePanel("ResultModal", root, new Color(0.04f, 0.07f, 0.07f, 0.82f));
             var mrt = _resultModal.GetComponent<RectTransform>();
-            StretchFull(mrt);
+            StretchModalBackdrop(mrt);
 
             var box = MakeRoundedBox("ResBox", mrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(940, 860), ColMahogany);
             AddBorderOutline(box.gameObject, ColGoldTrim);
@@ -844,6 +892,13 @@ namespace SanGuo.Game
         {
             rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
             rt.offsetMin = new Vector2(pad, pad); rt.offsetMax = new Vector2(-pad, -pad);
+        }
+
+        static void StretchModalBackdrop(RectTransform rt)
+        {
+            // 覆盖 19.5:9 / 21:9 全面屏顶部胶囊区与底部手势条，杜绝弹窗遮罩上方露白边
+            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
+            rt.offsetMin = new Vector2(-120f, -280f); rt.offsetMax = new Vector2(120f, 280f);
         }
 
         GameObject MakePanel(string name, Transform parent, Color col)

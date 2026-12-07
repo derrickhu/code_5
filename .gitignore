@@ -14,6 +14,7 @@
 /Packages/com.qq.weixin.minigame/
 /tools/.cdn_secret
 /tmp/
+node_modules/
 *.apk
 *.aab
 *.unitypackage

@@ -1,0 +1,12 @@
+{
+  "name": "sanguozc-api",
+  "version": "1.0.0",
+  "description": "三国占城令 CloudBase 联机对战后端：实时双人匹配/好友房/帧指令同步/天梯奖杯战榜/玩家镜像库",
+  "main": "index.js",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@cloudbase/node-sdk": "^3.5.0"
+  }
+}
