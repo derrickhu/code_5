@@ -1,174 +1,123 @@
 {
-  "project": "code_5 (v2 饱和度纠偏版)",
-  "date": "2026-12-05",
+  "project": "code_5（占城大师品类新立项）",
   "candidates": [
     {
-      "id": "merge-cannon-flow",
-      "name": "新方案 A：《合炮清屏》（自动射流消除 × 3合1炮台进化腾格 × 动态压线路径）",
-      "genre": "多机制错峰融合消除（对标 2026 Q4 微信畅玩榜黑马《电了个炮》进化代，全性别通吃）",
-      "notes": "用「自动射流清色块 + 3合1炮台合成升级腾格 + 动态压线危机 + 局外轻解压副玩法」打破单机制沙画/螺丝10分钟审美疲劳，延缓套路暴露，吃满微信180天长线激励。",
+      "id": "plan_a_three_kingdoms_zcd",
+      "name": "Plan A · 《三国占城令》（国潮三国 × 占城大师纯IAA微创新版）",
+      "genre": "六边形盲盒微RTS + 卡牌羁绊 + 轻合成/锦囊微创新（纯IAA，预留混变）",
+      "notes": "85%继承《占城大师》核心（六边形盲盒拓荒+自动合围城墙+踩格翻色+8卡阵营羁绊+神器大招+4槽宝箱+木材领地）+ 15%三大精准微创新（2:00/1:00军师3选1锦囊、相邻同兵营2合1升星腾格、战役+异步公平镜像防逼氪）；公版三国0版权风险、低CPI高eCPM双杀。",
       "saturation": {
-        "domestic_age_months": 2,
-        "domestic_clones_est": 4,
+        "domestic_age_months": 8,
+        "domestic_clones_est": 15,
         "has_structural_fusion": true
       },
-      "scores": {
-        "marketability": 22,
-        "native_iaa": 19,
-        "retention_meta": 17,
-        "window_edge": 13,
-        "studio_fit": 9,
-        "risk_upside": 8
+      "vetoes": {
+        "V1_compliance_ip": false,
+        "V3_3s_hook_unclear": false,
+        "V4_non_native_iaa": false,
+        "V5_velocity_mismatch": false,
+        "V6_domestic_saturated": false
       },
-      "vetoes": {},
+      "scores": {
+        "marketability": 21,
+        "native_iaa": 18,
+        "retention_meta": 17,
+        "window_edge": 11,
+        "studio_fit": 8,
+        "risk_upside": 9
+      },
       "economics": {
         "base": {
-          "d1": 0.41,
-          "d7": 0.15,
+          "d1": 0.36,
+          "d7": 0.14,
           "d30": 0.048,
           "ipu": 6.8,
-          "wx_gross_ecpm": 90.0,
-          "wx_cpi": 1.90,
-          "dy_gross_ecpm": 165.0,
-          "dy_cpi": 3.40,
-          "k_factor": 0.22,
-          "other_ad_gross_arpdau": 0.045
+          "wx_gross_ecpm": 102.0,
+          "wx_cpi": 2.6,
+          "dy_gross_ecpm": 170.0,
+          "dy_cpi": 4.5,
+          "other_ad_gross_arpdau": 0.055,
+          "k_factor": 0.22
         }
       }
     },
     {
-      "id": "ghost-market-extract",
-      "name": "新方案 B：《鬼市摸金》（中式微恐民俗皮影美学 × 极简2D搜打撤 × 网格背包塞大金）",
-      "genre": "微恐民俗题材错位 + 网格收纳整理 + 轻搜打撤（男女通吃切口，抖音内容+微信留存双强）",
-      "notes": "踩中2026 Q4《遗弃之地》验证的中式微恐民俗风口，避开泛滥的军事狗头皮；复用jiancai-rosa网格背包整理强迫症爽感 + 满包绝世古董濒死保金强撤的高转化激励点。",
+      "id": "plan_b_red_alert_zcd",
+      "name": "Plan B · 《铁血占城：红警前线》（现代军事 × 占城大师纯IAA版）",
+      "genre": "六边形盲盒微RTS + 军事装甲卡牌（纯IAA）",
+      "notes": "对标微信畅销Top 7《精英军团》的军事/红警题材，男性向情怀吸量强；但与头部重氪竞品《精英军团》正面抢同一批买量词与大R素材人群，纯IAA模式下CPI承压较大，且现代军事武器审核敏感度略高于公版历史。",
       "saturation": {
-        "domestic_age_months": 2,
-        "domestic_clones_est": 3,
+        "domestic_age_months": 8,
+        "domestic_clones_est": 15,
         "has_structural_fusion": true
       },
-      "scores": {
-        "marketability": 22,
-        "native_iaa": 19,
-        "retention_meta": 16,
-        "window_edge": 13,
-        "studio_fit": 9,
-        "risk_upside": 7
-      },
-      "vetoes": {},
-      "economics": {
-        "base": {
-          "d1": 0.37,
-          "d7": 0.135,
-          "d30": 0.042,
-          "ipu": 7.0,
-          "wx_gross_ecpm": 98.0,
-          "wx_cpi": 2.10,
-          "dy_gross_ecpm": 180.0,
-          "dy_cpi": 3.60,
-          "k_factor": 0.28,
-          "other_ad_gross_arpdau": 0.050
-        }
-      }
-    },
-    {
-      "id": "midnight-packer",
-      "name": "新方案 C：《午夜打包师》（中式微恐规则怪谈 × 强迫症空间整理收纳）",
-      "genre": "规则怪谈悬疑题材 × 空间收纳整理（对标畅玩榜前5《疯狂收杂物》的题材升维）",
-      "notes": "把千篇一律的化妆台收纳升级为「午夜民俗铺按隐藏禁忌规则给诡客打包」（符箓不挨镜、红鞋朝外摆），抖音反转切片极强，但手工物件/规则配置产能比前两者偏重。",
-      "saturation": {
-        "domestic_age_months": 2,
-        "domestic_clones_est": 3,
-        "has_structural_fusion": true
-      },
-      "scores": {
-        "marketability": 22,
-        "native_iaa": 16,
-        "retention_meta": 14,
-        "window_edge": 12,
-        "studio_fit": 8,
-        "risk_upside": 7
-      },
-      "vetoes": {},
-      "economics": {
-        "base": {
-          "d1": 0.38,
-          "d7": 0.125,
-          "d30": 0.036,
-          "ipu": 6.2,
-          "wx_gross_ecpm": 86.0,
-          "wx_cpi": 1.75,
-          "dy_gross_ecpm": 155.0,
-          "dy_cpi": 3.10,
-          "k_factor": 0.25,
-          "other_ad_gross_arpdau": 0.040
-        }
-      }
-    },
-    {
-      "id": "sand-pixel-flow-legacy",
-      "name": "【v1纠偏淘汰】旧方案：《彩沙掘宝》（沙画消消 + Pixel Flow 单机制换皮）",
-      "genre": "流沙/传送带单机制消除（2025 H2-2026 H1 已高度内卷）",
-      "notes": "实查《沙画消消/沙子消消》自2025下半年起爆发至今约10个月、微信仿品30+款，Pixel Flow传送带亦被国内外大面积复刻，单机制缺乏护城河，触发V6红海饱和度否决。",
-      "saturation": {
-        "domestic_age_months": 10,
-        "domestic_clones_est": 35,
-        "has_structural_fusion": false
+      "vetoes": {
+        "V1_compliance_ip": false,
+        "V3_3s_hook_unclear": false,
+        "V4_non_native_iaa": false,
+        "V5_velocity_mismatch": false,
+        "V6_domestic_saturated": false
       },
       "scores": {
         "marketability": 18,
         "native_iaa": 17,
-        "retention_meta": 15,
-        "window_edge": 14,
-        "studio_fit": 9,
-        "risk_upside": 8
+        "retention_meta": 16,
+        "window_edge": 8,
+        "studio_fit": 8,
+        "risk_upside": 7
       },
-      "vetoes": {},
       "economics": {
         "base": {
-          "d1": 0.36,
-          "d7": 0.12,
-          "d30": 0.035,
+          "d1": 0.34,
+          "d7": 0.125,
+          "d30": 0.04,
           "ipu": 6.2,
-          "wx_gross_ecpm": 84.0,
-          "wx_cpi": 2.60,
-          "dy_gross_ecpm": 145.0,
-          "dy_cpi": 4.40,
-          "k_factor": 0.12,
-          "other_ad_gross_arpdau": 0.040
+          "wx_gross_ecpm": 105.0,
+          "wx_cpi": 3.8,
+          "dy_gross_ecpm": 175.0,
+          "dy_cpi": 6.2,
+          "other_ad_gross_arpdau": 0.05,
+          "k_factor": 0.15
         }
       }
     },
     {
-      "id": "screw-arrow-clone",
-      "name": "对照组：常规拧螺丝 / 挪箭头换皮（重度红海）",
-      "genre": "传统螺丝/箭头单机制解谜",
-      "notes": "国内上线12个月+、换皮80+款，CPI与留存双杀。",
+      "id": "plan_c_fantasy_1to1_clone",
+      "name": "Plan C · 《原味魔幻 1:1 复刻》（西方奇幻纯换皮对照组）",
+      "genre": "六边形盲盒微RTS（1:1西方魔幻换皮，无结构性微创新）",
+      "notes": "直接1:1复刻《占城大师》人/兽/亡灵/机械魔幻题材与纯实时对战框架，不做纯IAA改写与轻创新；在国内已爆发8个月且头部IAP产品重兵买量下，无版号纯IAA面临CPI倒挂与缺乏差异化心智的双重挤压。",
       "saturation": {
-        "domestic_age_months": 12,
-        "domestic_clones_est": 80,
+        "domestic_age_months": 8,
+        "domestic_clones_est": 15,
         "has_structural_fusion": false
       },
-      "scores": {
-        "marketability": 13,
-        "native_iaa": 15,
-        "retention_meta": 10,
-        "window_edge": 4,
-        "studio_fit": 6,
-        "risk_upside": 5
+      "vetoes": {
+        "V1_compliance_ip": false,
+        "V3_3s_hook_unclear": false,
+        "V4_non_native_iaa": false,
+        "V5_velocity_mismatch": false,
+        "V6_domestic_saturated": false
       },
-      "vetoes": {},
+      "scores": {
+        "marketability": 14,
+        "native_iaa": 14,
+        "retention_meta": 14,
+        "window_edge": 6,
+        "studio_fit": 8,
+        "risk_upside": 7
+      },
       "economics": {
         "base": {
-          "d1": 0.32,
-          "d7": 0.09,
-          "d30": 0.022,
-          "ipu": 6.0,
-          "wx_gross_ecpm": 75.0,
-          "wx_cpi": 3.80,
-          "dy_gross_ecpm": 130.0,
-          "dy_cpi": 5.50,
-          "k_factor": 0.05,
-          "other_ad_gross_arpdau": 0.035
+          "d1": 0.30,
+          "d7": 0.095,
+          "d30": 0.028,
+          "ipu": 5.4,
+          "wx_gross_ecpm": 92.0,
+          "wx_cpi": 4.6,
+          "dy_gross_ecpm": 155.0,
+          "dy_cpi": 7.5,
+          "other_ad_gross_arpdau": 0.045,
+          "k_factor": 0.08
         }
       }
     }
