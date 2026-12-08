@@ -244,6 +244,7 @@ namespace SanGuo.Game
                 _state = ScreenState.Title;
                 _sim = new BattleSim(GameDefs.Stages[_selectedStage], _progress);
                 _board.BindSim(_sim);
+                _board.SetLobbyPresentation(true);
                 _hud.ShowTitle(_progress, _selectedStage, _net.IsOnline);
             };
 
@@ -357,6 +358,7 @@ namespace SanGuo.Game
             _state = ScreenState.Battle;
             _sim = new BattleSim(GameDefs.Stages[_selectedStage], _progress, seed, revengeBoost, isLivePeer, opponent, ghosts);
             _board.BindSim(_sim);
+            _board.SetLobbyPresentation(false);
             _hud.ShowBattle(_sim, _net.LastPingMs > 0 ? _net.LastPingMs : 48);
             _audio.Play("sfx_build_snap", 0.85f);
             PlatformService.TrackLevelStart(_selectedStage, _sim.Stage.Title);
@@ -382,6 +384,7 @@ namespace SanGuo.Game
                 if (p >= 1f)
                 {
                     _state = ScreenState.Title;
+                    _board.SetLobbyPresentation(true);
                     _hud.ShowTitle(_progress, _selectedStage, _net.IsOnline);
                 }
                 return;
@@ -563,20 +566,38 @@ namespace SanGuo.Game
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "00_splash.png"));
 
-            // 态 2：联机大厅首页（活体 3D 沙盘 + 在线段位条 + 天下战榜/好友约战入口 + 联机匹配主钮）
+            // 态 2：联机大厅首页（活体 3D 沙盘居中全显 + 隐藏建槽图标 + 折耳缎带 + 立体玉金键）
             _sim = new BattleSim(GameDefs.Stages[0], auditProg, 4242, false, false, auditOpp);
             _board.BindSim(_sim);
+            _board.SetLobbyPresentation(true);
             _hud.ShowTitle(auditProg, 0, true);
             _board.SyncVisuals(0.016f);
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "01_title_lobby.png"));
+
+            // 态 2B / 2C：补全九州天梯战榜 + 好友约战弹窗全覆盖实拍！
+            var sampleLb = new List<PvpLeaderboardEntry>
+            {
+                new PvpLeaderboardEntry { uid = "top1", nickName = "常山赵子龙", rankName = "无双王者", trophies = 2340, wins = 58 },
+                new PvpLeaderboardEntry { uid = "top2", nickName = "逍遥张辽", rankName = "钻石都护", trophies = 1860, wins = 41 },
+                new PvpLeaderboardEntry { uid = "top3", nickName = "江东周公瑾", rankName = "铂金大将", trophies = 1490, wins = 29 },
+                new PvpLeaderboardEntry { uid = "me",   nickName = "蜀汉主公", rankName = "白银校尉", trophies = 1040, wins = 12 },
+            };
+            _hud.ShowLeaderboardModal(sampleLb, "me");
+            yield return null;
+            yield return CaptureFrame(Path.Combine(outDir, "07_leaderboard.png"));
+
+            _hud.ShowFriendRoomModal();
+            yield return null;
+            yield return CaptureFrame(Path.Combine(outDir, "08_friend_room.png"));
 
             // 态 3：联机匹配 VS 对手名片揭示界面（02_pvp_match_vs.png）
             _hud.ShowMatchmakingVs(auditProg, auditOpp, GameDefs.Stages[0]);
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "02_pvp_match_vs.png"));
 
-            // 态 4：中原逐鹿广袤正面开局（t=13s 双方首波兵团在中线迎头硬碰硬交锋！03_battle_opening.png）
+            // 态 4：中原逐鹿 111 格无缝平川开局（t=13s 双方首波兵团正中 (0,0) 硬碰硬正面交锋！03_battle_opening.png）
+            _board.SetLobbyPresentation(false);
             _hud.ShowBattle(_sim, 54);
             for (int k = 0; k < 125; k++) { _sim.Step(0.1f); _sim.Events.Clear(); }
             for (int k = 0; k < 6; k++) _sim.Step(0.1f);
@@ -647,7 +668,12 @@ namespace SanGuo.Game
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "06_climax_action.png"));
 
-            Debug.Log("[Audit] 7/7 Style A v0.2.0 Online+Anim screenshots captured -> " + outDir);
+            // 态 8：战后结算弹窗实拍（09_result_victory.png）
+            _hud.ShowResultModal(_sim, auditProg);
+            yield return null;
+            yield return CaptureFrame(Path.Combine(outDir, "09_result_victory.png"));
+
+            Debug.Log("[Audit] 11/11 Style A v0.3.1 full-coverage screenshots captured -> " + outDir);
             Application.Quit(0);
         }
 

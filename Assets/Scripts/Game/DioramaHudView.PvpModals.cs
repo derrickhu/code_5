@@ -160,7 +160,8 @@ namespace SanGuo.Game
 
             var modePill = MakeSlicedBox("ModePill", vrt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 56), new Vector2(540, 58), "ui_pill_tag");
             _mmModeTag = MakeText("ModeTag", modePill, "★ 实时双人联机同步对战", _heavyFont, 27, ColGoldTrim, TextAnchor.MiddleCenter);
-            StretchFull(_mmModeTag.rectTransform);
+            _mmModeTag.rectTransform.anchorMin = Vector2.zero; _mmModeTag.rectTransform.anchorMax = Vector2.one;
+            _mmModeTag.rectTransform.offsetMin = new Vector2(6f, 5f); _mmModeTag.rectTransform.offsetMax = new Vector2(-6f, 1f);
 
             _mmCancelBtn = MakeArtButton("CancelMmBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 46), new Vector2(360, 88), UiBtnStyle.Crimson, "取消匹配", 30, out _);
             _mmCancelBtn.onClick.AddListener(() => OnCancelMatchmake?.Invoke());

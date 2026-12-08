@@ -53,6 +53,17 @@ namespace SanGuo.Game
         Vector3 _camBasePos;
         float _shakeTrauma;
         int _lastWallCount = -1;
+        bool _showTokens = true;
+        float _camZOffset;
+
+        public void SetLobbyPresentation(bool isLobby)
+        {
+            _showTokens = !isLobby;
+            _camZOffset = isLobby ? -1.45f : 0f;
+            if (_tokenRoot != null) _tokenRoot.gameObject.SetActive(_showTokens);
+            if (_cam != null)
+                _cam.transform.position = _camBasePos + new Vector3(0f, 0f, _camZOffset);
+        }
 
         static readonly Color ColPlayerJade      = new Color(0.61f, 0.75f, 0.67f, 1f); // 宋代龙泉青瓷绿（冷地托暖建）
         static readonly Color ColEnemyTerracotta = new Color(0.76f, 0.44f, 0.34f, 1f); // 博物馆哑光朱砂陶红
@@ -464,11 +475,11 @@ namespace SanGuo.Game
                 float mag = _shakeTrauma * _shakeTrauma * 0.36f;
                 float ox = (Mathf.PerlinNoise(Time.unscaledTime * 35f, 1.3f) - 0.5f) * mag;
                 float oz = (Mathf.PerlinNoise(4.7f, Time.unscaledTime * 35f) - 0.5f) * mag;
-                _cam.transform.position = _camBasePos + new Vector3(ox, 0f, oz);
+                _cam.transform.position = _camBasePos + new Vector3(ox, 0f, oz + _camZOffset);
             }
             else
             {
-                _cam.transform.position = _camBasePos;
+                _cam.transform.position = _camBasePos + new Vector3(0f, 0f, _camZOffset);
             }
         }
 
@@ -595,7 +606,7 @@ namespace SanGuo.Game
                                 : b.Kind == BuildingKind.Tower ? 1.32f : 1.24f;
                 bv.SpriteTf.localScale = new Vector3(baseScale * bv.Aspect * pop, baseScale * pop * breath, 1f);
 
-                bv.SpriteMat.SetFloat("_Flash", b.HitFlash);
+                bv.SpriteMat.SetFloat("_Flash", Mathf.Min(0.42f, b.HitFlash * 0.42f));
                 bv.SpriteMat.SetFloat("_GoldRim", b.StarLevel >= 2 ? 0.85f : 0f);
 
                 // 血条（满血隐藏保持沙盘纯净，掉血立即显露）

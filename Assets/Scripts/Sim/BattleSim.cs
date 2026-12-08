@@ -246,12 +246,7 @@ namespace SanGuo.Sim
 
                     if (variant == 0)
                     {
-                        // 竞技场一·中原逐鹿：仅正中 (0,0) 留 1 格装饰青玉莲池（1:1 对标 Hex Warriors Arena 1），左右 8 格全线直撞！
-                        if (q == 0 && r == 0)
-                        {
-                            kind = TileKind.Water;
-                            owner = Faction.None;
-                        }
+                        // 竞技场一·中原逐鹿：全 111 格无缝连通中原平川！(0,0) 为中央争夺高台，双方首波兵团直冲正中零偏折硬碰硬！
                     }
                     else if (variant == 1)
                     {
@@ -1294,17 +1289,11 @@ namespace SanGuo.Sim
                 return;
             }
 
-            // 无近距敌兵时，沿开放六边形平川直扑最近敌方建筑（绕开正中 1 格装饰青莲池）
+            // 无近距敌兵时，沿开放六边形平川直扑最近敌方建筑（全线畅通正面对决！）
             BuildingState b = FindNearestEnemyBuilding(u.X, u.Z, u.Faction, 999f);
             if (b != null)
             {
                 b.Coord.ToWorldXZ(out tx, out tz);
-                // 若直连路径正穿过 (0,0) 单格莲池，顺滑沿偏侧 1.5 格绕行合围
-                if (Stage.MapVariant == 0 && Math.Abs(u.X) < 0.85f && Math.Abs(tx) < 0.85f && Math.Sign(u.Z) != Math.Sign(tz) && Math.Abs(u.Z) < 2.4f)
-                {
-                    tx = (u.Id % 2 == 0) ? 1.75f : -1.75f;
-                    tz = 0f;
-                }
                 return;
             }
             tx = 0f;

@@ -524,11 +524,13 @@ namespace SanGuo.Game
 
         CostBadgeUi CreateCostBadge()
         {
-            var rt = MakeSlicedBox("CostBadge", _worldOverlayRoot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(92f, 30f), "ui_pill_tag");
+            var rt = MakeSlicedBox("CostBadge", _worldOverlayRoot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(96f, 34f), "ui_pill_tag");
             var bg = rt.GetComponent<Image>();
             bg.raycastTarget = false;
-            var t = MakeText("Lbl", rt, "50", _heavyFont, 18, ColGoldTrim, TextAnchor.MiddleCenter);
-            StretchFull(t.rectTransform);
+            var t = MakeText("Lbl", rt, "50", _heavyFont, 22, ColGoldTrim, TextAnchor.MiddleCenter);
+            t.rectTransform.anchorMin = Vector2.zero; t.rectTransform.anchorMax = Vector2.one;
+            t.rectTransform.offsetMin = new Vector2(2f, 3f); t.rectTransform.offsetMax = new Vector2(-2f, 1f);
+            AddShadowOutline(t.gameObject, new Color(0.04f, 0.04f, 0.04f, 0.92f));
             return new CostBadgeUi { Go = rt.gameObject, Rt = rt, Bg = bg, Label = t };
         }
 
@@ -575,16 +577,16 @@ namespace SanGuo.Game
                 bgImg.color = new Color(0.92f, 0.95f, 0.93f, 1f);
             }
 
-            var topMask = MakeBox("TopScrim", prt, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, 0), new Vector2(0, 340), new Color(0.05f, 0.09f, 0.09f, 0.72f));
+            var topMask = MakeBox("TopScrim", prt, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(0, 220), new Vector2(0, 560), new Color(0.05f, 0.09f, 0.09f, 0.76f));
             var title = MakeText("Title", topMask, "三国占城令", _brushFont, 116, ColGoldTrim, TextAnchor.MiddleCenter);
             title.rectTransform.anchorMin = title.rectTransform.anchorMax = title.rectTransform.pivot = new Vector2(0.5f, 1f);
-            title.rectTransform.anchoredPosition = new Vector2(0, -68);
+            title.rectTransform.anchoredPosition = new Vector2(0, -288);
             title.rectTransform.sizeDelta = new Vector2(900, 145);
             AddShadowOutline(title.gameObject, new Color(0.10f, 0.05f, 0.03f, 0.95f));
 
             var sub = MakeText("Sub", topMask, "青瓷微缩沙盘 · 实时联机合营占城", _heavyFont, 32, ColCreamText, TextAnchor.MiddleCenter);
             sub.rectTransform.anchorMin = sub.rectTransform.anchorMax = sub.rectTransform.pivot = new Vector2(0.5f, 1f);
-            sub.rectTransform.anchoredPosition = new Vector2(0, -228);
+            sub.rectTransform.anchoredPosition = new Vector2(0, -448);
             sub.rectTransform.sizeDelta = new Vector2(820, 52);
 
             var ageBadge = MakeSlicedBox("Cadpa8", prt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(36, -36), new Vector2(96, 112), "ui_btn_jade");
@@ -595,13 +597,13 @@ namespace SanGuo.Game
             ageSub.rectTransform.anchoredPosition = new Vector2(0, -28);
             ageSub.rectTransform.sizeDelta = new Vector2(88, 28);
 
-            var botMask = MakeBox("BotScrim", prt, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(0, 344), new Color(0.05f, 0.09f, 0.09f, 0.88f));
+            var botMask = MakeBox("BotScrim", prt, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, -140), new Vector2(0, 484), new Color(0.05f, 0.09f, 0.09f, 0.88f));
             _splashPct = MakeText("Pct", botMask, "正在铺展青瓷微缩沙盘… 0%", _heavyFont, 27, ColCreamText, TextAnchor.MiddleCenter);
             _splashPct.rectTransform.anchorMin = _splashPct.rectTransform.anchorMax = _splashPct.rectTransform.pivot = new Vector2(0.5f, 0f);
-            _splashPct.rectTransform.anchoredPosition = new Vector2(0, 274);
+            _splashPct.rectTransform.anchoredPosition = new Vector2(0, 414);
             _splashPct.rectTransform.sizeDelta = new Vector2(860, 42);
 
-            var barBg = MakeSlicedBox("BarBg", botMask, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 220), new Vector2(780, 34), "ui_bar_track");
+            var barBg = MakeSlicedBox("BarBg", botMask, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 360), new Vector2(780, 34), "ui_bar_track");
             var fillGo = new GameObject("Fill");
             fillGo.transform.SetParent(barBg, false);
             StretchFull(fillGo.AddComponent<RectTransform>(), 4f);
@@ -612,12 +614,12 @@ namespace SanGuo.Game
 
             var advice = MakeText("HealthAdvice", botMask, ComplianceConstants.HealthGameNotice, _boldFont, 22, new Color(0.86f, 0.90f, 0.88f, 0.94f), TextAnchor.MiddleCenter);
             advice.rectTransform.anchorMin = advice.rectTransform.anchorMax = advice.rectTransform.pivot = new Vector2(0.5f, 0f);
-            advice.rectTransform.anchoredPosition = new Vector2(0, 108);
+            advice.rectTransform.anchoredPosition = new Vector2(0, 248);
             advice.rectTransform.sizeDelta = new Vector2(980, 76);
 
             var copy = MakeText("Copyright", botMask, $"著作权人：{CloudConfig.CopyrightHolder}  ·  {AppVersionInfo.Display}", _boldFont, 22, new Color(0.74f, 0.82f, 0.79f, 0.88f), TextAnchor.MiddleCenter);
             copy.rectTransform.anchorMin = copy.rectTransform.anchorMax = copy.rectTransform.pivot = new Vector2(0.5f, 0f);
-            copy.rectTransform.anchoredPosition = new Vector2(0, 38);
+            copy.rectTransform.anchoredPosition = new Vector2(0, 178);
             copy.rectTransform.sizeDelta = new Vector2(980, 40);
         }
 
@@ -761,7 +763,8 @@ namespace SanGuo.Game
 
             var netPill = MakeSlicedBox("NetBadge", hrt, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-32, -160), new Vector2(246, 58), "ui_pill_tag");
             _netBadgeTxt = MakeText("NetTxt", netPill, "天梯联机实战", _boldFont, 23, ColJadeBright, TextAnchor.MiddleCenter);
-            StretchFull(_netBadgeTxt.rectTransform);
+            _netBadgeTxt.rectTransform.anchorMin = Vector2.zero; _netBadgeTxt.rectTransform.anchorMax = Vector2.one;
+            _netBadgeTxt.rectTransform.offsetMin = new Vector2(4f, 5f); _netBadgeTxt.rectTransform.offsetMax = new Vector2(-4f, 1f);
 
             // 战术捷报条（青瓷描金牌匾）
             var banRt = MakeSlicedBox("Banner", hrt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -230), new Vector2(680, 62), "ui_pill_gold");
@@ -827,7 +830,8 @@ namespace SanGuo.Game
             var ultPill = MakeSlicedBox("UltPill", uRt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 12), new Vector2(154, 42), "ui_pill_tag");
             ultPill.GetComponent<Image>().raycastTarget = false;
             _ultStateTxt = MakeText("UltTxt", ultPill, "火船 12%", _heavyFont, 22, ColCreamText, TextAnchor.MiddleCenter);
-            StretchFull(_ultStateTxt.rectTransform);
+            _ultStateTxt.rectTransform.anchorMin = Vector2.zero; _ultStateTxt.rectTransform.anchorMax = Vector2.one;
+            _ultStateTxt.rectTransform.offsetMin = new Vector2(4f, 4f); _ultStateTxt.rectTransform.offsetMax = new Vector2(-4f, 0f);
 
             _ultBtn = ultGo.AddComponent<Button>();
             ultGo.AddComponent<UiButtonPressFeel>();
@@ -865,15 +869,17 @@ namespace SanGuo.Game
                 var tag = MakeText("Tag", card, "锦囊", _boldFont, 25, ColGoldTrim, TextAnchor.MiddleLeft);
                 tag.rectTransform.anchoredPosition = new Vector2(-235, 56);
                 tag.rectTransform.sizeDelta = new Vector2(320, 34);
+                AddShadowOutline(tag.gameObject, new Color(0.05f, 0.04f, 0.03f, 0.90f));
 
                 var title = MakeText("Title", card, "连营倍兵", _heavyFont, 38, ColCreamText, TextAnchor.MiddleLeft);
                 title.rectTransform.anchoredPosition = new Vector2(-95, 10);
                 title.rectTransform.sizeDelta = new Vector2(580, 48);
                 AddShadowOutline(title.gameObject, new Color(0.05f, 0.04f, 0.03f, 0.92f));
 
-                var desc = MakeText("Desc", card, "", _boldFont, 25, new Color(0.88f, 0.94f, 0.90f, 1f), TextAnchor.MiddleLeft);
+                var desc = MakeText("Desc", card, "", _boldFont, 25, new Color(0.92f, 0.97f, 0.93f, 1f), TextAnchor.MiddleLeft);
                 desc.rectTransform.anchoredPosition = new Vector2(-15, -44);
                 desc.rectTransform.sizeDelta = new Vector2(740, 52);
+                AddShadowOutline(desc.gameObject, new Color(0.04f, 0.04f, 0.03f, 0.88f));
 
                 var pickPill = MakeArtButton("PickBadge", card, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-28, 12), new Vector2(156, 66), UiBtnStyle.Jade, "采用", 28, out _);
                 pickPill.onClick.AddListener(() => OnChooseStratagem?.Invoke(idx, false));
