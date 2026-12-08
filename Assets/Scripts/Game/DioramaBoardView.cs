@@ -94,6 +94,7 @@ namespace SanGuo.Game
             public GameObject HpBarGo;
             public float Aspect;
             public bool HasAnimSheet;
+            public bool Is8x2Sheet;
         }
 
         sealed class TokenVisual
@@ -230,7 +231,7 @@ namespace SanGuo.Game
             go.transform.SetParent(_boardRoot, false);
             go.transform.position = new Vector3(0f, -0.22f, 0f);
             go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-            go.transform.localScale = new Vector3(44f, 56f, 1f);
+            go.transform.localScale = new Vector3(68f, 88f, 1f);
             go.GetComponent<MeshRenderer>().sharedMaterial = _waterMat;
         }
 
@@ -322,6 +323,7 @@ namespace SanGuo.Game
                 go.transform.SetParent(_wallRoot, false);
                 go.transform.position = new Vector3(mx, 0.20f, mz);
                 go.transform.rotation = Quaternion.Euler(0f, angRad * Mathf.Rad2Deg, 0f);
+                go.transform.localScale = new Vector3(1f, 0.80f, 0.84f);
 
                 var mf = go.AddComponent<MeshFilter>();
                 mf.sharedMesh = _wallMesh;
@@ -526,7 +528,7 @@ namespace SanGuo.Game
                 }
 
                 bool afford = _sim.PlayerGold >= GameDefs.OfferCost(cell.PlayerOffer);
-                float sc = afford ? (0.94f + bob * 0.5f) : 0.82f;
+                float sc = afford ? (0.68f + bob * 0.45f) : 0.60f;
                 tv.Tf.localScale = new Vector3(sc * tv.Aspect, sc, 1f);
                 tv.Mat.SetColor("_Color", afford ? Color.white : new Color(0.68f, 0.72f, 0.72f, 0.85f));
             }
@@ -585,12 +587,12 @@ namespace SanGuo.Game
                     _buildings[b.Id] = bv;
                 }
 
-                // 弹性出生动效 + 微微呼吸
-                float pop = b.SpawnAnim > 0f ? (1f + Mathf.Sin(b.SpawnAnim * Mathf.PI) * 0.28f) : 1f;
-                float breath = 1f + Mathf.Sin(Time.time * 2.2f + b.Id) * 0.018f;
-                float baseScale = b.Kind == BuildingKind.Citadel ? 2.55f
-                                : b.StarLevel >= 2 ? 2.18f
-                                : b.Kind == BuildingKind.Tower ? 1.88f : 1.74f;
+                // 弹性出生动效 + 微微呼吸（v0.3.0 严守单格比例：每座建筑 100% 端坐于自身六边形城墙内，绝不压盖邻格！）
+                float pop = b.SpawnAnim > 0f ? (1f + Mathf.Sin(b.SpawnAnim * Mathf.PI) * 0.24f) : 1f;
+                float breath = 1f + Mathf.Sin(Time.time * 2.2f + b.Id) * 0.015f;
+                float baseScale = b.Kind == BuildingKind.Citadel ? 1.48f
+                                : b.StarLevel >= 2 ? 1.42f
+                                : b.Kind == BuildingKind.Tower ? 1.32f : 1.24f;
                 bv.SpriteTf.localScale = new Vector3(baseScale * bv.Aspect * pop, baseScale * pop * breath, 1f);
 
                 bv.SpriteMat.SetFloat("_Flash", b.HitFlash);
@@ -629,19 +631,19 @@ namespace SanGuo.Game
             root.transform.SetParent(_bldRoot, false);
             root.transform.position = new Vector3(wx, 0.23f, wz);
 
-            // 1. 柔和接地 Contact AO 阴影
+            // 1. 柔和接地 Contact AO 阴影（贴合单格建筑底盘）
             var sh = new GameObject("Shadow");
             sh.transform.SetParent(root.transform, false);
-            sh.transform.localPosition = new Vector3(0.08f, 0.01f, -0.06f);
+            sh.transform.localPosition = new Vector3(0.06f, 0.01f, -0.04f);
             sh.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            sh.transform.localScale = new Vector3(1.55f, 1.32f, 1f);
+            sh.transform.localScale = new Vector3(1.16f, 0.98f, 1f);
             sh.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
             sh.AddComponent<MeshRenderer>().sharedMaterial = _shadowMat;
 
             // 2. Style A 高精度手办建筑立面
             var spr = new GameObject("Sprite");
             spr.transform.SetParent(root.transform, false);
-            spr.transform.localPosition = new Vector3(0f, 0.02f, -0.32f);
+            spr.transform.localPosition = new Vector3(0f, 0.02f, -0.24f);
             spr.transform.rotation = _cam.transform.rotation;
             spr.AddComponent<MeshFilter>().sharedMesh = _quadMesh;
             var mr = spr.AddComponent<MeshRenderer>();
@@ -653,25 +655,25 @@ namespace SanGuo.Game
             {
                 mat.mainTexture = tex;
                 aspect = tex.width / (float)Mathf.Max(1, tex.height);
-                spr.transform.localScale = new Vector3(1.7f * aspect, 1.7f, 1f);
+                spr.transform.localScale = new Vector3(1.24f * aspect, 1.24f, 1f);
             }
             mr.sharedMaterial = mat;
 
-            // 3. 紧凑脚底产兵/产金进度条（仅我方建筑显示）
+            // 3. 紧凑脚底产兵/产金进度条（清晰贴合单格前沿，满进度即爆兵/爆金！）
             Transform progFill = null;
             if (b.Faction == Faction.Player)
             {
-                var barBg = MakeWorldBar(root.transform, new Vector3(0f, 0.09f, -0.52f), 0.92f, 0.10f,
-                    new Color(0.10f, 0.16f, 0.15f, 0.78f),
-                    b.Kind == BuildingKind.Granary ? new Color(0.98f, 0.80f, 0.24f, 1f) : new Color(0.32f, 0.92f, 0.58f, 1f),
+                var barBg = MakeWorldBar(root.transform, new Vector3(0f, 0.12f, -0.58f), 0.94f, 0.13f,
+                    new Color(0.08f, 0.14f, 0.13f, 0.86f),
+                    b.Kind == BuildingKind.Granary ? new Color(0.98f, 0.80f, 0.24f, 1f) : new Color(0.32f, 0.94f, 0.58f, 1f),
                     out progFill);
                 _ = barBg;
             }
 
             // 4. 头顶血条（受击显现）
-            var hpBar = MakeWorldBar(root.transform, new Vector3(0f, 1.65f, 0.12f), 1.05f, 0.12f,
-                new Color(0.10f, 0.10f, 0.12f, 0.85f),
-                b.Faction == Faction.Player ? new Color(0.28f, 0.90f, 0.52f, 1f) : new Color(0.92f, 0.28f, 0.24f, 1f),
+            var hpBar = MakeWorldBar(root.transform, new Vector3(0f, 1.38f, 0.10f), 0.96f, 0.13f,
+                new Color(0.10f, 0.10f, 0.12f, 0.88f),
+                b.Faction == Faction.Player ? new Color(0.28f, 0.92f, 0.54f, 1f) : new Color(0.94f, 0.30f, 0.24f, 1f),
                 out var hpFill);
             hpBar.SetActive(false);
 
@@ -711,38 +713,37 @@ namespace SanGuo.Game
                     _units[u.Id] = uv;
                 }
 
-                // 真实多帧步态动画（Walk 0..3 严格绑定地面位移，Attack 0..3 完整演绎蓄力→劈刺→收招→回防！）
+                // 真实多帧步态动画（支持 2048x512 8×2 Veo 8 帧丝滑走路 + 4 帧高冲击攻击循环，彻底告别生硬纸片弹跳！）
                 bool attacking = u.AttackAnim > 0.01f;
                 float lungeX = attacking ? u.FacingX * Mathf.Sin(u.AttackAnim * Mathf.PI) * 0.14f : 0f;
-                float hop = (!attacking && u.IsMoving) ? Mathf.Abs(Mathf.Sin(u.WalkPhase * Mathf.PI * 0.5f)) * (uv.HasAnimSheet ? 0.038f : 0.12f) : 0f;
-                float atkPunch = attacking ? (1f + Mathf.Sin(u.AttackAnim * Mathf.PI) * (uv.HasAnimSheet ? 0.08f : 0.22f)) : 1f;
+                float hop = (!attacking && u.IsMoving) ? Mathf.Abs(Mathf.Sin(u.WalkPhase * Mathf.PI * 0.25f)) * (uv.Is8x2Sheet ? 0.020f : (uv.HasAnimSheet ? 0.036f : 0.11f)) : 0f;
+                float atkPunch = attacking ? (1f + Mathf.Sin(u.AttackAnim * Mathf.PI) * (uv.HasAnimSheet ? 0.08f : 0.20f)) : 1f;
                 uv.Root.transform.position = new Vector3(u.X + lungeX, 0.24f + hop, u.Z);
 
                 if (uv.HasAnimSheet)
                 {
+                    int cols = uv.Is8x2Sheet ? 8 : 4;
+                    float uStep = 1f / cols;
+                    float ix = 2f / (uv.Is8x2Sheet ? 2048f : 1024f);
+                    const float iy = 2f / 512f;
                     int col;
                     float rowY;
                     if (attacking)
                     {
-                        // Unity UV 底部 row=0 对应图集下排 Attack 0..3
                         col = Mathf.Clamp(Mathf.FloorToInt((1f - u.AttackAnim) * 4f), 0, 3);
                         rowY = 0f;
                     }
                     else
                     {
-                        // Unity UV 顶部 row=1 对应图集上排 Walk 0..3
-                        col = u.IsMoving ? (Mathf.FloorToInt(u.WalkPhase) & 3) : 1;
+                        col = u.IsMoving ? (Mathf.FloorToInt(u.WalkPhase) & (cols - 1)) : 0;
                         rowY = 0.5f;
                     }
-                    // 2-texel ASTC 4x4 块边界防渗色内缩（杜绝斜视角双线性过滤借到邻帧像素）
-                    const float ix = 2f / 1024f;
-                    const float iy = 2f / 512f;
-                    uv.SpriteMat.SetVector("_UvRect", new Vector4(col * 0.25f + ix, rowY + iy, 0.25f - 2f * ix, 0.5f - 2f * iy));
+                    uv.SpriteMat.SetVector("_UvRect", new Vector4(col * uStep + ix, rowY + iy, uStep - 2f * ix, 0.5f - 2f * iy));
                 }
 
                 float baseSz = (u.Kind == UnitKind.ShuGuanYu || u.Kind == UnitKind.ShuZhaoYun || u.Kind == UnitKind.WeiBoss)
-                    ? 1.38f : (u.Kind == UnitKind.WeiCavalry ? 1.32f : 1.10f);
-                if (u.StarLevel >= 2) baseSz *= 1.15f;
+                    ? 1.18f : (u.Kind == UnitKind.WeiCavalry ? 1.14f : 0.96f);
+                if (u.StarLevel >= 2) baseSz *= 1.14f;
 
                 // 所有 4x2 动画图集均为标准朝右绘制，直接用 FacingX 精准镜像朝向！
                 float flipX = uv.HasAnimSheet
@@ -780,7 +781,7 @@ namespace SanGuo.Game
             sh.transform.SetParent(root.transform, false);
             sh.transform.localPosition = new Vector3(0.03f, 0.01f, -0.02f);
             sh.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            sh.transform.localScale = new Vector3(0.72f, 0.56f, 1f);
+            sh.transform.localScale = new Vector3(0.58f, 0.44f, 1f);
             sh.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
             sh.AddComponent<MeshRenderer>().sharedMaterial = _shadowMat;
 
@@ -793,12 +794,14 @@ namespace SanGuo.Game
             var mat = new Material(_baseSpriteMat);
             float aspect = 1f;
             bool hasAnim = false;
+            bool is8x2 = false;
             string key = GameDefs.Units[u.Kind].SpriteKey;
             if (_textures.TryGetValue(key + "_anim", out var animTex))
             {
                 mat.mainTexture = animTex;
-                mat.SetVector("_UvRect", new Vector4(0f, 0.5f, 0.25f, 0.5f));
-                aspect = 1f; // 4x2 图集每帧均为脚底对齐的 256x256 正方格
+                is8x2 = animTex.width >= animTex.height * 3;
+                mat.SetVector("_UvRect", new Vector4(0f, 0.5f, is8x2 ? 0.125f : 0.25f, 0.5f));
+                aspect = 1f; // 每帧均为脚底+质心双锁的 256x256 正方格
                 hasAnim = true;
             }
             else if (_textures.TryGetValue(key, out var tex))
@@ -809,13 +812,13 @@ namespace SanGuo.Game
             }
             mr.sharedMaterial = mat;
 
-            var hpBar = MakeWorldBar(root.transform, new Vector3(0f, 1.16f, 0.06f), 0.72f, 0.09f,
-                new Color(0.08f, 0.08f, 0.10f, 0.82f),
+            var hpBar = MakeWorldBar(root.transform, new Vector3(0f, 1.05f, 0.05f), 0.66f, 0.10f,
+                new Color(0.08f, 0.08f, 0.10f, 0.86f),
                 u.Faction == Faction.Player ? new Color(0.32f, 0.94f, 0.56f, 1f) : new Color(0.95f, 0.28f, 0.24f, 1f),
                 out var hpFill);
             hpBar.SetActive(false);
 
-            return new UnitVisual { Id = u.Id, Root = root, SpriteRend = mr, SpriteMat = mat, SpriteTf = spr.transform, HpBarGo = hpBar, HpFill = hpFill, Aspect = aspect, HasAnimSheet = hasAnim };
+            return new UnitVisual { Id = u.Id, Root = root, SpriteRend = mr, SpriteMat = mat, SpriteTf = spr.transform, HpBarGo = hpBar, HpFill = hpFill, Aspect = aspect, HasAnimSheet = hasAnim, Is8x2Sheet = is8x2 };
         }
 
         void UpdateVfx(float dt)

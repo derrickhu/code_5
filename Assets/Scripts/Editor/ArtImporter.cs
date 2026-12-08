@@ -1,16 +1,40 @@
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
 namespace SanGuo.EditorTools
 {
     /// <summary>
-    /// Style A「瓷玉微缩沙盘」美术与音频资产自动导入规范：
-    /// - 微信小游戏一律 ASTC 4x4 原尺寸质量 100（绝不降分辨率换包体，mip=false 防真机发虚）；
+    /// Style A「瓷玉微缩沙盘」美术与音频资产自动导入规范（v0.3.0）：
+    /// - 微信小游戏一律 ASTC 4x4 原尺寸质量 100（含 2048x512 8x2 Veo 丝滑动画图集，绝不降分辨率，mip=false 防发虚）；
+    /// - Art/UI/ 下全部 4× 超采商业 UI 皮肤自动绑定精确 9-Slice spriteBorder（杜绝拉伸变形）；
     /// - 音频分级压缩：BGM 立体声 32kHz CompressedInMemory；短 SFX 单声道 44.1kHz DecompressOnLoad 零迟滞。
     /// </summary>
     public sealed class ArtImporter : AssetPostprocessor
     {
-        public override uint GetVersion() => 1;
+        public override uint GetVersion() => 2;
+
+        // 精确 9-Slice 切边表（Vector4 = left, bottom, right, top）
+        static readonly Dictionary<string, Vector4> UiBorders = new Dictionary<string, Vector4>
+        {
+            { "ui_panel_modal",      new Vector4(76, 76, 76, 76) },
+            { "ui_panel_lobby_dock", new Vector4(64, 64, 64, 64) },
+            { "ui_hud_topbar",       new Vector4(64, 34, 64, 34) },
+            { "ui_banner_ribbon",    new Vector4(156, 0, 156, 0) },
+            { "ui_btn_jade",         new Vector4(48, 48, 48, 44) },
+            { "ui_btn_gold",         new Vector4(48, 48, 48, 44) },
+            { "ui_btn_slate",        new Vector4(44, 44, 44, 40) },
+            { "ui_btn_crimson",      new Vector4(44, 44, 44, 40) },
+            { "ui_card_jade",        new Vector4(52, 54, 52, 48) },
+            { "ui_card_mahogany",    new Vector4(52, 54, 52, 48) },
+            { "ui_card_gold",        new Vector4(52, 54, 52, 48) },
+            { "ui_card_crimson",     new Vector4(52, 54, 52, 48) },
+            { "ui_pill_gold",        new Vector4(46, 42, 46, 38) },
+            { "ui_pill_tag",         new Vector4(30, 22, 30, 22) },
+            { "ui_bar_track",        new Vector4(18, 10, 18, 10) },
+            { "ui_bar_fill_jade",    new Vector4(14, 8, 14, 8) },
+            { "ui_bar_fill_crimson", new Vector4(14, 8, 14, 8) },
+        };
 
         void OnPreprocessAudio()
         {
@@ -42,6 +66,11 @@ namespace SanGuo.EditorTools
             ti.textureCompression = TextureImporterCompression.Uncompressed;
             ti.maxTextureSize = 2048;
             ti.wrapMode = TextureWrapMode.Clamp;
+            ti.filterMode = FilterMode.Bilinear;
+
+            string key = System.IO.Path.GetFileNameWithoutExtension(assetPath);
+            if (UiBorders.TryGetValue(key, out Vector4 border))
+                ti.spriteBorder = border;
 
             ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
             {

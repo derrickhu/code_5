@@ -65,7 +65,7 @@ namespace SanGuo.Game
             }
 
             _net = gameObject.AddComponent<PvpNetworkClient>();
-            Camera cam = PortraitViewport.Init(transform, 5.45f);
+            Camera cam = PortraitViewport.Init(transform, 8.15f);
             _audio = AudioManager.Create(transform, _progress.BgmMuted, _progress.SfxMuted);
 
             var boardGo = new GameObject("DioramaBoardView");
@@ -576,23 +576,22 @@ namespace SanGuo.Game
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "02_pvp_match_vs.png"));
 
-            // 态 4：赤壁双桥实战开局（75金 + 1营1仓公平起手 + +3.9/秒金币增速显示，03_battle_opening.png）
+            // 态 4：中原逐鹿广袤正面开局（t=13s 双方首波兵团在中线迎头硬碰硬交锋！03_battle_opening.png）
             _hud.ShowBattle(_sim, 54);
-            for (int k = 0; k < 135; k++) { _sim.Step(0.1f); _sim.Events.Clear(); }
-            for (int k = 0; k < 5; k++) _sim.Step(0.1f); // 仅保留最近 0.5s 真实事件，避免快进漂字重叠
+            for (int k = 0; k < 125; k++) { _sim.Step(0.1f); _sim.Events.Clear(); }
+            for (int k = 0; k < 6; k++) _sim.Step(0.1f);
             FlushSimEvents();
             _board.SyncVisuals(0.016f);
             _hud.SyncBattleHud(_sim, 1f, false);
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "03_battle_opening.png"));
 
-            // 态 5：中盘金币成长滚雪球（先建2座粮仓拉升至 +8.7/秒 -> 建精锐营 -> 双桥真实动画走打激战！04_battle_mid_anim.png）
+            // 态 5：中盘广袤连城扩建（后排 3 粮仓滚至 +8.7/秒 + 前推兵营蛇 + 正面中线多兵种混战！04_battle_mid_anim.png）
             for (int step = 0; step < 440 && !_sim.IsPausedForStratagem && !_sim.IsFinished; step++)
             {
                 if (step < 432) _sim.Events.Clear();
-                if (step % 30 == 5)
+                if (step % 28 == 5)
                 {
-                    // 优先建粮仓滚经济，再建兵营
                     bool built = false;
                     if (_sim.PlayerGranaryCount < 3)
                     {
@@ -601,8 +600,17 @@ namespace SanGuo.Game
                     }
                     if (!built)
                     {
+                        // 像真人玩家一样优先挑靠前的槽位向前推线建营！
+                        HexCoord best = default;
+                        int bestR = -99;
                         foreach (var kv in _sim.Grid)
-                            if (kv.Value.PlayerOffer != SlotOfferKind.None && _sim.TryBuildAt(kv.Key)) break;
+                        {
+                            if (kv.Value.PlayerOffer != SlotOfferKind.None && _sim.PlayerGold >= GameDefs.OfferCost(kv.Value.PlayerOffer))
+                            {
+                                if (kv.Key.R > bestR) { bestR = kv.Key.R; best = kv.Key; }
+                            }
+                        }
+                        if (bestR > -99) _sim.TryBuildAt(best);
                     }
                 }
                 if (_sim.MergePairs.Count > 0)
@@ -614,6 +622,12 @@ namespace SanGuo.Game
             _hud.SyncBattleHud(_sim, 1f, false);
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "04_battle_mid_anim.png"));
+
+            // 态 5B：L3 动态活力 0.35s 双帧像素差验真（验证兵团走路步态与前线交锋持续鲜活运动！）
+            for (int m = 0; m < 7; m++) { _sim.Step(0.05f); _board.SyncVisuals(0.05f); }
+            _hud.SyncBattleHud(_sim, 1f, false);
+            yield return null;
+            yield return CaptureFrame(Path.Combine(outDir, "04b_battle_mid_motion_delta.png"));
 
             // 态 6：2:00 军师急报 3选1锦囊弹窗（05_stratagem_3pick.png）
             for (int k = 0; k < 200 && !_sim.IsPausedForStratagem && !_sim.IsFinished; k++) { _sim.Step(0.1f); if (!_sim.IsPausedForStratagem) _sim.Events.Clear(); }

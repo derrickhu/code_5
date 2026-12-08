@@ -62,7 +62,7 @@ namespace SanGuo.Game
             ApplyFit(true);
         }
 
-        public static Camera Init(Transform host, float designWorldHalfWidth = 5.35f)
+        public static Camera Init(Transform host, float designWorldHalfWidth = 8.15f)
         {
             _baseOrthoSize = designWorldHalfWidth / DesignAspect;
 
@@ -78,7 +78,7 @@ namespace SanGuo.Game
             _bgClearCam.cullingMask = 0;
             _bgClearCam.depth = -100;
 
-            // 2. 55° 俯视微缩沙盘 3D 正交主相机（精致轴测沙盘无透视畸变，与 style_A_battle.png 构图 1:1 吻合）
+            // 2. 61.5° 俯视微缩沙盘 3D 正交主相机（9×13 广袤六边形棋盘全图一览无遮挡，兼顾 3D 倒角石砖层次）
             var camGo = new GameObject("MainCamera");
             camGo.transform.SetParent(host, false);
             camGo.tag = "MainCamera";
@@ -86,12 +86,12 @@ namespace SanGuo.Game
             MainCamera.orthographic = true;
             MainCamera.orthographicSize = _baseOrthoSize;
             MainCamera.nearClipPlane = 0.5f;
-            MainCamera.farClipPlane = 80f;
+            MainCamera.farClipPlane = 95f;
             MainCamera.clearFlags = CameraClearFlags.SolidColor;
             MainCamera.backgroundColor = new Color(0.32f, 0.54f, 0.52f, 1f);
             MainCamera.depth = 10;
-            camGo.transform.position = new Vector3(0f, 22.0f, -15.6f);
-            camGo.transform.rotation = Quaternion.Euler(54.5f, 0f, 0f);
+            camGo.transform.position = new Vector3(0f, 26.8f, -14.8f);
+            camGo.transform.rotation = Quaternion.Euler(61.5f, 0f, 0f);
             camGo.AddComponent<AudioListener>();
 
             // 3. ScreenSpaceOverlay Canvas + Phone 居中竖屏锁框
@@ -160,6 +160,9 @@ namespace SanGuo.Game
             MainCamera.orthographicSize = TallScreen ? (worldHalfW / Mathf.Max(0.35f, actualAspect)) : _baseOrthoSize;
 
             if (cSize.x < 10f || cSize.y < 10f) return;
+
+            var mask = PhoneRoot.GetComponent<RectMask2D>();
+            if (mask != null) mask.enabled = !TallScreen;
 
             if (!TallScreen)
             {

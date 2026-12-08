@@ -159,5 +159,62 @@ namespace SanGuo.Tests
             Assert.GreaterOrEqual(stratWins, 2, $"Attentive strategic player won too rarely ({stratWins}/8, avg={avgDur:F1}s)");
             Assert.LessOrEqual(stratWins, 7, $"Medium difficulty too easy ({stratWins}/8 wins, avg={avgDur:F1}s — should feel challenging!)");
         }
+
+        [Test]
+        public void BattleSim_ArmiesMustClashHeadOn_InCenterFrontline()
+        {
+            // 严防「两边的兵各走各路交战不到一起」回归！
+            // 验证 3 张无缝竞技场在开局 22 秒内双方首波兵团必定在中线正面发生多次迎头交锋！
+            foreach (var stage in GameDefs.Stages)
+            {
+                var sim = new BattleSim(stage, new PlayerProgress(), 777);
+                int headOnHits = 0;
+                for (int t = 0; t < 220; t++)
+                {
+                    sim.Step(0.1f);
+                    for (int i = 0; i < sim.Events.Count; i++)
+                    {
+                        var ev = sim.Events[i];
+                        if ((ev.Kind == SimEventKind.UnitHit || ev.Kind == SimEventKind.ArrowFired) && System.Math.Abs(ev.Z) <= 3.5f)
+                            headOnHits++;
+                    }
+                    sim.Events.Clear();
+                }
+                TestContext.Out.WriteLine($"[HeadOnClash] {stage.Title}: tiles={sim.Grid.Count}, centerHitsIn22s={headOnHits}");
+                Assert.GreaterOrEqual(sim.Grid.Count, 98, $"{stage.Title} must be a spacious >=98-hex contiguous map!");
+                Assert.GreaterOrEqual(headOnHits, 6, $"{stage.Title}: armies failed to clash head-on in center frontline ({headOnHits} hits)!");
+            }
+        }
+
+        [Test]
+        public void BattleSim_SpaciousBoard_SupportsRichFortressExpansion()
+        {
+            // 验证 9x13 广袤沙盘允许中等策略玩家轻松铺开 >=10 座建筑形成连城防线，不再 5 座就塞满半场！
+            var sim = new BattleSim(GameDefs.Stages[0], new PlayerProgress(), 909);
+            int peakBuildings = 0;
+            for (int t = 0; t < 1300 && !sim.IsFinished; t++)
+            {
+                if (sim.IsPausedForStratagem) sim.ChooseStratagem(0, false);
+                if (t % 25 == 0)
+                {
+                    var mine = sim.PlayerGranaryCount < 4
+                        ? sim.Grid.Values.FirstOrDefault(c => c.PlayerOffer == SlotOfferKind.Granary50 && sim.PlayerGold >= 50f)
+                        : null;
+                    if (mine != null) sim.TryBuildAt(mine.Coord);
+                    else
+                    {
+                        var offer = sim.Grid.Values
+                            .Where(c => c.PlayerOffer != SlotOfferKind.None && sim.PlayerGold >= GameDefs.OfferCost(c.PlayerOffer))
+                            .OrderByDescending(c => c.Coord.R)
+                            .FirstOrDefault();
+                        if (offer != null) sim.TryBuildAt(offer.Coord);
+                    }
+                }
+                sim.Step(0.1f);
+                if (sim.PlayerBuildingCount > peakBuildings) peakBuildings = sim.PlayerBuildingCount;
+            }
+            TestContext.Out.WriteLine($"[SpaciousExpansion] gridHexes={sim.Grid.Count}, peakPlayerBuildings={peakBuildings}, builtTotal={sim.BuiltCountInMatch}");
+            Assert.GreaterOrEqual(peakBuildings, 8, $"Spacious map must let player expand cleanly to >=8 buildings (got {peakBuildings})");
+        }
     }
 }

@@ -2,6 +2,7 @@
 """《三国占城令》(code_5) 专用中文字体子集构建与 cmap 零缺字校验脚本。
 用法：uv run --with fonttools python3 tools/build_font.py
 """
+from __future__ import annotations
 import pathlib
 import re
 from fontTools import subset

@@ -215,7 +215,7 @@ namespace SanGuo.Sim
             EnemyGold = Stage.StartGold;
             UltimateCharge = revengeBoost ? 100f : 12f;
             EnemyUltimateCharge = 12f;
-            _enemyAiTimer = 6.8f;
+            _enemyAiTimer = 7.4f;
 
             BuildMap(Stage.MapVariant);
             PlaceStartingBases();
@@ -227,55 +227,49 @@ namespace SanGuo.Sim
 
         void BuildMap(int variant)
         {
+            // v0.3.0 对标《占城大师》/ Hex Warriors 广袤无缝正面会战六边形大陆（9 列 × 13 行，100~110 格）：
+            // 彻底移除割裂兵线的中央大河，令双方领地沿整个中线正面紧贴对撞，单局可从容扩张 12~22 座连城建筑！
             Grid.Clear();
             _bridges.Clear();
 
-            for (int r = -5; r <= 5; r++)
+            for (int r = -6; r <= 6; r++)
             {
-                int qMin, qMax;
-                int absR = Math.Abs(r);
-                if (absR == 5) { qMin = -1; qMax = 2; }
-                else if (absR == 4) { qMin = -2; qMax = 3; }
-                else { qMin = -3; qMax = 3; }
-
-                for (int q = qMin; q <= qMax; q++)
+                for (int q = -8; q <= 8; q++)
                 {
                     float xCenter = q + r * 0.5f;
-                    if (Math.Abs(xCenter) > 2.85f) continue;
+                    if (Math.Abs(xCenter) > 4.05f) continue;
 
                     var coord = new HexCoord(q, r);
                     TileKind kind = TileKind.Land;
+                    // 严格对称归属：r < 0 蜀汉领地，r > 0 敌方领地，r == 0 中线争夺带（踩即翻色！）
                     Faction owner = r < 0 ? Faction.Player : (r > 0 ? Faction.Enemy : Faction.None);
 
-                    if (r == 0)
+                    if (variant == 0)
                     {
-                        bool isBridge = false;
-                        if (variant == 0)      isBridge = (q == -2 || q == 2);          // 赤壁双桥
-                        else if (variant == 1) isBridge = (q == 0);                     // 虎牢单关
-                        else                   isBridge = (q == -2 || q == 0 || q == 2);// 官渡三路
-
-                        if (isBridge)
-                        {
-                            kind = TileKind.Bridge;
-                            owner = Faction.None;
-                            _bridges.Add(coord);
-                        }
-                        else
+                        // 竞技场一·中原逐鹿：仅正中 (0,0) 留 1 格装饰青玉莲池（1:1 对标 Hex Warriors Arena 1），左右 8 格全线直撞！
+                        if (q == 0 && r == 0)
                         {
                             kind = TileKind.Water;
                             owner = Faction.None;
                         }
                     }
-                    else if (variant == 0 && Math.Abs(r) == 1 && (q == 0 && r == 1 || q == 0 && r == -1))
+                    else if (variant == 1)
                     {
-                        // 严格中心对称微缩江湾
-                        kind = TileKind.Water;
-                        owner = Faction.None;
+                        // 竞技场二·长坂双丘：仅左右外边缘留 3 格山丘景观，中央保留 5 格超宽正面绞杀大道！
+                        if (Math.Abs(r) <= 1 && Math.Abs(xCenter) >= 3.0f)
+                        {
+                            kind = TileKind.Water;
+                            owner = Faction.None;
+                        }
                     }
-                    else if (variant == 1 && Math.Abs(r) == 1 && Math.Abs(xCenter) > 1.85f)
+                    else
                     {
-                        kind = TileKind.Water;
-                        owner = Faction.None;
+                        // 竞技场三·赤壁浅滩：仅东侧外沿留江湾景观（对标 Hex Warriors 海岸图），中左 6~7 格宽阔陆地正面交锋！
+                        if (Math.Abs(r) <= 2 && xCenter >= 2.8f)
+                        {
+                            kind = TileKind.Water;
+                            owner = Faction.None;
+                        }
                     }
 
                     if (kind != TileKind.Water)
@@ -286,23 +280,20 @@ namespace SanGuo.Sim
 
         void PlaceStartingBases()
         {
-            // 1:1 复刻《占城大师》公平对称起手：双方各持 1 兵营 + 1 粮仓（自动连城围墙 + 暖灯笼），
-            // 开局 75 金，需深思熟虑决定先补第 2 座粮仓滚雪球、开 ?25 盲盒还是速建第 2 座兵营抢合营！
-            var pBarracks = PickNearestLand(0.4f, -5.8f, Faction.Player);
-            var pGranary = pBarracks.Neighbor(3); // W
-            if (!Grid.ContainsKey(pGranary)) pGranary = pBarracks.Neighbor(2);
+            // 双方主营严格沿中轴 x = 0 南北正对（(2,-4) vs (-2,4)），确保首波兵 11~13 秒内在中线迎头硬碰硬正面交战！
+            var pBarracks = new HexCoord(2, -4); // x = 2 + (-4)*0.5 = 0.0, z = -6.0
+            if (!Grid.ContainsKey(pBarracks)) pBarracks = PickNearestLand(0f, -6.0f, Faction.Player);
+            var pGranary = new HexCoord(2, -5);  // 正后方连城粮仓，自动生成外围石墙保护！
+            if (!Grid.ContainsKey(pGranary)) pGranary = pBarracks.Neighbor(4);
 
             var pStartBar = SpawnBuildingInternal(pBarracks, Faction.Player, BuildingKind.Barracks, UnitKind.ShuSpear, 1, false);
-            // 双方主营具备对称城主级护城耐久（2650 HP），确保挂机也不在 85 秒内瞬间暴毙，主动操作更有拉锯爽感
-            pStartBar.MaxHp = 2650f * Progress.TerritoryHpMultiplier;
+            pStartBar.MaxHp = 3700f * Progress.TerritoryHpMultiplier;
             pStartBar.Hp = pStartBar.MaxHp;
             if (Grid.ContainsKey(pGranary))
                 SpawnBuildingInternal(pGranary, Faction.Player, BuildingKind.Granary, UnitKind.ShuSpear, 1, false);
 
-            // 敌方严格中心对称开局：1 敌主城营(同等产兵) + 1 敌金矿
-            var eBarracks = Grid.ContainsKey(MirrorCoord(pBarracks)) ? MirrorCoord(pBarracks) : PickNearestLand(-0.4f, 5.8f, Faction.Enemy);
-            var eGranary = Grid.ContainsKey(MirrorCoord(pGranary)) ? MirrorCoord(pGranary) : eBarracks.Neighbor(0);
-            if (!Grid.ContainsKey(eGranary)) eGranary = eBarracks.Neighbor(5);
+            var eBarracks = Grid.ContainsKey(MirrorCoord(pBarracks)) ? MirrorCoord(pBarracks) : PickNearestLand(0f, 6.0f, Faction.Enemy);
+            var eGranary = Grid.ContainsKey(MirrorCoord(pGranary)) ? MirrorCoord(pGranary) : eBarracks.Neighbor(1);
 
             SpawnBuildingInternal(eBarracks, Faction.Enemy, BuildingKind.Citadel, UnitKind.WeiSword, 1, false);
             if (Grid.ContainsKey(eGranary) && Grid[eGranary].Building == null)
@@ -810,9 +801,9 @@ namespace SanGuo.Sim
             var cell = Grid[coord];
             var udef = GameDefs.Units[unitKind];
             float hpMult = faction == Faction.Player ? Progress.TerritoryHpMultiplier : Stage.EnemyStatMult;
-            float baseHp = kind == BuildingKind.Citadel ? 2650f
-                         : kind == BuildingKind.Granary ? 1320f
-                         : kind == BuildingKind.Tower ? 1420f
+            float baseHp = kind == BuildingKind.Citadel ? 3700f
+                         : kind == BuildingKind.Granary ? 1680f
+                         : kind == BuildingKind.Tower ? 1640f
                          : udef.BuildingHp;
 
             float interval = kind == BuildingKind.Granary ? GameDefs.GranaryCycleSec
@@ -842,9 +833,13 @@ namespace SanGuo.Sim
             if (emitEvent)
             {
                 coord.ToWorldXZ(out float wx, out float wz);
-                string lbl = kind == BuildingKind.Granary ? "粮仓"
-                           : kind == BuildingKind.Tower ? "连弩塔"
-                           : udef.Name + "营";
+                string rarPrefix = udef.Rarity == Rarity.Legendary ? "★★传奇·"
+                                 : udef.Rarity == Rarity.Epic      ? "★史诗·"
+                                 : udef.Rarity == Rarity.Rare      ? "稀有·"
+                                 : "普通·";
+                string lbl = kind == BuildingKind.Granary ? "粮仓 +2.4/秒"
+                           : kind == BuildingKind.Tower   ? "连弩塔"
+                           : rarPrefix + udef.Name;
                 Events.Add(new SimEvent
                 {
                     Kind = SimEventKind.Built,
@@ -1056,21 +1051,37 @@ namespace SanGuo.Sim
 
             HexCell chosen = null;
 
-            // (a) 优先建粮仓滚经济（除非已明显承压且兵营太少）
+            // (a) 优先在后排安全格建粮仓滚经济（像真人一样躲在兵营城墙后！）
             if (mines < targetMines && (!underPressure || barracks >= 2))
             {
-                chosen = offers.Find(c => c.EnemyOffer == SlotOfferKind.Granary50);
-                if (chosen != null)
+                HexCell bestMine = null;
+                foreach (var c in offers)
+                    if (c.EnemyOffer == SlotOfferKind.Granary50 && (bestMine == null || c.Coord.R > bestMine.Coord.R))
+                        bestMine = c;
+                if (bestMine != null)
                 {
-                    if (EnemyGold >= 50f) TryBuildAtInternal(chosen.Coord, Faction.Enemy, false);
+                    if (EnemyGold >= 50f) TryBuildAtInternal(bestMine.Coord, Faction.Enemy, false);
                     return; // 刻意等够 50 金建粮仓，呈现真实人类攒钱节奏！
                 }
+            }
+
+            // 辅助函数：挑选最靠前（最小 R、靠近中线正面压进）的槽位建兵营/防塔
+            HexCell PickFrontOffer(SlotOfferKind targetKind)
+            {
+                HexCell best = null;
+                foreach (var c in offers)
+                {
+                    if (c.EnemyOffer != targetKind) continue;
+                    if (best == null || c.Coord.R < best.Coord.R || (c.Coord.R == best.Coord.R && Math.Abs(c.Coord.Q + c.Coord.R * 0.5f) < Math.Abs(best.Coord.Q + best.Coord.R * 0.5f)))
+                        best = c;
+                }
+                return best;
             }
 
             // (b) 承压补防塔
             if (underPressure && towers < 2)
             {
-                chosen = offers.Find(c => c.EnemyOffer == SlotOfferKind.Tower50);
+                chosen = PickFrontOffer(SlotOfferKind.Tower50);
                 if (chosen != null && EnemyGold >= 50f)
                 {
                     TryBuildAtInternal(chosen.Coord, Faction.Enemy, false);
@@ -1081,7 +1092,7 @@ namespace SanGuo.Sim
             // (c) 后期（>=105s）若刷出 250 金神营且经济充裕，攒钱必买！
             if (ElapsedTime >= 105f && mines >= 3)
             {
-                var elite250 = offers.Find(c => c.EnemyOffer == SlotOfferKind.Barracks250);
+                var elite250 = PickFrontOffer(SlotOfferKind.Barracks250);
                 if (elite250 != null)
                 {
                     if (EnemyGold >= 250f) TryBuildAtInternal(elite250.Coord, Faction.Enemy, false);
@@ -1092,7 +1103,7 @@ namespace SanGuo.Sim
             // (d) 中期（>=45s）优先买 100 金精营
             if (ElapsedTime >= 45f)
             {
-                var mid100 = offers.Find(c => c.EnemyOffer == SlotOfferKind.Barracks100);
+                var mid100 = PickFrontOffer(SlotOfferKind.Barracks100);
                 if (mid100 != null)
                 {
                     if (EnemyGold >= 100f) { TryBuildAtInternal(mid100.Coord, Faction.Enemy, false); return; }
@@ -1100,10 +1111,10 @@ namespace SanGuo.Sim
                 }
             }
 
-            // (e) 常规 50 金兵营或 ?25 盲盒
-            chosen = offers.Find(c => c.EnemyOffer == SlotOfferKind.Barracks50)
-                  ?? offers.Find(c => c.EnemyOffer == SlotOfferKind.Tower50)
-                  ?? offers.Find(c => c.EnemyOffer == SlotOfferKind.Mystery25);
+            // (e) 常规 50 金兵营或 ?25 盲盒（始终向前排蛇形扩张推线！）
+            chosen = PickFrontOffer(SlotOfferKind.Barracks50)
+                  ?? PickFrontOffer(SlotOfferKind.Tower50)
+                  ?? PickFrontOffer(SlotOfferKind.Mystery25);
             if (chosen != null && EnemyGold >= GameDefs.OfferCost(chosen.EnemyOffer))
                 TryBuildAtInternal(chosen.Coord, Faction.Enemy, false);
         }
@@ -1204,14 +1215,25 @@ namespace SanGuo.Sim
                     }
                     else
                     {
-                        u.X += (dx / dist) * step * 0.65f;
-                        u.Z += (dz / dist) * step * 0.65f;
+                        // 严禁涉水踩空格！遇到中央装饰青莲池或边界水湾时，自动沿切向切入相邻实心陆地格绕行！
+                        float sideDir = (u.X >= 0.05f) ? 1f : (u.X <= -0.05f ? -1f : ((u.Id % 2 == 0) ? 1f : -1f));
+                        float sx = u.X + sideDir * step * 0.92f;
+                        float sz = u.Z + Math.Sign(dz) * step * 0.35f;
+                        if (Grid.ContainsKey(HexCoord.FromWorldXZ(sx, sz)))
+                        {
+                            u.X = sx;
+                            u.Z = sz;
+                        }
+                        else if (Grid.ContainsKey(HexCoord.FromWorldXZ(sx, u.Z)))
+                        {
+                            u.X = sx;
+                        }
                     }
                     float moved = (float)Math.Sqrt((u.X - oldX) * (u.X - oldX) + (u.Z - oldZ) * (u.Z - oldZ));
                     u.IsMoving = moved > 0.0005f;
                     u.FacingX = Math.Abs(dx) > 0.06f ? (dx >= 0f ? 1f : -1f) : u.FacingX;
-                    // 每走 0.65 世界格完成 1 个 4 帧迈步循环（步态自然扎实！）
-                    u.WalkPhase += moved * 6.2f;
+                    // 每走 1.0 世界格推进 7.8 帧（完美匹配 8 帧 Veo 丝滑步态循环，彻底告别滑步与顿挫！）
+                    u.WalkPhase += moved * 7.8f;
                 }
                 else
                 {
@@ -1263,39 +1285,30 @@ namespace SanGuo.Sim
 
         void ComputeWaypoint(UnitState u, out float tx, out float tz)
         {
-            UnitState nearEnemy = FindNearestEnemyUnit(u.X, u.Z, u.Faction, 2.4f);
-            if (nearEnemy != null && Math.Sign(nearEnemy.Z) == Math.Sign(u.Z))
+            // v0.3.0 正面会战寻路：取消跨中线 Z 符号隔离限制，4.6 格内只要有敌军立刻主动迎头冲锋接战！
+            UnitState nearEnemy = FindNearestEnemyUnit(u.X, u.Z, u.Faction, 4.6f);
+            if (nearEnemy != null)
             {
                 tx = nearEnemy.X;
                 tz = nearEnemy.Z;
                 return;
             }
 
-            bool needCross = (u.Faction == Faction.Player && u.Z < -0.55f)
-                          || (u.Faction == Faction.Enemy && u.Z > 0.55f);
-            if (needCross && _bridges.Count > 0)
-            {
-                HexCoord bestBridge = _bridges[0];
-                float bestD = float.MaxValue;
-                for (int i = 0; i < _bridges.Count; i++)
-                {
-                    _bridges[i].ToWorldXZ(out float bx, out float bz);
-                    float d = (bx - u.X) * (bx - u.X) + (bz - u.Z) * (bz - u.Z);
-                    if (d < bestD) { bestD = d; bestBridge = _bridges[i]; }
-                }
-                bestBridge.ToWorldXZ(out tx, out tz);
-                tz += (u.Faction == Faction.Player ? 0.65f : -0.65f);
-                return;
-            }
-
+            // 无近距敌兵时，沿开放六边形平川直扑最近敌方建筑（绕开正中 1 格装饰青莲池）
             BuildingState b = FindNearestEnemyBuilding(u.X, u.Z, u.Faction, 999f);
             if (b != null)
             {
                 b.Coord.ToWorldXZ(out tx, out tz);
+                // 若直连路径正穿过 (0,0) 单格莲池，顺滑沿偏侧 1.5 格绕行合围
+                if (Stage.MapVariant == 0 && Math.Abs(u.X) < 0.85f && Math.Abs(tx) < 0.85f && Math.Sign(u.Z) != Math.Sign(tz) && Math.Abs(u.Z) < 2.4f)
+                {
+                    tx = (u.Id % 2 == 0) ? 1.75f : -1.75f;
+                    tz = 0f;
+                }
                 return;
             }
             tx = 0f;
-            tz = u.Faction == Faction.Player ? 6f : -6f;
+            tz = u.Faction == Faction.Player ? 8f : -8f;
         }
 
         bool IsBuildingWalled(BuildingState b)

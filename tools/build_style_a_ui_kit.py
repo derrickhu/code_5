@@ -1,0 +1,446 @@
+#!/usr/bin/env python3
+"""《三国占城令》v0.3.0 Style A「瓷玉描金 · 紫檀云纹」4× 超采样 9-Slice 商业 UI 套件生成器。
+严格遵循工作室 ui-craft-9slice-kit.md 标准：
+- 全套 21 件标准美术 UI 皮肤（杜绝任何代码裸画纯色矩形！）
+- 4× 超采样绘制 + LANCZOS 抗锯齿降采样 + 精准 9-Slice 安全切边（所有高光/纹理均水平均匀，拉伸零接缝）
+- 输出目录：Assets/Resources/Art/UI/
+- 同步生成深浅双底目检拼板 /tmp/zcds_ui_kit_qa.jpg
+"""
+from __future__ import annotations
+import math
+import pathlib
+from PIL import Image, ImageDraw, ImageFilter
+
+ROOT = pathlib.Path("/Users/huyi/dk_proj/code_5")
+UI_DIR = ROOT / "Assets" / "Resources" / "Art" / "UI"
+UI_DIR.mkdir(parents=True, exist_ok=True)
+SS = 4  # 4x supersampling
+
+
+def lerp_col(c1, c2, t):
+    t = max(0.0, min(1.0, t))
+    return tuple(int(round(a + (b - a) * t)) for a, b in zip(c1, c2))
+
+
+def make_vgrad(w, h, stops):
+    """Vertical multi-stop gradient RGBA image (horizontally uniform -> 100% seamless 9-slice!)."""
+    im = Image.new("RGBA", (1, h))
+    px = im.load()
+    for y in range(h):
+        t = y / max(1, h - 1)
+        col = stops[-1][1]
+        for i in range(len(stops) - 1):
+            t0, c0 = stops[i]
+            t1, c1 = stops[i + 1]
+            if t0 <= t <= t1:
+                u = (t - t0) / max(1e-6, t1 - t0)
+                col = lerp_col(c0, c1, u)
+                break
+        px[0, y] = col
+    return im.resize((w, h), Image.Resampling.NEAREST)
+
+
+def rr_mask(w, h, r, box=None):
+    m = Image.new("L", (w, h), 0)
+    d = ImageDraw.Draw(m)
+    b = box if box is not None else (0, 0, w - 1, h - 1)
+    d.rounded_rectangle(b, radius=r, fill=255)
+    return m
+
+
+def composite_grad(canvas, box, radius, stops):
+    w, h = canvas.size
+    x0, y0, x1, y1 = box
+    bw, bh = max(1, x1 - x0 + 1), max(1, y1 - y0 + 1)
+    grad = make_vgrad(bw, bh, stops)
+    m = rr_mask(bw, bh, radius)
+    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    layer.paste(grad, (x0, y0), m)
+    return Image.alpha_composite(canvas, layer)
+
+
+def save_down(im: Image.Image, name: str, w: int, h: int) -> Image.Image:
+    out = im.resize((w, h), Image.Resampling.LANCZOS)
+    out.save(UI_DIR / f"{name}.png", optimize=True)
+    return out
+
+
+def build_bevel_button(name: str, w: int, h: int, r: int,
+                       outline_col, lip_top, lip_bot,
+                       face_stops, inner_rim_col, gloss_alpha=68):
+    """3D glazed porcelain beveled button (horizontally uniform sheen for seamless 9-slice)."""
+    W, H, R = w * SS, h * SS, r * SS
+    pad = (2 if h <= 44 else 4) * SS
+    lip = (2 if h <= 44 else (6 if h <= 72 else 10)) * SS
+    out_w = (2 if h <= 44 else 4) * SS
+
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    # Soft drop shadow
+    if h > 44:
+        sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(sh).rounded_rectangle([pad, pad + 6 * SS, W - pad - 1, H - 2 * SS], radius=R, fill=(8, 12, 12, 115))
+        sh = sh.filter(ImageFilter.GaussianBlur(3.2 * SS))
+        im = Image.alpha_composite(im, sh)
+
+    # Outer dark glaze border
+    im = composite_grad(im, (pad, pad, W - pad - 1, H - pad - 1), R, [(0.0, outline_col), (1.0, outline_col)])
+    # 3D bottom thick lip
+    im = composite_grad(im, (pad + out_w, pad + out_w, W - pad - out_w - 1, H - pad - out_w - 1), max(4, R - out_w),
+                        [(0.0, lip_top), (1.0, lip_bot)])
+    # Raised top face
+    fx0, fy0 = pad + out_w, pad + out_w
+    fx1, fy1 = W - pad - out_w - 1, H - pad - out_w - lip - 1
+    fr = max(4, R - out_w)
+    im = composite_grad(im, (fx0, fy0, fx1, fy1), fr, face_stops)
+
+    # Top horizontal ceramic glass-varnish sheen (strictly horizontal -> zero 9-slice seam!)
+    fh = fy1 - fy0 + 1
+    sh_y1 = fy0 + max(2 * SS, int(fh * 0.44))
+    if gloss_alpha > 0 and sh_y1 > fy0 + 3 * SS:
+        im = composite_grad(im, (fx0 + 3 * SS, fy0 + 2 * SS, fx1 - 3 * SS, sh_y1), max(2, fr - 3 * SS),
+                            [(0.0, (255, 252, 236, gloss_alpha)), (0.75, (255, 250, 228, int(gloss_alpha * 0.25))), (1.0, (255, 250, 228, 0))])
+
+    # Crisp fine inner gilded/porcelain rim line
+    if fy1 - fy0 > 8 * SS:
+        rim = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        ImageDraw.Draw(rim).rounded_rectangle([fx0 + 3 * SS, fy0 + 3 * SS, fx1 - 3 * SS, fy1 - 3 * SS],
+                                              radius=max(4, fr - 3 * SS), outline=inner_rim_col, width=2 * SS)
+        im = Image.alpha_composite(im, rim)
+
+    # Twin ceramic specular pills in top-left corner (strictly inside left 48px corner slice!)
+    if h >= 72:
+        spec = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(spec)
+        sd.ellipse([fx0 + 11 * SS, fy0 + 7 * SS, fx0 + 25 * SS, fy0 + 14 * SS], fill=(255, 255, 245, 130))
+        sd.ellipse([fx0 + 28 * SS, fy0 + 7 * SS, fx0 + 34 * SS, fy0 + 12 * SS], fill=(255, 255, 245, 95))
+        spec = spec.filter(ImageFilter.GaussianBlur(0.8 * SS))
+        im = Image.alpha_composite(im, spec)
+
+    return save_down(im, name, w, h)
+
+
+def build_panel_modal(name: str, w: int, h: int, r: int,
+                      outer_top, outer_bot, inner_top, inner_bot,
+                      gold_hi, gold_lo, draw_corners=True):
+    """Double-framed carved rosewood & brushed antique-gold modal/dock panel."""
+    W, H, R = w * SS, h * SS, r * SS
+    pad = 6 * SS
+    frame_t = 12 * SS
+
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    # Deep ambient drop shadow
+    sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ImageDraw.Draw(sh).rounded_rectangle([pad, pad + 5 * SS, W - pad - 1, H - 1], radius=R, fill=(4, 8, 8, 150))
+    sh = sh.filter(ImageFilter.GaussianBlur(4.0 * SS))
+    im = Image.alpha_composite(im, sh)
+
+    # Outer dark outline + carved rosewood/bronze lip
+    im = composite_grad(im, (pad, pad, W - pad - 1, H - pad - 1), R, [(0.0, (24, 14, 10, 255)), (1.0, (14, 8, 6, 255))])
+    im = composite_grad(im, (pad + 3 * SS, pad + 3 * SS, W - pad - 4 * SS, H - pad - 4 * SS), R - 3 * SS,
+                        [(0.0, gold_hi), (0.35, gold_lo), (0.7, (146, 108, 46, 255)), (1.0, (98, 70, 28, 255))])
+
+    # Main carved rosewood lacquer frame
+    m0 = pad + 8 * SS
+    im = composite_grad(im, (m0, m0, W - m0 - 1, H - m0 - 1), R - 8 * SS,
+                        [(0.0, outer_top), (0.5, lerp_col(outer_top, outer_bot, 0.45)), (1.0, outer_bot)])
+
+    # Recessed inner well with fine inner gold filigree border
+    i0 = pad + frame_t + 6 * SS
+    im = composite_grad(im, (i0 - 2 * SS, i0 - 2 * SS, W - i0 + 1 * SS, H - i0 + 1 * SS), R - 14 * SS,
+                        [(0.0, (238, 204, 118, 195)), (1.0, (148, 110, 48, 180))])
+    im = composite_grad(im, (i0, i0, W - i0 - 1, H - i0 - 1), max(6, R - 16 * SS),
+                        [(0.0, inner_top), (0.55, lerp_col(inner_top, inner_bot, 0.5)), (1.0, inner_bot)])
+
+    # Top subtle skylight sheen inside inner well
+    im = composite_grad(im, (i0 + 4 * SS, i0 + 2 * SS, W - i0 - 5 * SS, i0 + 26 * SS), max(4, R - 20 * SS),
+                        [(0.0, (255, 236, 188, 36)), (1.0, (255, 236, 188, 0))])
+
+    # Four carved Chinese fretwork corner brackets (strictly inside 76px 9-slice corner margins!)
+    if draw_corners:
+        ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(ov)
+        c_off = i0 + 8 * SS
+        arm = 24 * SS
+        lw = 3 * SS
+        col_g = (232, 194, 106, 220)
+        corners = [
+            (c_off, c_off, 1, 1),
+            (W - 1 - c_off, c_off, -1, 1),
+            (c_off, H - 1 - c_off, 1, -1),
+            (W - 1 - c_off, H - 1 - c_off, -1, -1),
+        ]
+        for cx, cy, sx, sy in corners:
+            d.line([(cx, cy + sy * arm), (cx, cy), (cx + sx * arm, cy)], fill=col_g, width=lw)
+            d.ellipse([cx + sx * 6 * SS - 3 * SS, cy + sy * 6 * SS - 3 * SS,
+                       cx + sx * 6 * SS + 3 * SS, cy + sy * 6 * SS + 3 * SS], fill=(248, 218, 134, 240))
+        im = Image.alpha_composite(im, ov)
+
+    return save_down(im, name, w, h)
+
+
+def build_ribbon_banner(name: str, w: int, h: int):
+    """Imperial Three Kingdoms folded swallowtail ribbon title banner (border L=156, R=156)."""
+    W, H = w * SS, h * SS
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+
+    # Left & Right folded crimson-bronze swallowtail wings (inside 0..140 and w-140..w)
+    wing_top = 26 * SS
+    wing_bot = H - 14 * SS
+    wing_mid = (wing_top + wing_bot) // 2
+    l_poly = [(18 * SS, wing_top), (138 * SS, wing_top), (138 * SS, wing_bot), (18 * SS, wing_bot), (52 * SS, wing_mid)]
+    r_poly = [(W - 18 * SS, wing_top), (W - 138 * SS, wing_top), (W - 138 * SS, wing_bot), (W - 18 * SS, wing_bot), (W - 52 * SS, wing_mid)]
+    d.polygon(l_poly, fill=(138, 42, 30, 255), outline=(44, 16, 12, 255))
+    d.polygon(r_poly, fill=(138, 42, 30, 255), outline=(44, 16, 12, 255))
+
+    # Inner gold trim on wings
+    d.line([(34 * SS, wing_top + 10 * SS), (126 * SS, wing_top + 10 * SS)], fill=(230, 186, 92, 210), width=3 * SS)
+    d.line([(34 * SS, wing_bot - 10 * SS), (126 * SS, wing_bot - 10 * SS)], fill=(230, 186, 92, 210), width=3 * SS)
+    d.line([(W - 34 * SS, wing_top + 10 * SS), (W - 126 * SS, wing_top + 10 * SS)], fill=(230, 186, 92, 210), width=3 * SS)
+    d.line([(W - 34 * SS, wing_bot - 10 * SS), (W - 126 * SS, wing_bot - 10 * SS)], fill=(230, 186, 92, 210), width=3 * SS)
+
+    # Dark fold triangles under center plaque
+    d.polygon([(112 * SS, H - 22 * SS), (144 * SS, H - 22 * SS), (144 * SS, H - 8 * SS)], fill=(58, 18, 12, 255))
+    d.polygon([(W - 112 * SS, H - 22 * SS), (W - 144 * SS, H - 22 * SS), (W - 144 * SS, H - 8 * SS)], fill=(58, 18, 12, 255))
+
+    # Central imperial plaque (x = 96 .. W-96, y = 8 .. H-20)
+    px0, py0, px1, py1 = 96 * SS, 8 * SS, W - 96 * SS, H - 22 * SS
+    im = composite_grad(im, (px0, py0, px1, py1), 24 * SS, [(0.0, (42, 22, 12, 255)), (1.0, (24, 12, 8, 255))])
+    im = composite_grad(im, (px0 + 4 * SS, py0 + 4 * SS, px1 - 4 * SS, py1 - 4 * SS), 20 * SS,
+                        [(0.0, (248, 216, 124, 255)), (0.5, (206, 158, 66, 255)), (1.0, (144, 102, 36, 255))])
+    im = composite_grad(im, (px0 + 10 * SS, py0 + 10 * SS, px1 - 10 * SS, py1 - 10 * SS), 16 * SS,
+                        [(0.0, (112, 52, 32, 255)), (0.45, (74, 34, 22, 255)), (1.0, (46, 22, 16, 255))])
+    # Horizontal top sheen
+    im = composite_grad(im, (px0 + 14 * SS, py0 + 12 * SS, px1 - 14 * SS, py0 + 44 * SS), 12 * SS,
+                        [(0.0, (255, 232, 178, 52)), (1.0, (255, 232, 178, 0))])
+
+    # Shoulder gold pearl rivets (strictly inside L/R slice margins!)
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    od = ImageDraw.Draw(ov)
+    my = (py0 + py1) // 2
+    for rx in (px0 + 26 * SS, px1 - 26 * SS):
+        od.ellipse([rx - 8 * SS, my - 8 * SS, rx + 8 * SS, my + 8 * SS], fill=(246, 210, 114, 255), outline=(72, 42, 14, 255), width=2 * SS)
+        od.ellipse([rx - 4 * SS, my - 5 * SS, rx, my - 1 * SS], fill=(255, 250, 226, 230))
+    im = Image.alpha_composite(im, ov)
+    return save_down(im, name, w, h)
+
+
+def build_ult_medallion(name: str, size: int, ready: bool):
+    """Sculpted circular bronze/gold scalloped Fire Ship ultimate medallion."""
+    S = size * SS
+    cx, cy = S // 2, S // 2
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+
+    # Drop shadow
+    sh = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ImageDraw.Draw(sh).ellipse([12 * SS, 16 * SS, S - 12 * SS, S - 8 * SS], fill=(8, 10, 10, 160))
+    sh = sh.filter(ImageFilter.GaussianBlur(5 * SS))
+    im = Image.alpha_composite(im, sh)
+
+    # Scalloped bronze/gold lotus gear rim (16 notches)
+    rim = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    rd = ImageDraw.Draw(rim)
+    r_out = int(S * 0.455)
+    r_in = int(S * 0.422)
+    pts = []
+    for i in range(64):
+        ang = i * (2 * math.pi / 64)
+        rad = r_out if (i % 4 in (0, 1)) else r_in
+        pts.append((cx + math.cos(ang) * rad, cy + math.sin(ang) * rad))
+    ring_col = (242, 194, 72, 255) if ready else (152, 128, 86, 255)
+    rd.polygon(pts, fill=ring_col, outline=(42, 22, 12, 255))
+    im = Image.alpha_composite(im, rim)
+
+    # Inner metallic bezel ring
+    b1 = int(S * 0.415)
+    im = composite_grad(im, (cx - b1, cy - b1, cx + b1, cy + b1), b1,
+                        [(0.0, (255, 232, 148, 255) if ready else (196, 174, 130, 255)),
+                         (0.5, (214, 152, 48, 255) if ready else (126, 106, 76, 255)),
+                         (1.0, (132, 74, 20, 255) if ready else (74, 60, 44, 255))])
+
+    # Core enamel medallion face
+    b2 = int(S * 0.362)
+    face = [(0.0, (238, 108, 42, 255)), (0.55, (192, 54, 24, 255)), (1.0, (124, 26, 14, 255))] if ready \
+        else [(0.0, (62, 46, 38, 255)), (0.55, (42, 32, 28, 255)), (1.0, (26, 20, 18, 255))]
+    im = composite_grad(im, (cx - b2, cy - b2, cx + b2, cy + b2), b2, face)
+
+    # Top glass dome sheen
+    b3 = int(S * 0.30)
+    im = composite_grad(im, (cx - b3, cy - b2 + 6 * SS, cx + b3, cy - 2 * SS), b3,
+                        [(0.0, (255, 244, 206, 98 if ready else 42)), (1.0, (255, 244, 206, 0))])
+
+    # Fine inner gold ring
+    ov = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    ImageDraw.Draw(ov).ellipse([cx - b2 + 4 * SS, cy - b2 + 4 * SS, cx + b2 - 4 * SS, cy + b2 - 4 * SS],
+                               outline=(252, 218, 120, 230 if ready else 120), width=3 * SS)
+    im = Image.alpha_composite(im, ov)
+    return save_down(im, name, size, size)
+
+
+def build_close_btn(name: str, size: int):
+    S = size * SS
+    im = build_ult_medallion(name, size, ready=True)
+    # Re-render cleaner crimson ceramic close button with crisp white/gold X
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    cx, cy = S // 2, S // 2
+    r = int(S * 0.44)
+    im = composite_grad(im, (cx - r, cy - r, cx + r, cy + r), r, [(0.0, (54, 18, 14, 255)), (1.0, (34, 10, 8, 255))])
+    r2 = int(S * 0.40)
+    im = composite_grad(im, (cx - r2, cy - r2, cx + r2, cy + r2), r2, [(0.0, (242, 202, 110, 255)), (1.0, (152, 104, 38, 255))])
+    r3 = int(S * 0.34)
+    im = composite_grad(im, (cx - r3, cy - r3, cx + r3, cy + r3), r3, [(0.0, (218, 72, 54, 255)), (1.0, (148, 34, 24, 255))])
+    d = ImageDraw.Draw(im)
+    arm = int(S * 0.16)
+    d.line([(cx - arm, cy - arm), (cx + arm, cy + arm)], fill=(255, 246, 224, 255), width=10 * SS)
+    d.line([(cx + arm, cy - arm), (cx - arm, cy + arm)], fill=(255, 246, 224, 255), width=10 * SS)
+    return save_down(im, name, size, size)
+
+
+def build_prod_ring(name: str, size: int):
+    """Crisp circular white ring for Radial360 production progress indicator around buildings."""
+    S = size * SS
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    pad = 8 * SS
+    d.ellipse([pad, pad, S - pad - 1, S - pad - 1], outline=(255, 255, 255, 255), width=14 * SS)
+    return save_down(im, name, size, size)
+
+
+def main():
+    items = []
+
+    # 1. Modal & Dock Panels
+    items.append(("ui_panel_modal", build_panel_modal(
+        "ui_panel_modal", 384, 448, 34,
+        outer_top=(82, 50, 32, 250), outer_bot=(48, 28, 18, 252),
+        inner_top=(60, 38, 26, 248), inner_bot=(38, 22, 16, 250),
+        gold_hi=(246, 212, 124, 255), gold_lo=(196, 152, 68, 255), draw_corners=True
+    )))
+    items.append(("ui_panel_lobby_dock", build_panel_modal(
+        "ui_panel_lobby_dock", 448, 256, 30,
+        outer_top=(74, 46, 30, 248), outer_bot=(40, 24, 16, 252),
+        inner_top=(46, 32, 24, 244), inner_bot=(28, 20, 16, 248),
+        gold_hi=(244, 208, 118, 255), gold_lo=(184, 142, 62, 255), draw_corners=True
+    )))
+    items.append(("ui_hud_topbar", build_panel_modal(
+        "ui_hud_topbar", 512, 128, 22,
+        outer_top=(78, 48, 30, 246), outer_bot=(46, 28, 18, 250),
+        inner_top=(52, 34, 24, 242), inner_bot=(34, 22, 16, 246),
+        gold_hi=(244, 210, 120, 255), gold_lo=(186, 144, 62, 255), draw_corners=False
+    )))
+    items.append(("ui_banner_ribbon", build_ribbon_banner("ui_banner_ribbon", 640, 144)))
+
+    # 2. 4 Tactile 3D Porcelain Glazed Buttons
+    items.append(("ui_btn_jade", build_bevel_button(
+        "ui_btn_jade", 280, 116, 24,
+        outline_col=(14, 48, 36, 255), lip_top=(24, 108, 74, 255), lip_bot=(16, 76, 52, 255),
+        face_stops=[(0.0, (72, 208, 146, 255)), (0.48, (40, 166, 112, 255)), (1.0, (28, 128, 86, 255))],
+        inner_rim_col=(198, 250, 224, 185), gloss_alpha=76
+    )))
+    items.append(("ui_btn_gold", build_bevel_button(
+        "ui_btn_gold", 280, 116, 24,
+        outline_col=(62, 34, 10, 255), lip_top=(176, 108, 22, 255), lip_bot=(126, 72, 12, 255),
+        face_stops=[(0.0, (254, 218, 104, 255)), (0.50, (232, 168, 44, 255)), (1.0, (194, 126, 24, 255))],
+        inner_rim_col=(255, 244, 190, 205), gloss_alpha=86
+    )))
+    items.append(("ui_btn_slate", build_bevel_button(
+        "ui_btn_slate", 240, 104, 20,
+        outline_col=(16, 36, 34, 255), lip_top=(26, 64, 58, 255), lip_bot=(18, 44, 40, 255),
+        face_stops=[(0.0, (64, 126, 114, 255)), (0.52, (42, 92, 84, 255)), (1.0, (30, 70, 64, 255))],
+        inner_rim_col=(172, 222, 208, 160), gloss_alpha=56
+    )))
+    items.append(("ui_btn_crimson", build_bevel_button(
+        "ui_btn_crimson", 240, 104, 20,
+        outline_col=(54, 14, 12, 255), lip_top=(132, 36, 26, 255), lip_bot=(92, 22, 16, 255),
+        face_stops=[(0.0, (226, 86, 62, 255)), (0.52, (186, 54, 38, 255)), (1.0, (144, 36, 26, 255))],
+        inner_rim_col=(252, 198, 174, 175), gloss_alpha=68
+    )))
+
+    # 3. 4 Tactile Cards (Arena, Stratagem, VS Duel, Leaderboard)
+    items.append(("ui_card_jade", build_bevel_button(
+        "ui_card_jade", 288, 168, 22,
+        outline_col=(16, 46, 38, 255), lip_top=(24, 72, 58, 255), lip_bot=(16, 52, 42, 255),
+        face_stops=[(0.0, (54, 116, 98, 248)), (0.55, (38, 88, 74, 248)), (1.0, (28, 68, 58, 250))],
+        inner_rim_col=(146, 232, 194, 195), gloss_alpha=38
+    )))
+    items.append(("ui_card_mahogany", build_bevel_button(
+        "ui_card_mahogany", 288, 168, 22,
+        outline_col=(28, 16, 12, 255), lip_top=(46, 28, 18, 255), lip_bot=(30, 18, 12, 255),
+        face_stops=[(0.0, (86, 54, 38, 248)), (0.55, (64, 40, 28, 248)), (1.0, (48, 30, 20, 250))],
+        inner_rim_col=(196, 156, 98, 155), gloss_alpha=32
+    )))
+    items.append(("ui_card_gold", build_bevel_button(
+        "ui_card_gold", 288, 168, 22,
+        outline_col=(52, 28, 10, 255), lip_top=(110, 68, 22, 255), lip_bot=(76, 44, 14, 255),
+        face_stops=[(0.0, (124, 78, 32, 250)), (0.55, (92, 56, 22, 250)), (1.0, (68, 40, 16, 252))],
+        inner_rim_col=(250, 214, 116, 220), gloss_alpha=46
+    )))
+    items.append(("ui_card_crimson", build_bevel_button(
+        "ui_card_crimson", 288, 168, 22,
+        outline_col=(48, 14, 12, 255), lip_top=(74, 24, 18, 255), lip_bot=(52, 16, 12, 255),
+        face_stops=[(0.0, (118, 44, 34, 250)), (0.55, (90, 32, 24, 250)), (1.0, (68, 22, 18, 252))],
+        inner_rim_col=(236, 124, 96, 200), gloss_alpha=38
+    )))
+
+    # 4. Gold Purse Pill, Status Tag Pill & Recessed Progress Bars
+    items.append(("ui_pill_gold", build_bevel_button(
+        "ui_pill_gold", 280, 108, 22,
+        outline_col=(36, 20, 10, 255), lip_top=(94, 62, 24, 255), lip_bot=(60, 38, 14, 255),
+        face_stops=[(0.0, (82, 52, 32, 250)), (0.55, (58, 36, 22, 250)), (1.0, (42, 26, 16, 252))],
+        inner_rim_col=(244, 206, 108, 225), gloss_alpha=42
+    )))
+    items.append(("ui_pill_tag", build_bevel_button(
+        "ui_pill_tag", 220, 68, 28,
+        outline_col=(14, 34, 32, 255), lip_top=(22, 54, 50, 255), lip_bot=(14, 38, 36, 255),
+        face_stops=[(0.0, (42, 86, 78, 240)), (1.0, (24, 56, 52, 244))],
+        inner_rim_col=(168, 220, 202, 175), gloss_alpha=36
+    )))
+    items.append(("ui_bar_track", build_bevel_button(
+        "ui_bar_track", 256, 36, 16,
+        outline_col=(18, 14, 12, 255), lip_top=(28, 22, 18, 255), lip_bot=(24, 18, 14, 255),
+        face_stops=[(0.0, (26, 20, 16, 255)), (1.0, (44, 34, 26, 255))],
+        inner_rim_col=(136, 108, 66, 140), gloss_alpha=0
+    )))
+    items.append(("ui_bar_fill_jade", build_bevel_button(
+        "ui_bar_fill_jade", 256, 32, 14,
+        outline_col=(16, 64, 44, 255), lip_top=(26, 122, 80, 255), lip_bot=(20, 92, 60, 255),
+        face_stops=[(0.0, (98, 236, 168, 255)), (0.5, (48, 192, 124, 255)), (1.0, (32, 148, 94, 255))],
+        inner_rim_col=(214, 255, 234, 180), gloss_alpha=90
+    )))
+    items.append(("ui_bar_fill_crimson", build_bevel_button(
+        "ui_bar_fill_crimson", 256, 32, 14,
+        outline_col=(68, 18, 14, 255), lip_top=(148, 42, 30, 255), lip_bot=(108, 26, 18, 255),
+        face_stops=[(0.0, (246, 114, 82, 255)), (0.5, (214, 68, 48, 255)), (1.0, (166, 42, 30, 255))],
+        inner_rim_col=(255, 206, 186, 175), gloss_alpha=82
+    )))
+
+    # 5. Medallions, Close Button & Circular Production Ring
+    items.append(("ui_ult_medallion", build_ult_medallion("ui_ult_medallion", 224, ready=False)))
+    items.append(("ui_ult_medallion_ready", build_ult_medallion("ui_ult_medallion_ready", 224, ready=True)))
+    items.append(("ui_btn_close", build_close_btn("ui_btn_close", 112)))
+    items.append(("ui_prod_ring", build_prod_ring("ui_prod_ring", 128)))
+
+    # Build QA contact sheet
+    total_kb = sum((UI_DIR / f"{n}.png").stat().st_size for n, _ in items) // 1024
+    cols = 4
+    cw, ch = 320, 185
+    rows = math.ceil(len(items) / cols)
+    qa = Image.new("RGB", (cols * cw + 24, rows * ch + 56), (26, 40, 38))
+    dr = ImageDraw.Draw(qa)
+    dr.text((16, 14), f"Style A 9-Slice Commercial UI Kit ({len(items)} pcs, {total_kb} KB total)", fill=(246, 212, 112))
+    for i, (n, im) in enumerate(items):
+        r, c = divmod(i, cols)
+        x0, y0 = 12 + c * cw, 48 + r * ch
+        bg = (42, 62, 58) if (r + c) % 2 == 0 else (124, 154, 142)
+        dr.rectangle([x0 + 4, y0 + 4, x0 + cw - 8, y0 + ch - 28], fill=bg)
+        sc = min((cw - 24) / im.width, (ch - 44) / im.height, 1.0)
+        nw, nh = max(1, int(im.width * sc)), max(1, int(im.height * sc))
+        sm = im.resize((nw, nh), Image.Resampling.LANCZOS)
+        qa.paste(sm, (x0 + (cw - nw) // 2, y0 + 8 + (ch - 40 - nh) // 2), sm)
+        dr.text((x0 + 8, y0 + ch - 24), f"{n} ({im.width}x{im.height})", fill=(235, 240, 232))
+    qa.save("/tmp/zcds_ui_kit_qa.jpg", quality=92)
+    print(f"[DONE] Built {len(items)} Style A 9-slice UI assets ({total_kb} KB) -> {UI_DIR}")
+
+
+if __name__ == "__main__":
+    main()

@@ -7,10 +7,10 @@ using UnityEngine.UI;
 namespace SanGuo.Game
 {
     /// <summary>
-    /// 《三国占城令》v0.2.0 联机 PvP 专属界面分部类（保持主 HUD 单文件精炼）：
-    /// 1. 联机匹配雷达 & VS 对手名片揭示界面（1:1 复刻《占城大师》PVP 仪式感）；
-    /// 2. 4 位好友房号实时约战面板（纯触控数字键盘，微信真机免弹输入法）；
-    /// 3. 云端实时天下战榜（CloudBase 天梯奖杯前 10 强）。
+    /// 《三国占城令》v0.3.0 联机 PvP 专属界面分部类（全面接入 Style A 9-Slice 美术套件 + 定制瓷玉图标）：
+    /// 1. 联机匹配雷达 & VS 对手名片揭示界面（折耳缎带顶匾 + 朱砂敌卡 + 剑戟 VS 徽章 + 青瓷我卡）；
+    /// 2. 4 位好友房号实时约战面板（立体 3D 触控数字键盘 + 虎符图标 + 陶瓷关闭钮）；
+    /// 3. 云端实时九州战榜（瓷玉奖杯 + 鎏金前三强排位卡 + 陶瓷关闭钮）。
     /// </summary>
     public sealed partial class DioramaHudView
     {
@@ -49,7 +49,7 @@ namespace SanGuo.Game
             _matchModal.SetActive(true);
             _mmVsGroup.SetActive(false);
             _mmCancelBtn.gameObject.SetActive(true);
-            _mmTitleTxt.text = string.IsNullOrEmpty(roomCode) ? "联网匹配对手" : $"好友房号：{roomCode}";
+            _mmTitleTxt.text = string.IsNullOrEmpty(roomCode) ? "联网匹配对手" : $"房号：{roomCode}";
             _mmStatusTxt.text = statusLine;
         }
 
@@ -86,13 +86,13 @@ namespace SanGuo.Game
             for (int i = 0; i < _lbRows.Count; i++)
             {
                 bool has = entries != null && i < entries.Count;
-                _lbRows[i].gameObject.SetActive(has);
+                _lbRows[i].transform.parent.gameObject.SetActive(has);
                 if (!has) continue;
                 var e = entries[i];
                 bool isMe = !string.IsNullOrEmpty(myUid) && e.uid == myUid;
                 string prefix = i == 0 ? "第1名" : (i == 1 ? "第2名" : (i == 2 ? "第3名" : $"第{i + 1}名"));
                 _lbRows[i].text = $"{prefix}   {e.nickName}   ·   {e.rankName}   ·   {e.trophies}杯   ({e.wins}胜)";
-                _lbRows[i].color = isMe ? ColGoldTrim : (i < 3 ? new Color(0.62f, 0.96f, 0.80f, 1f) : ColCreamText);
+                _lbRows[i].color = isMe ? ColGoldTrim : (i < 3 ? new Color(0.98f, 0.94f, 0.72f, 1f) : ColCreamText);
             }
         }
 
@@ -108,57 +108,61 @@ namespace SanGuo.Game
             var mrt = _matchModal.GetComponent<RectTransform>();
             StretchModalBackdrop(mrt);
 
-            var box = MakeRoundedBox("MmBox", mrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(940, 820), ColMahogany);
-            AddBorderOutline(box.gameObject, ColGoldTrim);
+            var box = MakeSlicedBox("MmBox", mrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(952, 836), "ui_panel_modal");
 
-            _mmTitleTxt = MakeText("MmTitle", box, "联网匹配对手", _brushFont, 68, ColGoldTrim, TextAnchor.MiddleCenter);
-            _mmTitleTxt.rectTransform.anchoredPosition = new Vector2(0, 316);
-            _mmTitleTxt.rectTransform.sizeDelta = new Vector2(860, 92);
+            var hdrRibbon = MakeSlicedBox("MmRibbon", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, 34), new Vector2(812, 128), "ui_banner_ribbon");
+            _mmTitleTxt = MakeText("MmTitle", hdrRibbon, "联网匹配对手", _brushFont, 58, ColGoldTrim, TextAnchor.MiddleCenter);
+            _mmTitleTxt.rectTransform.anchoredPosition = new Vector2(0, 8);
+            _mmTitleTxt.rectTransform.sizeDelta = new Vector2(580, 84);
+            AddShadowOutline(_mmTitleTxt.gameObject, new Color(0.08f, 0.03f, 0.02f, 0.95f));
 
             _mmStatusTxt = MakeText("MmStatus", box, "正在连接云端天梯服务器…", _heavyFont, 28, ColCreamText, TextAnchor.MiddleCenter);
-            _mmStatusTxt.rectTransform.anchoredPosition = new Vector2(0, 224);
-            _mmStatusTxt.rectTransform.sizeDelta = new Vector2(860, 48);
+            _mmStatusTxt.rectTransform.anchoredPosition = new Vector2(0, 272);
+            _mmStatusTxt.rectTransform.sizeDelta = new Vector2(840, 48);
 
-            // VS 对手名片揭示层
             _mmVsGroup = new GameObject("VsGroup");
             _mmVsGroup.transform.SetParent(box, false);
             var vrt = _mmVsGroup.AddComponent<RectTransform>();
             StretchFull(vrt);
 
-            var oppCard = MakeRoundedBox("OppCard", vrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 96), new Vector2(820, 152), new Color(0.32f, 0.13f, 0.10f, 0.96f));
-            AddBorderOutline(oppCard.gameObject, ColCinnabar);
+            var oppCard = MakeSlicedBox("OppCard", vrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 120), new Vector2(836, 160), "ui_card_crimson");
+            MakeIcon("OppTrophy", oppCard, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(28, 4), new Vector2(72, 72), "icon_trophy");
             _mmOppName = MakeText("OName", oppCard, "逍遥张辽", _heavyFont, 40, ColCreamText, TextAnchor.MiddleLeft);
-            _mmOppName.rectTransform.anchoredPosition = new Vector2(-80, 24);
-            _mmOppName.rectTransform.sizeDelta = new Vector2(580, 52);
-            _mmOppMeta = MakeText("OMeta", oppCard, "白银校尉 · 1050杯 · 战力 1680", _boldFont, 26, new Color(1f, 0.84f, 0.72f, 1f), TextAnchor.MiddleLeft);
-            _mmOppMeta.rectTransform.anchoredPosition = new Vector2(-80, -32);
-            _mmOppMeta.rectTransform.sizeDelta = new Vector2(580, 40);
-            var oppTag = MakeText("OTag", oppCard, "敌方", _heavyFont, 30, new Color(1f, 0.54f, 0.44f, 1f), TextAnchor.MiddleRight);
-            oppTag.rectTransform.anchoredPosition = new Vector2(290, 0);
+            _mmOppName.rectTransform.anchoredPosition = new Vector2(18, 28);
+            _mmOppName.rectTransform.sizeDelta = new Vector2(520, 52);
+            AddShadowOutline(_mmOppName.gameObject, new Color(0.08f, 0.02f, 0.02f, 0.92f));
+            _mmOppMeta = MakeText("OMeta", oppCard, "白银校尉 · 1050杯 · 战力 1680", _boldFont, 26, new Color(1f, 0.88f, 0.78f, 1f), TextAnchor.MiddleLeft);
+            _mmOppMeta.rectTransform.anchoredPosition = new Vector2(18, -28);
+            _mmOppMeta.rectTransform.sizeDelta = new Vector2(540, 40);
+            var oppTag = MakeText("OTag", oppCard, "敌方", _heavyFont, 32, new Color(1f, 0.72f, 0.62f, 1f), TextAnchor.MiddleRight);
+            oppTag.rectTransform.anchoredPosition = new Vector2(304, 4);
             oppTag.rectTransform.sizeDelta = new Vector2(140, 48);
 
-            var vsTxt = MakeText("VsTxt", vrt, "VS", _numFont, 64, ColGoldTrim, TextAnchor.MiddleCenter);
-            vsTxt.rectTransform.anchoredPosition = new Vector2(0, -16);
-            vsTxt.rectTransform.sizeDelta = new Vector2(220, 74);
-            AddShadowOutline(vsTxt.gameObject, new Color(0.08f, 0.04f, 0.02f, 0.95f));
+            // 中央交叉剑戟徽章 + VS 金字
+            MakeIcon("VsSwords", vrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-84, -10), new Vector2(78, 78), "icon_swords_vs");
+            var vsTxt = MakeText("VsTxt", vrt, "VS", _numFont, 62, ColGoldTrim, TextAnchor.MiddleCenter);
+            vsTxt.rectTransform.anchoredPosition = new Vector2(26, -10);
+            vsTxt.rectTransform.sizeDelta = new Vector2(160, 74);
+            AddShadowOutline(vsTxt.gameObject, new Color(0.08f, 0.04f, 0.02f, 0.96f));
 
-            var selfCard = MakeRoundedBox("SelfCard", vrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -128), new Vector2(820, 152), ColCeladonDeep);
-            AddBorderOutline(selfCard.gameObject, ColJadeBright);
+            var selfCard = MakeSlicedBox("SelfCard", vrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -142), new Vector2(836, 160), "ui_card_jade");
+            MakeIcon("SelfTrophy", selfCard, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(28, 4), new Vector2(72, 72), "icon_trophy");
             _mmSelfName = MakeText("SName", selfCard, "蜀汉主公", _heavyFont, 40, ColCreamText, TextAnchor.MiddleLeft);
-            _mmSelfName.rectTransform.anchoredPosition = new Vector2(-80, 24);
-            _mmSelfName.rectTransform.sizeDelta = new Vector2(580, 52);
-            _mmSelfMeta = MakeText("SMeta", selfCard, "白银校尉 · 1000杯 · 战力 1200", _boldFont, 26, new Color(0.76f, 0.96f, 0.86f, 1f), TextAnchor.MiddleLeft);
-            _mmSelfMeta.rectTransform.anchoredPosition = new Vector2(-80, -32);
-            _mmSelfMeta.rectTransform.sizeDelta = new Vector2(580, 40);
-            var selfTag = MakeText("STag", selfCard, "我方", _heavyFont, 30, ColJadeBright, TextAnchor.MiddleRight);
-            selfTag.rectTransform.anchoredPosition = new Vector2(290, 0);
+            _mmSelfName.rectTransform.anchoredPosition = new Vector2(18, 28);
+            _mmSelfName.rectTransform.sizeDelta = new Vector2(520, 52);
+            AddShadowOutline(_mmSelfName.gameObject, new Color(0.04f, 0.08f, 0.06f, 0.92f));
+            _mmSelfMeta = MakeText("SMeta", selfCard, "白银校尉 · 1000杯 · 战力 1200", _boldFont, 26, new Color(0.80f, 0.98f, 0.88f, 1f), TextAnchor.MiddleLeft);
+            _mmSelfMeta.rectTransform.anchoredPosition = new Vector2(18, -28);
+            _mmSelfMeta.rectTransform.sizeDelta = new Vector2(540, 40);
+            var selfTag = MakeText("STag", selfCard, "我方", _heavyFont, 32, ColJadeBright, TextAnchor.MiddleRight);
+            selfTag.rectTransform.anchoredPosition = new Vector2(304, 4);
             selfTag.rectTransform.sizeDelta = new Vector2(140, 48);
 
-            _mmModeTag = MakeText("ModeTag", vrt, "★ 实时双人联机同步对战", _heavyFont, 28, ColGoldTrim, TextAnchor.MiddleCenter);
-            _mmModeTag.rectTransform.anchoredPosition = new Vector2(0, -276);
-            _mmModeTag.rectTransform.sizeDelta = new Vector2(820, 48);
+            var modePill = MakeSlicedBox("ModePill", vrt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 56), new Vector2(540, 58), "ui_pill_tag");
+            _mmModeTag = MakeText("ModeTag", modePill, "★ 实时双人联机同步对战", _heavyFont, 27, ColGoldTrim, TextAnchor.MiddleCenter);
+            StretchFull(_mmModeTag.rectTransform);
 
-            _mmCancelBtn = MakeButton("CancelMmBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 46), new Vector2(360, 82), ColCeladonDeep, "取消匹配", _heavyFont, 30, ColCreamText, out _);
+            _mmCancelBtn = MakeArtButton("CancelMmBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 46), new Vector2(360, 88), UiBtnStyle.Crimson, "取消匹配", 30, out _);
             _mmCancelBtn.onClick.AddListener(() => OnCancelMatchmake?.Invoke());
             _matchModal.SetActive(false);
         }
@@ -169,32 +173,32 @@ namespace SanGuo.Game
             var mrt = _friendModal.GetComponent<RectTransform>();
             StretchModalBackdrop(mrt);
 
-            var box = MakeRoundedBox("FrBox", mrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(920, 960), ColMahogany);
-            AddBorderOutline(box.gameObject, ColGoldTrim);
+            var box = MakeSlicedBox("FrBox", mrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(936, 980), "ui_panel_modal");
 
-            var hdr = MakeText("FrHdr", box, "好友联机约战", _brushFont, 66, ColGoldTrim, TextAnchor.MiddleCenter);
-            hdr.rectTransform.anchoredPosition = new Vector2(0, 400);
-            hdr.rectTransform.sizeDelta = new Vector2(820, 84);
+            var hdrRibbon = MakeSlicedBox("FrRibbon", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, 34), new Vector2(780, 126), "ui_banner_ribbon");
+            var hdr = MakeText("FrHdr", hdrRibbon, "好友虎符约战", _brushFont, 60, ColGoldTrim, TextAnchor.MiddleCenter);
+            hdr.rectTransform.anchoredPosition = new Vector2(0, 8);
+            hdr.rectTransform.sizeDelta = new Vector2(540, 82);
+            AddShadowOutline(hdr.gameObject, new Color(0.08f, 0.03f, 0.02f, 0.95f));
+            MakeCloseButton("CloseFrX", box, new Vector2(-18, -18), () => _friendModal.SetActive(false));
 
-            var createBtn = MakeButton("CreateFrBtn", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 290), new Vector2(760, 94), new Color(0.18f, 0.62f, 0.42f, 1f), "创建好友房（生成 4 位房号）", _heavyFont, 32, ColCreamText, out _);
-            AddBorderOutline(createBtn.gameObject, ColGoldTrim);
+            var createBtn = MakeArtButton("CreateFrBtn", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 314), new Vector2(768, 98), UiBtnStyle.Jade, "    创建好友房（生成 4 位房号）", 32, out _);
+            MakeIcon("HufuIcon", createBtn.transform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(56, 4), new Vector2(68, 52), "icon_friends");
             createBtn.onClick.AddListener(() => OnFriendRoomAction?.Invoke(""));
 
-            var codeBox = MakeRoundedBox("CodeDisplay", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 168), new Vector2(760, 84), ColCeladonDeep);
+            var codeBox = MakeSlicedBox("CodeDisplay", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 188), new Vector2(768, 88), "ui_pill_gold");
             _friendCodeDisplay = MakeText("CodeTxt", codeBox, "请输入 4 位好友房号", _heavyFont, 34, ColGoldTrim, TextAnchor.MiddleCenter);
             StretchFull(_friendCodeDisplay.rectTransform);
 
-            // 触控数字键盘 1..9 / 清空 / 0 / 加入
             string[] keys = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "清空", "0", "加入" };
             for (int i = 0; i < keys.Length; i++)
             {
                 string k = keys[i];
                 int r = i / 3, c = i % 3;
-                float x = (c - 1) * 246f;
-                float y = 52f - r * 102f;
-                Color bg = k == "加入" ? new Color(0.86f, 0.58f, 0.14f, 1f) : (k == "清空" ? new Color(0.42f, 0.18f, 0.15f, 1f) : ColMahoganyCard);
-                Color tc = k == "加入" ? new Color(0.14f, 0.06f, 0.02f, 1f) : ColCreamText;
-                var kb = MakeButton($"Key_{k}", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(x, y), new Vector2(226, 84), bg, k, _heavyFont, 32, tc, out _);
+                float x = (c - 1) * 248f;
+                float y = 66f - r * 102f;
+                UiBtnStyle st = k == "加入" ? UiBtnStyle.Gold : (k == "清空" ? UiBtnStyle.Crimson : UiBtnStyle.Slate);
+                var kb = MakeArtButton($"Key_{k}", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(x, y), new Vector2(228, 88), st, k, 32, out _);
                 kb.onClick.AddListener(() =>
                 {
                     AudioManager.Instance?.Play("sfx_click", 0.65f);
@@ -212,7 +216,7 @@ namespace SanGuo.Game
                 });
             }
 
-            var closeBtn = MakeButton("CloseFrBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 38), new Vector2(340, 76), ColCeladonDeep, "返回大厅", _heavyFont, 28, ColCreamText, out _);
+            var closeBtn = MakeArtButton("CloseFrBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 38), new Vector2(360, 82), UiBtnStyle.Slate, "返回大厅", 28, out _);
             closeBtn.onClick.AddListener(() => _friendModal.SetActive(false));
             _friendModal.SetActive(false);
         }
@@ -223,30 +227,34 @@ namespace SanGuo.Game
             var mrt = _leaderboardModal.GetComponent<RectTransform>();
             StretchModalBackdrop(mrt);
 
-            var box = MakeRoundedBox("LbBox", mrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(940, 1020), ColMahogany);
-            AddBorderOutline(box.gameObject, ColGoldTrim);
+            var box = MakeSlicedBox("LbBox", mrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(952, 1044), "ui_panel_modal");
 
-            var hdr = MakeText("LbHdr", box, "九州天梯战榜", _brushFont, 66, ColGoldTrim, TextAnchor.MiddleCenter);
-            hdr.rectTransform.anchoredPosition = new Vector2(0, 428);
-            hdr.rectTransform.sizeDelta = new Vector2(840, 86);
+            var hdrRibbon = MakeSlicedBox("LbRibbon", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, 34), new Vector2(800, 128), "ui_banner_ribbon");
+            var hdr = MakeText("LbHdr", hdrRibbon, "九州天梯战榜", _brushFont, 60, ColGoldTrim, TextAnchor.MiddleCenter);
+            hdr.rectTransform.anchoredPosition = new Vector2(0, 8);
+            hdr.rectTransform.sizeDelta = new Vector2(540, 84);
+            AddShadowOutline(hdr.gameObject, new Color(0.08f, 0.03f, 0.02f, 0.95f));
+            MakeCloseButton("CloseLbX", box, new Vector2(-18, -18), () => _leaderboardModal.SetActive(false));
 
             var sub = MakeText("LbSub", box, "云端实时联机段位排行 · 胜 +28 杯", _heavyFont, 26, ColCreamText, TextAnchor.MiddleCenter);
-            sub.rectTransform.anchoredPosition = new Vector2(0, 362);
+            sub.rectTransform.anchoredPosition = new Vector2(0, 376);
             sub.rectTransform.sizeDelta = new Vector2(820, 42);
 
             _lbRows.Clear();
             for (int i = 0; i < 8; i++)
             {
-                float y = 276f - i * 74f;
-                var rowBg = MakeRoundedBox($"LbRow_{i}", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, y), new Vector2(848, 62), i % 2 == 0 ? ColCeladonDeep : ColMahoganyCard);
+                float y = 286f - i * 76f;
+                string cardSkin = i == 0 ? "ui_card_gold" : (i < 3 ? "ui_card_jade" : "ui_card_mahogany");
+                var rowBg = MakeSlicedBox($"LbRow_{i}", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, y), new Vector2(848, 66), cardSkin);
+                if (i < 3)
+                    MakeIcon("RankIcon", rowBg, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(18, 2), new Vector2(40, 40), "icon_trophy");
                 var rowTxt = MakeText("Txt", rowBg, "", _heavyFont, 25, ColCreamText, TextAnchor.MiddleLeft);
                 rowTxt.rectTransform.anchorMin = Vector2.zero; rowTxt.rectTransform.anchorMax = Vector2.one;
-                rowTxt.rectTransform.offsetMin = new Vector2(24, 0); rowTxt.rectTransform.offsetMax = new Vector2(-24, 0);
+                rowTxt.rectTransform.offsetMin = new Vector2(i < 3 ? 68 : 26, 2); rowTxt.rectTransform.offsetMax = new Vector2(-24, 2);
                 _lbRows.Add(rowTxt);
             }
 
-            var closeBtn = MakeButton("CloseLbBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 42), new Vector2(360, 82), new Color(0.18f, 0.62f, 0.42f, 1f), "返回大厅", _heavyFont, 30, ColCreamText, out _);
-            AddBorderOutline(closeBtn.gameObject, ColGoldTrim);
+            var closeBtn = MakeArtButton("CloseLbBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 40), new Vector2(380, 88), UiBtnStyle.Jade, "返回大厅", 30, out _);
             closeBtn.onClick.AddListener(() => _leaderboardModal.SetActive(false));
             _leaderboardModal.SetActive(false);
         }
