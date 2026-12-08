@@ -306,6 +306,72 @@ def build_prod_ring(name: str, size: int):
     return save_down(im, name, size, size)
 
 
+def build_badge_ring(name: str, size: int):
+    """Circular ceramic medallion frame with dark inner well & thick white-tinted rim (tintable by rarity color)."""
+    S = size * SS
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    cx, cy = S // 2, S // 2
+    r_out = int(S * 0.48)
+    r_rim = int(S * 0.44)
+    r_in = int(S * 0.36)
+    im = composite_grad(im, (cx - r_out, cy - r_out, cx + r_out, cy + r_out), r_out,
+                        [(0.0, (14, 18, 18, 255)), (1.0, (8, 10, 12, 255))])
+    im = composite_grad(im, (cx - r_rim, cy - r_rim, cx + r_rim, cy + r_rim), r_rim,
+                        [(0.0, (255, 255, 255, 255)), (0.55, (232, 232, 236, 255)), (1.0, (186, 186, 194, 255))])
+    im = composite_grad(im, (cx - r_in, cy - r_in, cx + r_in, cy + r_in), r_in,
+                        [(0.0, (36, 48, 46, 248)), (1.0, (18, 26, 26, 252))])
+    return save_down(im, name, size, size)
+
+
+def build_radial_ring_thick(name: str, size: int):
+    """Thick high-contrast circular donut ring (white core with subtle bevel, tintable to emerald/gold)."""
+    S = size * SS
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    pad = 10 * SS
+    d.ellipse([pad, pad, S - pad - 1, S - pad - 1], outline=(255, 255, 255, 255), width=20 * SS)
+    pad2 = 16 * SS
+    d.ellipse([pad2, pad2, S - pad2 - 1, S - pad2 - 1], outline=(255, 255, 255, 255), width=8 * SS)
+    return save_down(im, name, size, size)
+
+
+def build_arrow_nav(name: str, size: int):
+    """Carved circular jade-gold arena switcher button with crisp right-pointing chevron (flip X for left)."""
+    S = size * SS
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    cx, cy = S // 2, S // 2
+    r0 = int(S * 0.46)
+    r1 = int(S * 0.42)
+    r2 = int(S * 0.35)
+    im = composite_grad(im, (cx - r0, cy - r0, cx + r0, cy + r0), r0, [(0.0, (42, 24, 12, 255)), (1.0, (24, 14, 8, 255))])
+    im = composite_grad(im, (cx - r1, cy - r1, cx + r1, cy + r1), r1, [(0.0, (252, 222, 126, 255)), (1.0, (176, 122, 38, 255))])
+    im = composite_grad(im, (cx - r2, cy - r2, cx + r2, cy + r2), r2, [(0.0, (54, 138, 108, 255)), (1.0, (28, 78, 64, 255))])
+    d = ImageDraw.Draw(im)
+    pts = [(cx - int(S * 0.08), cy - int(S * 0.16)),
+           (cx + int(S * 0.12), cy),
+           (cx - int(S * 0.08), cy + int(S * 0.16))]
+    d.polygon(pts, fill=(255, 244, 198, 255))
+    return save_down(im, name, size, size)
+
+
+def build_cutin_slash(name: str, w: int, h: int):
+    """Dramatic imperial crimson-gold horizontal hero arrival splash ribbon."""
+    W, H = w * SS, h * SS
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    # Outer golden slash bars + deep imperial jade-crimson core
+    im = composite_grad(im, (0, int(H * 0.10), W, int(H * 0.90)), 0,
+                        [(0.0, (186, 46, 30, 246)), (0.48, (132, 28, 24, 250)), (1.0, (78, 16, 18, 246))])
+    d = ImageDraw.Draw(im)
+    # Top and bottom bright gold trim lines
+    d.rectangle([0, int(H * 0.06), W, int(H * 0.14)], fill=(252, 214, 102, 255))
+    d.rectangle([0, int(H * 0.86), W, int(H * 0.94)], fill=(246, 192, 74, 255))
+    # Subtle diagonal speed lines
+    for k in range(0, W, 64 * SS):
+        d.polygon([(k, int(H * 0.14)), (k + 26 * SS, int(H * 0.14)), (k - 20 * SS, int(H * 0.86)), (k - 46 * SS, int(H * 0.86))],
+                  fill=(255, 224, 130, 28))
+    return save_down(im, name, w, h)
+
+
 def main():
     items = []
 
@@ -419,6 +485,42 @@ def main():
     items.append(("ui_ult_medallion_ready", build_ult_medallion("ui_ult_medallion_ready", 224, ready=True)))
     items.append(("ui_btn_close", build_close_btn("ui_btn_close", 112)))
     items.append(("ui_prod_ring", build_prod_ring("ui_prod_ring", 128)))
+
+    # 6. v0.4.0 Flagship Extensions: Rarity Cards, Bottom Nav Dock, Circular Medallions, Arrow & Hero Cut-In
+    items.append(("ui_card_rare", build_bevel_button(
+        "ui_card_rare", 288, 168, 22,
+        outline_col=(14, 34, 62, 255), lip_top=(24, 72, 128, 255), lip_bot=(16, 48, 92, 255),
+        face_stops=[(0.0, (48, 124, 186, 252)), (0.55, (32, 86, 142, 252)), (1.0, (22, 60, 108, 254))],
+        inner_rim_col=(142, 224, 255, 220), gloss_alpha=54
+    )))
+    items.append(("ui_card_epic", build_bevel_button(
+        "ui_card_epic", 288, 168, 22,
+        outline_col=(44, 16, 66, 255), lip_top=(96, 36, 138, 255), lip_bot=(66, 22, 98, 255),
+        face_stops=[(0.0, (124, 54, 174, 252)), (0.55, (86, 34, 126, 252)), (1.0, (58, 22, 90, 254))],
+        inner_rim_col=(236, 176, 255, 225), gloss_alpha=58
+    )))
+    items.append(("ui_card_legend", build_bevel_button(
+        "ui_card_legend", 288, 168, 22,
+        outline_col=(72, 34, 8, 255), lip_top=(182, 104, 18, 255), lip_bot=(126, 66, 12, 255),
+        face_stops=[(0.0, (242, 178, 52, 254)), (0.52, (194, 118, 24, 254)), (1.0, (132, 72, 16, 254))],
+        inner_rim_col=(255, 246, 184, 245), gloss_alpha=76
+    )))
+    items.append(("ui_tab_bar", build_panel_modal(
+        "ui_tab_bar", 512, 144, 20,
+        outer_top=(74, 44, 28, 252), outer_bot=(38, 22, 14, 255),
+        inner_top=(46, 28, 18, 250), inner_bot=(26, 16, 12, 254),
+        gold_hi=(246, 212, 120, 255), gold_lo=(182, 138, 56, 255), draw_corners=False
+    )))
+    items.append(("ui_tab_active", build_bevel_button(
+        "ui_tab_active", 220, 148, 24,
+        outline_col=(18, 52, 40, 255), lip_top=(32, 126, 86, 255), lip_bot=(20, 82, 56, 255),
+        face_stops=[(0.0, (82, 214, 152, 255)), (0.55, (42, 154, 106, 255)), (1.0, (26, 104, 72, 255))],
+        inner_rim_col=(252, 224, 132, 235), gloss_alpha=68
+    )))
+    items.append(("ui_badge_ring", build_badge_ring("ui_badge_ring", 128)))
+    items.append(("ui_radial_ring", build_radial_ring_thick("ui_radial_ring", 128)))
+    items.append(("ui_arrow_nav", build_arrow_nav("ui_arrow_nav", 112)))
+    items.append(("ui_cutin_slash", build_cutin_slash("ui_cutin_slash", 512, 128)))
 
     # Build QA contact sheet
     total_kb = sum((UI_DIR / f"{n}.png").stat().st_size for n, _ in items) // 1024

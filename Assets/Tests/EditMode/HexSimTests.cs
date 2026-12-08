@@ -216,5 +216,53 @@ namespace SanGuo.Tests
             TestContext.Out.WriteLine($"[SpaciousExpansion] gridHexes={sim.Grid.Count}, peakPlayerBuildings={peakBuildings}, builtTotal={sim.BuiltCountInMatch}");
             Assert.GreaterOrEqual(peakBuildings, 8, $"Spacious map must let player expand cleanly to >=8 buildings (got {peakBuildings})");
         }
+
+        [Test]
+        public void BattleSim_MidLateLegendaryAndFeverClimax_TriggerSymmetrically()
+        {
+            var sim = new BattleSim(GameDefs.Stages[0], new PlayerProgress(), 8888);
+            bool sawLegendary = false;
+            bool sawFever = false;
+            for (int t = 0; t < 1300 && !sim.IsFinished; t++)
+            {
+                if (sim.IsPausedForStratagem) sim.ChooseStratagem(0, false);
+                if (t % 30 == 0)
+                {
+                    var pick = sim.Grid.Values.FirstOrDefault(c => c.PlayerOffer != SlotOfferKind.None && sim.PlayerGold >= GameDefs.OfferCost(c.PlayerOffer));
+                    if (pick != null) sim.TryBuildAt(pick.Coord);
+                }
+                sim.Step(0.1f);
+                for (int i = 0; i < sim.Events.Count; i++)
+                {
+                    if (sim.Events[i].Kind == SimEventKind.LegendaryWaveArrived) sawLegendary = true;
+                    if (sim.Events[i].Kind == SimEventKind.FeverClimaxStarted) sawFever = true;
+                }
+                sim.Events.Clear();
+            }
+            Assert.IsTrue(sawLegendary && sim.IsLegendaryWaveActive, "1:25 Legendary Hero Arrival wave must trigger!");
+            Assert.IsTrue(sawFever && sim.IsFeverClimax, "1:00 Fever Climax (+40% gold / +30% spawn) must trigger!");
+            Assert.Greater(sim.PlayerGoldPerSec, 5.0f, "Fever Climax must elevate income cleanly");
+        }
+
+        [Test]
+        public void PlayerProgress_DeckUpgradesAndVictoryChests_WorkEndToEnd()
+        {
+            var prog = new PlayerProgress { Coins = 360, Wood = 160 };
+            prog.EnsureInitialized();
+            int powerBefore = prog.Power;
+            Assert.IsTrue(prog.CanUpgradeAnyCard());
+            Assert.IsTrue(prog.TryUpgradeCard(2), "Must upgrade Guan Yu card from Lv.1 to Lv.2 using Coins");
+            Assert.AreEqual(2, prog.GetCardLevel(2));
+            Assert.AreEqual(280, prog.Coins);
+            Assert.Greater(prog.Power, powerBefore);
+            Assert.Greater(prog.GetUnitLevelMult(UnitKind.ShuGuanYu), 1.04f);
+
+            Assert.IsTrue(prog.TryOpenChest(0, out int cGain, out int wGain, out string cName), "Starter Bronze Chest must open cleanly");
+            Assert.Greater(cGain, 0);
+            Assert.Greater(wGain, 0);
+            Assert.IsNotEmpty(cName);
+            Assert.IsTrue(prog.AwardVictoryChest(2), "Victory must fill empty chest slot with Gold Chest");
+            Assert.AreEqual(3, prog.ChestSlots[0]);
+        }
     }
 }

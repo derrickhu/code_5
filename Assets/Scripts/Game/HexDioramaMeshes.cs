@@ -154,6 +154,25 @@ namespace SanGuo.Game
             return b.Build("MiniatureGreatWall");
         }
 
+        /// <summary>构建 120° 城墙拐角立柱哨塔（彻底填合相邻六边形城墙拐角缝隙，复刻顶级微缩堡垒质感！）。</summary>
+        public static Mesh BuildWallCornerTurretMesh()
+        {
+            var b = new MeshBuilder();
+            var baseCol = new Color(0.74f, 0.73f, 0.70f, 1f);
+            var bodyCol = new Color(0.88f, 0.87f, 0.83f, 1f);
+            var capCol  = new Color(0.95f, 0.94f, 0.90f, 1f);
+            // 坚实方柱基座 + 中身 + 翘角顶冠
+            b.AddBox(new Vector3(0f, 0.14f, 0f), new Vector3(0.32f, 0.28f, 0.32f), baseCol);
+            b.AddBox(new Vector3(0f, 0.39f, 0f), new Vector3(0.27f, 0.30f, 0.27f), bodyCol);
+            b.AddBox(new Vector3(0f, 0.57f, 0f), new Vector3(0.33f, 0.09f, 0.33f), capCol);
+            // 4 个微缩垛齿
+            b.AddBox(new Vector3(-0.11f, 0.65f, -0.11f), new Vector3(0.09f, 0.09f, 0.09f), capCol);
+            b.AddBox(new Vector3( 0.11f, 0.65f, -0.11f), new Vector3(0.09f, 0.09f, 0.09f), capCol);
+            b.AddBox(new Vector3(-0.11f, 0.65f,  0.11f), new Vector3(0.09f, 0.09f, 0.09f), capCol);
+            b.AddBox(new Vector3( 0.11f, 0.65f,  0.11f), new Vector3(0.09f, 0.09f, 0.09f), capCol);
+            return b.Build("WallCornerTurret");
+        }
+
         /// <summary>构建带垂直锚点（底部居中 y=0）的 2.5D 立面精灵网格，确保所有手办与建筑脚底零悬浮。</summary>
         public static Mesh BuildBottomAnchoredQuad(float width = 1f, float height = 1f)
         {

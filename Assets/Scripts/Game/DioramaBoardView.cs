@@ -22,11 +22,13 @@ namespace SanGuo.Game
         Transform _bldRoot;
         Transform _unitRoot;
         Transform _tokenRoot;
+        Transform _mergeLinkRoot;
         Transform _vfxRoot;
 
         Mesh _hexMesh;
         Mesh _bridgeMesh;
         Mesh _wallMesh;
+        Mesh _cornerTurretMesh;
         Mesh _quadMesh;
         Mesh _centerQuadMesh;
 
@@ -37,6 +39,8 @@ namespace SanGuo.Game
         Material _islandShadowMat;
         Material _lanternMat;
         Material _lanternCoreMat;
+        Material _mergeRingMat;
+        Material _mergeBeamMat;
         Material _baseTileMat;
         Material _baseSpriteMat;
         Material _baseVfxAddMat;
@@ -47,22 +51,44 @@ namespace SanGuo.Game
         readonly Dictionary<int, UnitVisual> _units = new Dictionary<int, UnitVisual>();
         readonly Dictionary<HexCoord, TokenVisual> _tokens = new Dictionary<HexCoord, TokenVisual>();
         readonly List<GameObject> _wallObjs = new List<GameObject>();
+        readonly List<MergeLinkVisual> _mergeLinks = new List<MergeLinkVisual>();
         readonly List<VfxInstance> _vfxList = new List<VfxInstance>();
 
         MaterialPropertyBlock _mpb;
         Vector3 _camBasePos;
+        float _camBaseOrthoSize = 8.15f;
+        Vector2 _camPanOffset;
         float _shakeTrauma;
         int _lastWallCount = -1;
         bool _showTokens = true;
         float _camZOffset;
 
+        public bool IsCameraPanned => _camPanOffset.sqrMagnitude > 0.04f;
+
+        public void AddCameraPan(Vector2 worldDeltaXZ)
+        {
+            _camPanOffset.x = Mathf.Clamp(_camPanOffset.x + worldDeltaXZ.x, -1.9f, 1.9f);
+            _camPanOffset.y = Mathf.Clamp(_camPanOffset.y + worldDeltaXZ.y, -2.8f, 2.8f);
+        }
+
+        public void ResetCameraPan()
+        {
+            _camPanOffset = Vector2.zero;
+        }
+
         public void SetLobbyPresentation(bool isLobby)
         {
             _showTokens = !isLobby;
-            _camZOffset = isLobby ? -1.45f : 0f;
+            // 大厅微缩沙盘居中全景：略微拉远视角并下移镜心，令南北双城在 9:16 与 19.5:9 均 100% 完整露在中央展示窗内（修复 P1-2！）
+            _camZOffset = isLobby ? -1.85f : 0f;
+            if (isLobby) _camPanOffset = Vector2.zero;
             if (_tokenRoot != null) _tokenRoot.gameObject.SetActive(_showTokens);
+            if (_mergeLinkRoot != null) _mergeLinkRoot.gameObject.SetActive(_showTokens);
             if (_cam != null)
-                _cam.transform.position = _camBasePos + new Vector3(0f, 0f, _camZOffset);
+            {
+                _cam.orthographicSize = isLobby ? (_camBaseOrthoSize * 1.12f) : _camBaseOrthoSize;
+                _cam.transform.position = _camBasePos + new Vector3(_camPanOffset.x, 0f, _camPanOffset.y + _camZOffset);
+            }
         }
 
         static readonly Color ColPlayerJade      = new Color(0.61f, 0.75f, 0.67f, 1f); // 宋代龙泉青瓷绿（冷地托暖建）
@@ -119,6 +145,14 @@ namespace SanGuo.Game
             public float Aspect;
         }
 
+        sealed class MergeLinkVisual
+        {
+            public GameObject Root;
+            public Transform RingA;
+            public Transform RingB;
+            public Transform Beam;
+        }
+
         sealed class VfxInstance
         {
             public GameObject Go;
@@ -132,6 +166,7 @@ namespace SanGuo.Game
             public float EndScale;
             public float SpinSpeed;
             public bool IsProjectile;
+            public bool IsWarship;
             public Color BaseColor;
         }
 
@@ -139,21 +174,24 @@ namespace SanGuo.Game
         {
             _cam = cam;
             _camBasePos = cam.transform.position;
+            _camBaseOrthoSize = cam.orthographicSize;
             _mpb = new MaterialPropertyBlock();
 
             _boardRoot = MakeGroup("DioramaBoard", transform);
             _tileRoot  = MakeGroup("HexTiles", _boardRoot);
             _wallRoot  = MakeGroup("GreatWalls", _boardRoot);
             _tokenRoot = MakeGroup("FrontierTokens", _boardRoot);
+            _mergeLinkRoot = MakeGroup("MergeLinks", _boardRoot);
             _bldRoot   = MakeGroup("Buildings", _boardRoot);
             _unitRoot  = MakeGroup("Units", _boardRoot);
             _vfxRoot   = MakeGroup("OpticalVfx", _boardRoot);
 
-            _hexMesh        = HexDioramaMeshes.BuildBeveledHexMesh();
-            _bridgeMesh     = HexDioramaMeshes.BuildStoneBridgeMesh();
-            _wallMesh       = HexDioramaMeshes.BuildGreatWallSegmentMesh();
-            _quadMesh       = HexDioramaMeshes.BuildBottomAnchoredQuad(1f, 1f);
-            _centerQuadMesh = BuildCenterQuad();
+            _hexMesh          = HexDioramaMeshes.BuildBeveledHexMesh();
+            _bridgeMesh       = HexDioramaMeshes.BuildStoneBridgeMesh();
+            _wallMesh         = HexDioramaMeshes.BuildGreatWallSegmentMesh();
+            _cornerTurretMesh = HexDioramaMeshes.BuildWallCornerTurretMesh();
+            _quadMesh         = HexDioramaMeshes.BuildBottomAnchoredQuad(1f, 1f);
+            _centerQuadMesh   = BuildCenterQuad();
 
             Shader waterSh  = Shader.Find("SanGuo/CeladonWater")       ?? Shader.Find("Unlit/Color");
             Shader tileSh   = Shader.Find("SanGuo/CeladonHexTile")     ?? Shader.Find("Standard");
@@ -183,6 +221,15 @@ namespace SanGuo.Game
             _lanternCoreMat.SetColor("_Color", new Color(1f, 0.86f, 0.32f, 1f));
 
             LoadAllArtTextures();
+
+            var ringTex = Resources.Load<Texture2D>("Art/UI/ui_radial_ring");
+            _mergeRingMat = new Material(vfxAddSh) { mainTexture = ringTex != null ? ringTex : lanternTex };
+            _mergeRingMat.SetColor("_Color", new Color(1.0f, 0.86f, 0.24f, 0.95f));
+            _mergeRingMat.SetFloat("_Boost", 1.65f);
+            _mergeBeamMat = new Material(vfxAddSh) { mainTexture = lanternTex };
+            _mergeBeamMat.SetColor("_Color", new Color(1.0f, 0.90f, 0.36f, 0.96f));
+            _mergeBeamMat.SetFloat("_Boost", 1.85f);
+
             BuildWaterBackdrop();
         }
 
@@ -218,10 +265,13 @@ namespace SanGuo.Game
                 "Art/Tokens/tok_mystery",
                 "Art/Tokens/tok_tower",
                 "Art/Tokens/tok_barracks",
+                "Art/Tokens/tok_barracks_100",
+                "Art/Tokens/tok_barracks_250",
                 "Art/Vfx/fx_arrow_bolt",
                 "Art/Vfx/fx_clash_burst",
                 "Art/Vfx/fx_merge_dragon",
                 "Art/Vfx/fx_chibi_fire",
+                "Art/Vfx/vfx_fireship_warship",
             };
             foreach (string p in paths)
             {
@@ -267,6 +317,8 @@ namespace SanGuo.Game
             _tokens.Clear();
             foreach (var go in _wallObjs) if (go != null) Destroy(go);
             _wallObjs.Clear();
+            foreach (var ml in _mergeLinks) if (ml.Root != null) Destroy(ml.Root);
+            _mergeLinks.Clear();
             foreach (var v in _vfxList) if (v.Go != null) Destroy(v.Go);
             _vfxList.Clear();
             _lastWallCount = -1;
@@ -327,6 +379,7 @@ namespace SanGuo.Game
             if (_sim == null) return;
 
             int edgeIdx = 0;
+            var cornerKeys = new HashSet<long>();
             foreach (var w in _sim.Walls)
             {
                 HexCoord.EdgeTransform(w.Cell, w.Dir, out float mx, out float mz, out float angRad);
@@ -339,7 +392,27 @@ namespace SanGuo.Game
                 var mf = go.AddComponent<MeshFilter>();
                 mf.sharedMesh = _wallMesh;
                 var mr = go.AddComponent<MeshRenderer>();
-                mr.sharedMaterial = w.Faction == Faction.Player ? _wallMat : _enemyWallMat;
+                Material wMat = w.Faction == Faction.Player ? _wallMat : _enemyWallMat;
+                mr.sharedMaterial = wMat;
+
+                // 120° 城墙拐角实体八角石砌角楼（彻底闭合拐角接缝，呈现顶级微缩堡垒轮廓！）
+                Vector3 halfDir = new Vector3(Mathf.Cos(angRad), 0f, -Mathf.Sin(angRad)) * 0.51f;
+                for (int end = -1; end <= 1; end += 2)
+                {
+                    float cx = mx + halfDir.x * end;
+                    float cz = mz + halfDir.z * end;
+                    long key = ((long)Mathf.RoundToInt(cx * 12f) << 24) ^ (Mathf.RoundToInt(cz * 12f) & 0xFFFFFFL) ^ ((long)w.Faction << 50);
+                    if (cornerKeys.Add(key))
+                    {
+                        var post = new GameObject("WallCornerTurret");
+                        post.transform.SetParent(_wallRoot, false);
+                        post.transform.position = new Vector3(cx, 0.20f, cz);
+                        post.transform.localScale = new Vector3(0.92f, 0.84f, 0.92f);
+                        post.AddComponent<MeshFilter>().sharedMesh = _cornerTurretMesh;
+                        post.AddComponent<MeshRenderer>().sharedMaterial = wMat;
+                        _wallObjs.Add(post);
+                    }
+                }
 
                 // 每隔一段玩家长城挂 1 盏实体暖金纸灯笼 + 柔和光晕（1:1 复刻 style_A_battle.png 灵魂微景！）
                 if (w.Faction == Faction.Player && (edgeIdx % 2 == 0))
@@ -403,14 +476,22 @@ namespace SanGuo.Game
                         0.24f, 0.35f, 0.92f, 210f, false, new Color(1f, 0.88f, 0.45f, 0.95f));
                     break;
                 case SimEventKind.UltimateCast:
-                    AddTrauma(0.75f);
-                    for (int k = -1; k <= 1; k++)
+                    AddTrauma(0.78f);
+                    bool pCast = ev.Faction == Faction.Player;
+                    // 真·赤壁火船 5 艘 V 字烈焰战船编队冲锋前线（彻底告别旋转橙圆，呈现史诗级火攻压迫感！）
+                    for (int k = -2; k <= 2; k++)
                     {
+                        float x = k * 1.72f;
+                        float zStagger = Mathf.Abs(k) * 0.72f;
+                        float zStart = pCast ? (-3.2f - zStagger) : (3.2f + zStagger);
+                        float zEnd   = pCast ? (5.2f - zStagger * 0.4f) : (-5.2f + zStagger * 0.4f);
+                        SpawnWarshipVfx(new Vector3(x, 1.25f, zStart), new Vector3(x, 1.32f, zEnd), 1.25f, 2.45f, pCast);
+                        // 船尾烈焰火浪尾迹
                         SpawnVfx("fx_chibi_fire",
-                            new Vector3(k * 2.1f, 0.72f, -0.4f),
-                            new Vector3(k * 2.1f, 0.92f, 3.6f),
-                            0.85f, 1.45f, 3.5f, 95f * (k == 0 ? 1 : -1), false,
-                            new Color(1f, 0.44f, 0.10f, 0.92f));
+                            new Vector3(x, 0.72f, zStart - (pCast ? 0.6f : -0.6f)),
+                            new Vector3(x, 0.88f, zEnd - (pCast ? 1.2f : -1.2f)),
+                            1.05f, 1.05f, 2.45f, 55f * (k % 2 == 0 ? 1 : -1), false,
+                            new Color(1f, 0.48f, 0.14f, 0.78f));
                     }
                     break;
                 case SimEventKind.BuildingDestroyed:
@@ -449,7 +530,33 @@ namespace SanGuo.Game
                 StartPos = startPos, EndPos = endPos,
                 Age = 0f, Duration = dur,
                 StartScale = s0, EndScale = s1,
-                SpinSpeed = spin, IsProjectile = isProj, BaseColor = col
+                SpinSpeed = spin, IsProjectile = isProj, IsWarship = false, BaseColor = col
+            });
+        }
+
+        void SpawnWarshipVfx(Vector3 startPos, Vector3 endPos, float dur, float scale, bool northward)
+        {
+            string key = _textures.ContainsKey("vfx_fireship_warship") ? "vfx_fireship_warship" : "fx_chibi_fire";
+            if (!_textures.TryGetValue(key, out var tex)) return;
+            var go = new GameObject("Vfx_RedCliffWarship");
+            go.transform.SetParent(_vfxRoot, false);
+            go.transform.position = startPos;
+            go.transform.rotation = _cam.transform.rotation * Quaternion.Euler(0f, 0f, northward ? 0f : 180f);
+            go.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            var mat = new Material(_baseSpriteMat) { mainTexture = tex };
+            mat.SetColor("_Color", Color.white);
+            mat.SetFloat("_GoldRim", 0.68f);
+            mat.renderQueue = 3150;
+            mr.sharedMaterial = mat;
+
+            _vfxList.Add(new VfxInstance
+            {
+                Go = go, Rend = mr, Mat = mat,
+                StartPos = startPos, EndPos = endPos,
+                Age = 0f, Duration = dur,
+                StartScale = scale * 0.85f, EndScale = scale * 1.15f,
+                SpinSpeed = 0f, IsProjectile = false, IsWarship = true, BaseColor = Color.white
             });
         }
 
@@ -461,6 +568,7 @@ namespace SanGuo.Game
             UpdateCameraShake(dt);
             SyncTiles(dt);
             SyncTokens(dt);
+            SyncMergeLinks();
             SyncBuildings(dt);
             SyncUnits(dt);
             UpdateVfx(dt);
@@ -475,11 +583,73 @@ namespace SanGuo.Game
                 float mag = _shakeTrauma * _shakeTrauma * 0.36f;
                 float ox = (Mathf.PerlinNoise(Time.unscaledTime * 35f, 1.3f) - 0.5f) * mag;
                 float oz = (Mathf.PerlinNoise(4.7f, Time.unscaledTime * 35f) - 0.5f) * mag;
-                _cam.transform.position = _camBasePos + new Vector3(ox, 0f, oz + _camZOffset);
+                _cam.transform.position = _camBasePos + new Vector3(_camPanOffset.x + ox, 0f, _camPanOffset.y + oz + _camZOffset);
             }
             else
             {
-                _cam.transform.position = _camBasePos + new Vector3(0f, 0f, _camZOffset);
+                _cam.transform.position = _camBasePos + new Vector3(_camPanOffset.x, 0f, _camPanOffset.y + _camZOffset);
+            }
+        }
+
+        /// <summary>为每一对可触发【合营 2★】的相邻同种兵营铺设 3D 双格金环 + 鎏金能量光束直连，彻底杜绝看不清哪两座合营！</summary>
+        void SyncMergeLinks()
+        {
+            if (!_showTokens || _sim == null) return;
+            int need = _sim.MergePairs.Count;
+            while (_mergeLinks.Count < need)
+            {
+                var root = new GameObject($"MergeLink_{_mergeLinks.Count}");
+                root.transform.SetParent(_mergeLinkRoot, false);
+
+                Transform MakeRing(string n)
+                {
+                    var g = new GameObject(n);
+                    g.transform.SetParent(root.transform, false);
+                    g.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                    g.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+                    g.AddComponent<MeshRenderer>().sharedMaterial = _mergeRingMat;
+                    return g.transform;
+                }
+
+                var beam = new GameObject("GoldBeam");
+                beam.transform.SetParent(root.transform, false);
+                beam.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                beam.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+                beam.AddComponent<MeshRenderer>().sharedMaterial = _mergeBeamMat;
+
+                _mergeLinks.Add(new MergeLinkVisual
+                {
+                    Root = root,
+                    RingA = MakeRing("RingA"),
+                    RingB = MakeRing("RingB"),
+                    Beam = beam.transform,
+                });
+            }
+
+            float pulse = 1.0f + 0.12f * Mathf.Sin(Time.time * 6.2f);
+            for (int i = 0; i < _mergeLinks.Count; i++)
+            {
+                var ml = _mergeLinks[i];
+                bool active = i < need;
+                ml.Root.SetActive(active);
+                if (!active) continue;
+
+                var pair = _sim.MergePairs[i];
+                pair.Primary.ToWorldXZ(out float x1, out float z1);
+                pair.Secondary.ToWorldXZ(out float x2, out float z2);
+
+                ml.RingA.position = new Vector3(x1, 0.29f, z1);
+                ml.RingA.localScale = new Vector3(1.78f * pulse, 1.78f * pulse, 1f);
+                ml.RingB.position = new Vector3(x2, 0.29f, z2);
+                ml.RingB.localScale = new Vector3(1.78f * pulse, 1.78f * pulse, 1f);
+
+                float dx = x2 - x1;
+                float dz = z2 - z1;
+                float dist = Mathf.Sqrt(dx * dx + dz * dz);
+                float yaw = -Mathf.Atan2(dz, dx) * Mathf.Rad2Deg;
+                ml.Beam.position = new Vector3((x1 + x2) * 0.5f, 0.42f, (z1 + z2) * 0.5f);
+                ml.Beam.rotation = Quaternion.Euler(90f, yaw, 0f);
+                ml.Beam.localScale = new Vector3(Mathf.Max(0.4f, dist * 1.08f), 0.52f * pulse, 1f);
             }
         }
 
@@ -513,9 +683,10 @@ namespace SanGuo.Game
 
                 _mpb.Clear();
                 _mpb.SetColor("_Color", tv.CurrentColor);
-                _mpb.SetFloat("_CaptureGlow", cell.CaptureFlashTimer);
+                // 柔和翡翠占领光晕（修复 P2-B：保留 3D 青瓷砖倒角层次，绝不过曝成荧光青！）
+                _mpb.SetFloat("_CaptureGlow", cell.CaptureFlashTimer * 0.46f);
                 _mpb.SetColor("_HighlightColor", cell.Owner == Faction.Player ? ColJadePulse : ColEnemyPulse);
-                _mpb.SetFloat("_BuildableGlow", affordable ? (0.45f + 0.55f * pulse) : (canBuild ? 0.16f : 0f));
+                _mpb.SetFloat("_BuildableGlow", affordable ? (0.42f + 0.48f * pulse) : (canBuild ? 0.14f : 0f));
                 tv.Renderer.SetPropertyBlock(_mpb);
             }
         }
@@ -539,9 +710,10 @@ namespace SanGuo.Game
                 }
 
                 bool afford = _sim.PlayerGold >= GameDefs.OfferCost(cell.PlayerOffer);
-                float sc = afford ? (0.68f + bob * 0.45f) : 0.60f;
+                float sc = afford ? (0.76f + bob * 0.52f) : 0.62f;
                 tv.Tf.localScale = new Vector3(sc * tv.Aspect, sc, 1f);
-                tv.Mat.SetColor("_Color", afford ? Color.white : new Color(0.68f, 0.72f, 0.72f, 0.85f));
+                tv.Mat.SetColor("_Color", afford ? Color.white : new Color(0.62f, 0.66f, 0.68f, 0.80f));
+                tv.Mat.SetFloat("_GoldRim", (afford && cell.PlayerOffer == SlotOfferKind.Barracks250) ? 0.85f : (afford ? 0.25f : 0f));
             }
 
             var toRemove = new List<HexCoord>();
@@ -569,9 +741,11 @@ namespace SanGuo.Game
             spr.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
             var mr = spr.AddComponent<MeshRenderer>();
 
-            string key = cell.PlayerOffer == SlotOfferKind.Mystery25 ? "tok_mystery"
-                       : cell.PlayerOffer == SlotOfferKind.Granary50 ? "tok_mine"
-                       : cell.PlayerOffer == SlotOfferKind.Tower50   ? "tok_tower"
+            string key = cell.PlayerOffer == SlotOfferKind.Mystery25   ? "tok_mystery"
+                       : cell.PlayerOffer == SlotOfferKind.Granary50   ? "tok_mine"
+                       : cell.PlayerOffer == SlotOfferKind.Tower50     ? "tok_tower"
+                       : cell.PlayerOffer == SlotOfferKind.Barracks250 ? (_textures.ContainsKey("tok_barracks_250") ? "tok_barracks_250" : "tok_barracks")
+                       : cell.PlayerOffer == SlotOfferKind.Barracks100 ? (_textures.ContainsKey("tok_barracks_100") ? "tok_barracks_100" : "tok_barracks")
                        : "tok_barracks";
             var mat = new Material(_baseSpriteMat);
             float aspect = 1f;
@@ -670,16 +844,8 @@ namespace SanGuo.Game
             }
             mr.sharedMaterial = mat;
 
-            // 3. 紧凑脚底产兵/产金进度条（清晰贴合单格前沿，满进度即爆兵/爆金！）
+            // 3. 圆形 360° 径向生产环与兵营武将身份圆徽统一由 HUD 高清层精准贴合渲染（像素锐利不锯齿！）
             Transform progFill = null;
-            if (b.Faction == Faction.Player)
-            {
-                var barBg = MakeWorldBar(root.transform, new Vector3(0f, 0.12f, -0.58f), 0.94f, 0.13f,
-                    new Color(0.08f, 0.14f, 0.13f, 0.86f),
-                    b.Kind == BuildingKind.Granary ? new Color(0.98f, 0.80f, 0.24f, 1f) : new Color(0.32f, 0.94f, 0.58f, 1f),
-                    out progFill);
-                _ = barBg;
-            }
 
             // 4. 头顶血条（受击显现）
             var hpBar = MakeWorldBar(root.transform, new Vector3(0f, 1.38f, 0.10f), 0.96f, 0.13f,
@@ -856,7 +1022,9 @@ namespace SanGuo.Game
                 if (Mathf.Abs(v.SpinSpeed) > 0.1f)
                     v.Go.transform.Rotate(0f, 0f, v.SpinSpeed * dt, Space.Self);
 
-                float alpha = v.IsProjectile ? (1f - t * 0.25f) : (t < 0.2f ? t / 0.2f : 1f - (t - 0.2f) / 0.8f);
+                float alpha = v.IsWarship
+                    ? (t < 0.12f ? t / 0.12f : (t > 0.82f ? Mathf.Clamp01((1f - t) / 0.18f) : 1f))
+                    : (v.IsProjectile ? (1f - t * 0.25f) : (t < 0.2f ? t / 0.2f : 1f - (t - 0.2f) / 0.8f));
                 var c = v.BaseColor;
                 c.a = Mathf.Clamp01(alpha);
                 v.Mat.SetColor("_Color", c);

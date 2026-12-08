@@ -126,14 +126,17 @@ namespace SanGuo.Game
             StretchFull(vrt);
 
             var oppCard = MakeSlicedBox("OppCard", vrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 120), new Vector2(836, 160), "ui_card_crimson");
-            MakeIcon("OppTrophy", oppCard, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(28, 4), new Vector2(72, 72), "icon_trophy");
+            var oppRing = MakeSlicedBox("OppRing", oppCard, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(24, 4), new Vector2(104, 104), "ui_badge_ring");
+            oppRing.GetComponent<Image>().type = Image.Type.Simple;
+            oppRing.GetComponent<Image>().color = new Color(1f, 0.46f, 0.36f, 1f);
+            MakeIcon("OppCrest", oppRing, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(82, 82), "icon_avatar_wei");
             _mmOppName = MakeText("OName", oppCard, "逍遥张辽", _heavyFont, 40, ColCreamText, TextAnchor.MiddleLeft);
-            _mmOppName.rectTransform.anchoredPosition = new Vector2(18, 28);
-            _mmOppName.rectTransform.sizeDelta = new Vector2(520, 52);
+            _mmOppName.rectTransform.anchoredPosition = new Vector2(46, 28);
+            _mmOppName.rectTransform.sizeDelta = new Vector2(500, 52);
             AddShadowOutline(_mmOppName.gameObject, new Color(0.08f, 0.02f, 0.02f, 0.92f));
             _mmOppMeta = MakeText("OMeta", oppCard, "白银校尉 · 1050杯 · 战力 1680", _boldFont, 26, new Color(1f, 0.88f, 0.78f, 1f), TextAnchor.MiddleLeft);
-            _mmOppMeta.rectTransform.anchoredPosition = new Vector2(18, -28);
-            _mmOppMeta.rectTransform.sizeDelta = new Vector2(540, 40);
+            _mmOppMeta.rectTransform.anchoredPosition = new Vector2(46, -28);
+            _mmOppMeta.rectTransform.sizeDelta = new Vector2(520, 40);
             var oppTag = MakeText("OTag", oppCard, "敌方", _heavyFont, 32, new Color(1f, 0.72f, 0.62f, 1f), TextAnchor.MiddleRight);
             oppTag.rectTransform.anchoredPosition = new Vector2(304, 4);
             oppTag.rectTransform.sizeDelta = new Vector2(140, 48);
@@ -146,14 +149,17 @@ namespace SanGuo.Game
             AddShadowOutline(vsTxt.gameObject, new Color(0.08f, 0.04f, 0.02f, 0.96f));
 
             var selfCard = MakeSlicedBox("SelfCard", vrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -142), new Vector2(836, 160), "ui_card_jade");
-            MakeIcon("SelfTrophy", selfCard, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(28, 4), new Vector2(72, 72), "icon_trophy");
+            var selfRing = MakeSlicedBox("SelfRing", selfCard, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(24, 4), new Vector2(104, 104), "ui_badge_ring");
+            selfRing.GetComponent<Image>().type = Image.Type.Simple;
+            selfRing.GetComponent<Image>().color = ColJadeBright;
+            MakeIcon("SelfCrest", selfRing, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(82, 82), "icon_avatar_shu");
             _mmSelfName = MakeText("SName", selfCard, "蜀汉主公", _heavyFont, 40, ColCreamText, TextAnchor.MiddleLeft);
-            _mmSelfName.rectTransform.anchoredPosition = new Vector2(18, 28);
-            _mmSelfName.rectTransform.sizeDelta = new Vector2(520, 52);
+            _mmSelfName.rectTransform.anchoredPosition = new Vector2(46, 28);
+            _mmSelfName.rectTransform.sizeDelta = new Vector2(500, 52);
             AddShadowOutline(_mmSelfName.gameObject, new Color(0.04f, 0.08f, 0.06f, 0.92f));
             _mmSelfMeta = MakeText("SMeta", selfCard, "白银校尉 · 1000杯 · 战力 1200", _boldFont, 26, new Color(0.80f, 0.98f, 0.88f, 1f), TextAnchor.MiddleLeft);
-            _mmSelfMeta.rectTransform.anchoredPosition = new Vector2(18, -28);
-            _mmSelfMeta.rectTransform.sizeDelta = new Vector2(540, 40);
+            _mmSelfMeta.rectTransform.anchoredPosition = new Vector2(46, -28);
+            _mmSelfMeta.rectTransform.sizeDelta = new Vector2(520, 40);
             var selfTag = MakeText("STag", selfCard, "我方", _heavyFont, 32, ColJadeBright, TextAnchor.MiddleRight);
             selfTag.rectTransform.anchoredPosition = new Vector2(304, 4);
             selfTag.rectTransform.sizeDelta = new Vector2(140, 48);

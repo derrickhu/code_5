@@ -12,7 +12,7 @@ namespace SanGuo.EditorTools
     /// </summary>
     public sealed class ArtImporter : AssetPostprocessor
     {
-        public override uint GetVersion() => 2;
+        public override uint GetVersion() => 3;
 
         // 精确 9-Slice 切边表（Vector4 = left, bottom, right, top）
         static readonly Dictionary<string, Vector4> UiBorders = new Dictionary<string, Vector4>
@@ -29,6 +29,12 @@ namespace SanGuo.EditorTools
             { "ui_card_mahogany",    new Vector4(52, 54, 52, 48) },
             { "ui_card_gold",        new Vector4(52, 54, 52, 48) },
             { "ui_card_crimson",     new Vector4(52, 54, 52, 48) },
+            { "ui_card_rare",        new Vector4(52, 54, 52, 48) },
+            { "ui_card_epic",        new Vector4(52, 54, 52, 48) },
+            { "ui_card_legend",      new Vector4(52, 54, 52, 48) },
+            { "ui_tab_bar",          new Vector4(64, 34, 64, 34) },
+            { "ui_tab_active",       new Vector4(44, 46, 44, 42) },
+            { "ui_cutin_slash",      new Vector4(36, 22, 36, 22) },
             { "ui_pill_gold",        new Vector4(46, 42, 46, 38) },
             { "ui_pill_tag",         new Vector4(30, 22, 30, 22) },
             { "ui_bar_track",        new Vector4(18, 10, 18, 10) },

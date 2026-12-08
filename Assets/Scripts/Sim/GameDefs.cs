@@ -162,15 +162,42 @@ namespace SanGuo.Sim
         }
     }
 
+    public sealed class DeckCardDef
+    {
+        public readonly int Idx;
+        public readonly string Name;
+        public readonly string RoleTag;
+        public readonly Rarity Rarity;
+        public readonly string SpriteKey;
+        public readonly UnitKind UnitKind;
+        public readonly bool IsGranary;
+        public readonly bool IsTower;
+        public readonly string Desc;
+
+        public DeckCardDef(int idx, string name, string roleTag, Rarity rarity, string spriteKey,
+            UnitKind unitKind, bool isGranary, bool isTower, string desc)
+        {
+            Idx = idx;
+            Name = name;
+            RoleTag = roleTag;
+            Rarity = rarity;
+            SpriteKey = spriteKey;
+            UnitKind = unitKind;
+            IsGranary = isGranary;
+            IsTower = isTower;
+            Desc = desc;
+        }
+    }
+
     [Serializable]
     public sealed class PlayerProgress
     {
-        public int SchemaVersion = 2;
+        public int SchemaVersion = 3;
         public string NickName = "蜀汉主公";
         public int Trophies = 1000;
         public int UnlockedStage = 2; // 联机体验版默认 3 张特色沙盘均可匹配/选图体验
-        public int Wood = 120;
-        public int Coins = 300;
+        public int Wood = 160;
+        public int Coins = 360;
         public int TerritoryTilesUnlocked = 0;
         public int MatchesWon = 0;
         public int MatchesPlayed = 0;
@@ -178,8 +205,122 @@ namespace SanGuo.Sim
         public bool BgmMuted = false;
         public bool SfxMuted = false;
 
+        // v0.4.0 牌库 6 核心卡等级（0:枪兵 1:连弩 2:关羽 3:赵云 4:粮仓 5:连弩塔，Lv.1..10）
+        public int[] CardLevels = { 1, 1, 1, 1, 1, 1 };
+        // v0.4.0 3 槽战利品军匣（0=空槽, 1=青铜军匣, 2=白银玉匣, 3=鎏金虎符匣）
+        public int[] ChestSlots = { 1, 0, 0 };
+
+        public void EnsureInitialized()
+        {
+            if (CardLevels == null || CardLevels.Length < 6)
+            {
+                var old = CardLevels;
+                CardLevels = new[] { 1, 1, 1, 1, 1, 1 };
+                if (old != null)
+                    for (int i = 0; i < Math.Min(old.Length, 6); i++)
+                        CardLevels[i] = Math.Max(1, old[i]);
+            }
+            if (ChestSlots == null || ChestSlots.Length < 3)
+            {
+                var old = ChestSlots;
+                ChestSlots = new[] { 1, 0, 0 };
+                if (old != null)
+                    for (int i = 0; i < Math.Min(old.Length, 3); i++)
+                        ChestSlots[i] = Math.Max(0, old[i]);
+            }
+        }
+
+        public int GetCardLevel(int cardIdx)
+        {
+            EnsureInitialized();
+            if (cardIdx < 0 || cardIdx >= CardLevels.Length) return 1;
+            return Math.Max(1, Math.Min(10, CardLevels[cardIdx]));
+        }
+
+        public int GetCardUpgradeCost(int cardIdx)
+        {
+            int lv = GetCardLevel(cardIdx);
+            return 80 + (lv - 1) * 90;
+        }
+
+        public bool CanUpgradeCard(int cardIdx)
+        {
+            int lv = GetCardLevel(cardIdx);
+            return lv < 10 && Coins >= GetCardUpgradeCost(cardIdx);
+        }
+
+        public bool CanUpgradeAnyCard()
+        {
+            EnsureInitialized();
+            for (int i = 0; i < 6; i++)
+                if (CanUpgradeCard(i)) return true;
+            return false;
+        }
+
+        public bool TryUpgradeCard(int cardIdx)
+        {
+            EnsureInitialized();
+            if (!CanUpgradeCard(cardIdx)) return false;
+            Coins -= GetCardUpgradeCost(cardIdx);
+            CardLevels[cardIdx] = Math.Min(10, CardLevels[cardIdx] + 1);
+            return true;
+        }
+
+        public float GetUnitLevelMult(UnitKind kind)
+        {
+            int idx = kind == UnitKind.ShuSpear ? 0
+                    : kind == UnitKind.ShuArcher ? 1
+                    : kind == UnitKind.ShuGuanYu ? 2
+                    : kind == UnitKind.ShuZhaoYun ? 3 : -1;
+            if (idx < 0) return 1f;
+            return 1f + (GetCardLevel(idx) - 1) * 0.05f;
+        }
+
+        public int GetGranaryBonusPayout() => (GetCardLevel(4) - 1) / 2 + TerritoryTilesUnlocked / 3;
+        public float GetTowerLevelMult() => 1f + (GetCardLevel(5) - 1) * 0.06f;
+
+        public bool AwardVictoryChest(int stageIdx)
+        {
+            EnsureInitialized();
+            for (int i = 0; i < ChestSlots.Length; i++)
+            {
+                if (ChestSlots[i] == 0)
+                {
+                    ChestSlots[i] = stageIdx >= 2 ? 3 : (stageIdx == 1 ? 2 : 1);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public bool TryOpenChest(int slotIdx, out int coinsGain, out int woodGain, out string chestName)
+        {
+            EnsureInitialized();
+            coinsGain = 0; woodGain = 0; chestName = "";
+            if (slotIdx < 0 || slotIdx >= ChestSlots.Length) return false;
+            int tier = ChestSlots[slotIdx];
+            if (tier <= 0) return false;
+            ChestSlots[slotIdx] = 0;
+            if (tier >= 3)      { coinsGain = 260; woodGain = 120; chestName = "鎏金虎符匣"; }
+            else if (tier == 2) { coinsGain = 175; woodGain = 85;  chestName = "白银玉匣"; }
+            else                { coinsGain = 120; woodGain = 55;  chestName = "青铜军匣"; }
+            Coins += coinsGain;
+            Wood += woodGain;
+            return true;
+        }
+
         public string RankName => GameDefs.RankNameFor(Trophies);
-        public int Power => 1200 + TerritoryTilesUnlocked * 45 + MatchesWon * 35;
+        public int Power
+        {
+            get
+            {
+                EnsureInitialized();
+                int cardBonus = 0;
+                for (int i = 0; i < CardLevels.Length; i++)
+                    cardBonus += Math.Max(0, CardLevels[i] - 1) * 65;
+                return 1200 + TerritoryTilesUnlocked * 45 + MatchesWon * 35 + cardBonus;
+            }
+        }
 
         // 九州领地六边形加点永久局内微幅光环（严守公平竞技上限，不破坏金币成长节奏）
         public float TerritoryAtkMultiplier => 1f + TerritoryTilesUnlocked * 0.035f;
@@ -248,6 +389,27 @@ namespace SanGuo.Sim
             new StratagemDef(StratagemId.IronWalls,       "金汤连城", "固防", "全城石墙与建筑回血 45% 并提伤 18%！", false),
             new StratagemDef(StratagemId.InstantUltimate, "火船满怒", "大招", "主公大招【赤壁火船】立刻满怒即刻可放！", true),
         };
+
+        public static readonly DeckCardDef[] DeckCards =
+        {
+            new DeckCardDef(0, "蜀汉枪兵", "普通·前排", Rarity.Common,    "Art/Units/unit_shu_spear",      UnitKind.ShuSpear,   false, false, "结阵稳推的中坚步卒，相邻双营可触发【合营 2★】战力飙升！"),
+            new DeckCardDef(1, "诸葛连弩", "稀有·远程", Rarity.Rare,      "Art/Units/unit_shu_archer",     UnitKind.ShuArcher,  false, false, "高射程远程破阵弩手，躲在枪兵与城墙后持续倾泻火力。"),
+            new DeckCardDef(2, "武圣关羽", "史诗·猛将", Rarity.Epic,      "Art/Units/unit_shu_guanyu",     UnitKind.ShuGuanYu,  false, false, "青龙偃月刀横扫前线，超高血量与破城重斩的核心中流砥柱！"),
+            new DeckCardDef(3, "常山赵云", "传奇·无双", Rarity.Legendary, "Art/Units/unit_shu_zhaoyun",    UnitKind.ShuZhaoYun, false, false, "疾速突阵的无双银枪猛将，中后期传奇降临后的翻盘杀器！"),
+            new DeckCardDef(4, "屯田粮仓", "经济·军饷", Rarity.Common,    "Art/Buildings/bld_granary",     UnitKind.ShuSpear,   true,  false, "每 5 秒稳定产出军饷金币，保护在后排石墙内滚起经济雪球。"),
+            new DeckCardDef(5, "连弩箭塔", "防御·固守", Rarity.Rare,      "Art/Buildings/bld_tower_pagoda",UnitKind.ShuArcher,  false, true,  "自动点射 3.85 格内逼近的敌兵，守住前线要道与粮仓阵地。"),
+        };
+
+        public static string RarityName(Rarity r)
+        {
+            switch (r)
+            {
+                case Rarity.Legendary: return "传奇";
+                case Rarity.Epic:      return "史诗";
+                case Rarity.Rare:      return "稀有";
+                default:               return "普通";
+            }
+        }
 
         public static int OfferCost(SlotOfferKind offer)
         {
