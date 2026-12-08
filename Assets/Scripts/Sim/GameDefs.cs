@@ -359,25 +359,25 @@ namespace SanGuo.Sim
 
         public static readonly StageDef[] Stages =
         {
-            new StageDef(0, "竞技场一", "中原逐鹿", "广袤平川 · 正面会战", 180f, 75, 6.4f, 1.05f, 95, 220, 0),
-            new StageDef(1, "竞技场二", "长坂双丘", "宽谷绞杀 · 阵地突围", 180f, 75, 5.8f, 1.08f, 135, 320, 1),
-            new StageDef(2, "竞技场三", "赤壁浅滩", "东湾合围 · 决胜中洲", 180f, 75, 5.2f, 1.12f, 180, 450, 2),
+            new StageDef(0, "竞技场一", "中原逐鹿", "广袤平川 · 正面会战", 180f, 75, 5.8f, 1.11f, 95, 220, 0),
+            new StageDef(1, "竞技场二", "长坂双丘", "宽谷绞杀 · 阵地突围", 180f, 75, 5.3f, 1.14f, 135, 320, 1),
+            new StageDef(2, "竞技场三", "赤壁浅滩", "东湾合围 · 决胜中洲", 180f, 75, 4.8f, 1.18f, 180, 450, 2),
         };
 
-        // 1:1 对标《占城大师》官方卡牌血攻比 + 9×13 广袤正面战场步速标定（10~13s 首波中线硬碰硬交锋，单局 130~180s 拉锯！）
+        // 1:1 对标《占城大师》紧凑出兵节奏（骨弓手4s/哥布林7s → 我方 5.8~10.8s 澎湃军团对冲，前期到后期全场 15~45 士兵密集交锋！）
         public static readonly Dictionary<UnitKind, UnitDef> Units = new Dictionary<UnitKind, UnitDef>
         {
             // 玩家蜀汉阵营
-            { UnitKind.ShuSpear,   new UnitDef(UnitKind.ShuSpear,   Faction.Player, Rarity.Common,    "蜀汉枪兵", "蜀·近战", false, 235f, 17f, 1.18f, 0.85f, 1.12f,  9.2f, 1280f, "unit_shu_spear") },
-            { UnitKind.ShuArcher,  new UnitDef(UnitKind.ShuArcher,  Faction.Player, Rarity.Rare,      "诸葛连弩", "蜀·远程", true,  178f, 21f, 1.08f, 2.75f, 1.05f, 10.8f, 1180f, "unit_shu_archer") },
-            { UnitKind.ShuGuanYu,  new UnitDef(UnitKind.ShuGuanYu,  Faction.Player, Rarity.Epic,      "武圣关羽", "蜀·近战", false, 500f, 40f, 1.20f, 1.02f, 1.24f, 13.8f, 1650f, "unit_shu_guanyu") },
-            { UnitKind.ShuZhaoYun, new UnitDef(UnitKind.ShuZhaoYun, Faction.Player, Rarity.Legendary, "常山赵云", "蜀·近战", false, 650f, 54f, 1.05f, 1.08f, 1.38f, 16.0f, 2000f, "unit_shu_zhaoyun") },
+            { UnitKind.ShuSpear,   new UnitDef(UnitKind.ShuSpear,   Faction.Player, Rarity.Common,    "蜀汉枪兵", "蜀·近战", false, 215f, 16f, 1.15f, 0.85f, 1.16f,  5.8f, 1480f, "unit_shu_spear") },
+            { UnitKind.ShuArcher,  new UnitDef(UnitKind.ShuArcher,  Faction.Player, Rarity.Rare,      "诸葛连弩", "蜀·远程", true,  162f, 20f, 1.05f, 2.75f, 1.10f,  6.6f, 1360f, "unit_shu_archer") },
+            { UnitKind.ShuGuanYu,  new UnitDef(UnitKind.ShuGuanYu,  Faction.Player, Rarity.Epic,      "武圣关羽", "蜀·近战", false, 470f, 38f, 1.18f, 1.02f, 1.26f,  9.2f, 1920f, "unit_shu_guanyu") },
+            { UnitKind.ShuZhaoYun, new UnitDef(UnitKind.ShuZhaoYun, Faction.Player, Rarity.Legendary, "常山赵云", "蜀·近战", false, 610f, 52f, 1.02f, 1.08f, 1.40f, 10.8f, 2320f, "unit_shu_zhaoyun") },
 
             // 敌方曹魏/群雄阵营（公平对称 PvP 数值，绝无偏心碾压）
-            { UnitKind.WeiSword,   new UnitDef(UnitKind.WeiSword,   Faction.Enemy,  Rarity.Common,    "黑铁刀盾", "魏·近战", false, 235f, 17f, 1.18f, 0.85f, 1.12f,  9.2f, 1280f, "unit_wei_soldier") },
-            { UnitKind.WeiArcher,  new UnitDef(UnitKind.WeiArcher,  Faction.Enemy,  Rarity.Rare,      "赤翎弓手", "魏·远程", true,  178f, 21f, 1.08f, 2.75f, 1.05f, 10.8f, 1180f, "unit_wei_archer") },
-            { UnitKind.WeiCavalry, new UnitDef(UnitKind.WeiCavalry, Faction.Enemy,  Rarity.Epic,      "虎豹铁骑", "魏·近战", false, 495f, 40f, 1.15f, 0.98f, 1.35f, 13.6f, 1650f, "unit_wei_cavalry") },
-            { UnitKind.WeiBoss,    new UnitDef(UnitKind.WeiBoss,    Faction.Enemy,  Rarity.Legendary, "敌军虎将", "群·近战", false, 645f, 54f, 1.08f, 1.08f, 1.28f, 15.8f, 2000f, "unit_wei_boss") },
+            { UnitKind.WeiSword,   new UnitDef(UnitKind.WeiSword,   Faction.Enemy,  Rarity.Common,    "黑铁刀盾", "魏·近战", false, 215f, 16f, 1.15f, 0.85f, 1.16f,  5.8f, 1480f, "unit_wei_soldier") },
+            { UnitKind.WeiArcher,  new UnitDef(UnitKind.WeiArcher,  Faction.Enemy,  Rarity.Rare,      "赤翎弓手", "魏·远程", true,  162f, 20f, 1.05f, 2.75f, 1.10f,  6.6f, 1360f, "unit_wei_archer") },
+            { UnitKind.WeiCavalry, new UnitDef(UnitKind.WeiCavalry, Faction.Enemy,  Rarity.Epic,      "虎豹铁骑", "魏·近战", false, 465f, 38f, 1.14f, 0.98f, 1.36f,  9.0f, 1920f, "unit_wei_cavalry") },
+            { UnitKind.WeiBoss,    new UnitDef(UnitKind.WeiBoss,    Faction.Enemy,  Rarity.Legendary, "敌军虎将", "群·近战", false, 605f, 52f, 1.05f, 1.08f, 1.30f, 10.6f, 2320f, "unit_wei_boss") },
         };
 
         public static readonly StratagemDef[] Stratagems =

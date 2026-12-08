@@ -181,8 +181,8 @@ namespace SanGuo.Tests
                     sim.Events.Clear();
                 }
                 TestContext.Out.WriteLine($"[HeadOnClash] {stage.Title}: tiles={sim.Grid.Count}, centerHitsIn22s={headOnHits}");
-                Assert.GreaterOrEqual(sim.Grid.Count, 98, $"{stage.Title} must be a spacious >=98-hex contiguous map!");
-                Assert.GreaterOrEqual(headOnHits, 6, $"{stage.Title}: armies failed to clash head-on in center frontline ({headOnHits} hits)!");
+                Assert.GreaterOrEqual(sim.Grid.Count, 82, $"{stage.Title} must be a spacious >=82-hex full-bleed map!");
+                Assert.GreaterOrEqual(headOnHits, 8, $"{stage.Title}: armies failed to clash head-on in center frontline ({headOnHits} hits)!");
             }
         }
 

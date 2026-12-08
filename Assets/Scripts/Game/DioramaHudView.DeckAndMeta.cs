@@ -26,7 +26,7 @@ namespace SanGuo.Game
         GameObject _cardDetailModal;
         Image _cdFrameBg, _cdArtImg;
         Text _cdNameTxt, _cdRarityTxt, _cdLvTxt, _cdDescTxt;
-        Text _cdStat1, _cdStat2, _cdStat3, _cdStat4;
+        Text _cdStat1, _cdStat2, _cdStat3, _cdStat4, _cdStat5, _cdStat6;
         Button _cdUpgradeBtn;
         Text _cdUpgradeBtnTxt;
         int _detailCardIdx;
@@ -134,19 +134,23 @@ namespace SanGuo.Game
             if (def.IsGranary)
             {
                 int payout = GameDefs.GranaryBasePayout + (lv - 1) / 2;
-                int bldHp = Mathf.RoundToInt(1680f * (1f + (lv - 1) * 0.05f));
-                _cdStat1.text = $"建筑血量：{bldHp} (+84)";
+                int bldHp = Mathf.RoundToInt(1860f * (1f + (lv - 1) * 0.05f));
+                _cdStat1.text = $"建筑血量：{bldHp} (+93)";
                 _cdStat2.text = $"产金周期：{GameDefs.GranaryCycleSec:F1} 秒";
                 _cdStat3.text = $"每次产金：+{payout} 金";
                 _cdStat4.text = $"每秒增速：+{payout / GameDefs.GranaryCycleSec:F1}/秒";
+                _cdStat5.text = "定位：后排经济滚雪球";
+                _cdStat6.text = "城墙加成：减伤 32%";
             }
             else if (def.IsTower)
             {
                 float m = 1f + (lv - 1) * 0.06f;
-                _cdStat1.text = $"箭塔血量：{Mathf.RoundToInt(1640f * m)} (+98)";
+                _cdStat1.text = $"箭塔血量：{Mathf.RoundToInt(1820f * m)} (+109)";
                 _cdStat2.text = $"射击间隔：1.55 秒";
                 _cdStat3.text = $"弩箭伤害：{Mathf.RoundToInt(30f * m)} (+2)";
                 _cdStat4.text = $"警戒射程：3.85 格";
+                _cdStat5.text = "定位：前线防守据点";
+                _cdStat6.text = "城墙加成：减伤 32%";
             }
             else
             {
@@ -159,6 +163,8 @@ namespace SanGuo.Game
                 _cdStat2.text = $"出兵间隔：{u.SpawnInterval:F1} 秒";
                 _cdStat3.text = $"单位攻击：{atk} (+{Mathf.Max(1, Mathf.RoundToInt(u.Attack * 0.05f))})";
                 _cdStat4.text = $"单位血量：{hp} (+{Mathf.RoundToInt(u.MaxHp * 0.05f)})";
+                _cdStat5.text = $"行军速度：{u.MoveSpeed:F2} 格/秒";
+                _cdStat6.text = $"攻击范围：{u.AttackRange:F2} 格";
             }
 
             _cdUpgradeBtn.interactable = canUp;
@@ -314,53 +320,62 @@ namespace SanGuo.Game
 
         void BuildCardDetailModal(RectTransform root)
         {
-            _cardDetailModal = MakePanel("CardDetailModal", root, new Color(0.03f, 0.06f, 0.06f, 0.86f));
+            _cardDetailModal = MakePanel("CardDetailModal", root, new Color(0.03f, 0.06f, 0.06f, 0.88f));
             var mrt = _cardDetailModal.GetComponent<RectTransform>();
             StretchModalBackdrop(mrt);
 
-            var box = MakeSlicedBox("CdBox", mrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(896, 976), "ui_panel_modal");
+            // 1:1 对标《占城大师》破框大武将立绘详情卡（340px 武将手办从卡顶光环跃出 + 6 项独立属性瓷砖 + 鎏金升级钮！）
+            var box = MakeSlicedBox("CdBox", mrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -76), new Vector2(908, 960), "ui_panel_modal");
             MakeCloseButton("CloseCdX", box, new Vector2(-18, -18), () => _cardDetailModal.SetActive(false));
 
-            var frame = MakeSlicedBox("ArtFrame", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -48), new Vector2(280, 280), "ui_card_legend");
+            var frame = MakeSlicedBox("ArtHalo", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), new Vector2(0, 74), new Vector2(300, 300), "ui_card_legend");
             _cdFrameBg = frame.GetComponent<Image>();
             var artGo = new GameObject("Art");
             artGo.transform.SetParent(frame, false);
-            StretchFull(artGo.AddComponent<RectTransform>(), 22f);
+            var artRt = artGo.AddComponent<RectTransform>();
+            artRt.anchoredPosition = new Vector2(0, 14);
+            artRt.sizeDelta = new Vector2(336, 336);
             _cdArtImg = artGo.AddComponent<Image>();
             _cdArtImg.preserveAspect = true;
+            _cdArtImg.raycastTarget = false;
 
-            _cdNameTxt = MakeText("CdName", box, "武圣关羽", _brushFont, 64, ColGoldTrim, TextAnchor.MiddleCenter);
-            _cdNameTxt.rectTransform.anchoredPosition = new Vector2(0, 108);
-            _cdNameTxt.rectTransform.sizeDelta = new Vector2(680, 80);
+            _cdNameTxt = MakeText("CdName", box, "武圣关羽", _brushFont, 72, ColGoldTrim, TextAnchor.MiddleCenter);
+            _cdNameTxt.rectTransform.anchoredPosition = new Vector2(0, 266);
+            _cdNameTxt.rectTransform.sizeDelta = new Vector2(680, 86);
             AddShadowOutline(_cdNameTxt.gameObject, new Color(0.06f, 0.03f, 0.02f, 0.96f));
 
-            _cdRarityTxt = MakeText("CdRar", box, "史诗·猛将", _heavyFont, 26, ColGoldTrim, TextAnchor.MiddleCenter);
-            _cdRarityTxt.rectTransform.anchoredPosition = new Vector2(-160, 44);
+            _cdRarityTxt = MakeText("CdRar", box, "史诗·猛将", _heavyFont, 27, ColGoldTrim, TextAnchor.MiddleCenter);
+            _cdRarityTxt.rectTransform.anchoredPosition = new Vector2(-168, 200);
             _cdRarityTxt.rectTransform.sizeDelta = new Vector2(300, 38);
 
-            _cdLvTxt = MakeText("CdLv", box, "当前等级 Lv.1 / 10", _heavyFont, 26, ColJadeBright, TextAnchor.MiddleCenter);
-            _cdLvTxt.rectTransform.anchoredPosition = new Vector2(160, 44);
+            _cdLvTxt = MakeText("CdLv", box, "当前等级 Lv.1 / 10", _heavyFont, 27, ColJadeBright, TextAnchor.MiddleCenter);
+            _cdLvTxt.rectTransform.anchoredPosition = new Vector2(168, 200);
             _cdLvTxt.rectTransform.sizeDelta = new Vector2(320, 38);
 
-            // 2x2 清晰属性对比格（对标《占城大师》卡牌面板！）
-            var sPanel = MakeSlicedBox("StatGrid", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -86), new Vector2(784, 186), "ui_card_mahogany");
-            _cdStat1 = MakeText("S1", sPanel, "", _heavyFont, 25, ColCreamText, TextAnchor.MiddleLeft);
-            _cdStat1.rectTransform.anchoredPosition = new Vector2(-180, 38); _cdStat1.rectTransform.sizeDelta = new Vector2(360, 44);
-            _cdStat2 = MakeText("S2", sPanel, "", _heavyFont, 25, ColCreamText, TextAnchor.MiddleLeft);
-            _cdStat2.rectTransform.anchoredPosition = new Vector2(196, 38); _cdStat2.rectTransform.sizeDelta = new Vector2(360, 44);
-            _cdStat3 = MakeText("S3", sPanel, "", _heavyFont, 25, ColGoldTrim, TextAnchor.MiddleLeft);
-            _cdStat3.rectTransform.anchoredPosition = new Vector2(-180, -34); _cdStat3.rectTransform.sizeDelta = new Vector2(360, 44);
-            _cdStat4 = MakeText("S4", sPanel, "", _heavyFont, 25, ColJadeBright, TextAnchor.MiddleLeft);
-            _cdStat4.rectTransform.anchoredPosition = new Vector2(196, -34); _cdStat4.rectTransform.sizeDelta = new Vector2(360, 44);
+            // 3 行 × 2 列 独立 6 维属性瓷砖（对标《占城大师》全部 6 项数据！）
+            Text MakeStatTile(string n, float x, float y, Color col)
+            {
+                var tile = MakeSlicedBox(n, box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(x, y), new Vector2(392, 68), "ui_card_mahogany");
+                var t = MakeText("T", tile, "", _heavyFont, 23, col, TextAnchor.MiddleCenter);
+                StretchFull(t.rectTransform, 10f);
+                return t;
+            }
+            _cdStat1 = MakeStatTile("ST1", -204,  112, ColCreamText);
+            _cdStat2 = MakeStatTile("ST2",  204,  112, ColCreamText);
+            _cdStat3 = MakeStatTile("ST3", -204,   34, ColGoldTrim);
+            _cdStat4 = MakeStatTile("ST4",  204,   34, ColJadeBright);
+            _cdStat5 = MakeStatTile("ST5", -204,  -44, new Color(0.76f, 0.92f, 1f, 1f));
+            _cdStat6 = MakeStatTile("ST6",  204,  -44, new Color(0.96f, 0.86f, 0.72f, 1f));
 
-            _cdDescTxt = MakeText("CdDesc", box, "", _boldFont, 24, new Color(0.92f, 0.94f, 0.88f, 0.96f), TextAnchor.MiddleCenter);
-            _cdDescTxt.rectTransform.anchoredPosition = new Vector2(0, -236);
-            _cdDescTxt.rectTransform.sizeDelta = new Vector2(760, 86);
+            _cdDescTxt = MakeText("CdDesc", box, "", _boldFont, 24, new Color(0.94f, 0.96f, 0.90f, 0.96f), TextAnchor.MiddleCenter);
+            _cdDescTxt.rectTransform.anchoredPosition = new Vector2(0, -142);
+            _cdDescTxt.rectTransform.sizeDelta = new Vector2(784, 82);
 
-            _cdUpgradeBtn = MakeArtButton("CdUpBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 128), new Vector2(680, 102), UiBtnStyle.Gold, "升级至 Lv.2（80 金币）", 32, out _cdUpgradeBtnTxt);
+            _cdUpgradeBtn = MakeArtButton("CdUpBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 128), new Vector2(680, 104), UiBtnStyle.Gold, "    升级至 Lv.2（80 金币）", 32, out _cdUpgradeBtnTxt);
+            MakeIcon("CdUpCoin", _cdUpgradeBtn.transform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(56, 3), new Vector2(56, 56), "icon_coin");
             _cdUpgradeBtn.onClick.AddListener(() => OnUpgradeCard?.Invoke(_detailCardIdx));
 
-            var backBtn = MakeArtButton("CdBackBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 32), new Vector2(340, 74), UiBtnStyle.Slate, "返回牌库", 26, out _);
+            var backBtn = MakeArtButton("CdBackBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 30), new Vector2(340, 74), UiBtnStyle.Slate, "返回牌库", 26, out _);
             backBtn.onClick.AddListener(() => _cardDetailModal.SetActive(false));
             _cardDetailModal.SetActive(false);
         }

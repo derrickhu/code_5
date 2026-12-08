@@ -73,7 +73,8 @@ namespace SanGuo.Game
             }
 
             _net = gameObject.AddComponent<PvpNetworkClient>();
-            Camera cam = PortraitViewport.Init(transform, 8.15f);
+            // v0.5.0 1:1 对标《占城大师》满屏贴边大格视角（halfWidth=5.95 令 7.5×13 战场 100% 铺满屏幕宽度，单格面积暴增 +88%！）
+            Camera cam = PortraitViewport.Init(transform, 5.95f);
             _audio = AudioManager.Create(transform, _progress.BgmMuted, _progress.SfxMuted);
 
             var boardGo = new GameObject("DioramaBoardView");
@@ -484,7 +485,7 @@ namespace SanGuo.Game
 
             if (_state == ScreenState.Title || _state == ScreenState.Matchmaking)
             {
-                _board.SyncVisuals(Time.deltaTime);
+                _hud.TickLobbyIdle(Time.unscaledDeltaTime);
                 return;
             }
 
@@ -640,7 +641,7 @@ namespace SanGuo.Game
                     case SimEventKind.LegendaryWaveArrived:
                         _audio.DuckBgm(1.6f, 0.28f);
                         _audio.Play("sfx_epic_pull", 0.96f);
-                        _hud.ShowHeroCutIn("传奇名将降临 常山赵云出世", "神营传奇暴率翻倍 (28%) · 前线已空降神营250！", UnitKind.ShuZhaoYun, 2.6f);
+                        _hud.ShowHeroCutIn("传奇名将 常山赵云", "神营传奇暴率28% · 前线空降神营250！", UnitKind.ShuZhaoYun, 2.6f);
                         break;
                     case SimEventKind.FeverClimaxStarted:
                         _audio.Play("sfx_stratagem", 0.90f);
@@ -648,13 +649,14 @@ namespace SanGuo.Game
                         break;
                     case SimEventKind.ArrowFired:
                         _audio.PlayClashThrottled(true);
-                        if (ev.Faction == Faction.Player && ev.Value >= 28)
-                            _hud.SpawnFloatText(new Vector3(ev.TargetX, 0.95f, ev.TargetZ), $"-{ev.Value}", new Color(1f, 0.92f, 0.56f, 1f), 22);
+                        if (ev.Faction == Faction.Player && ev.Value >= 18)
+                            _hud.SpawnFloatText(new Vector3(ev.TargetX, 1.05f, ev.TargetZ), $"-{ev.Value}", new Color(1f, 0.92f, 0.56f, 1f), 22);
                         break;
                     case SimEventKind.UnitHit:
                         _audio.PlayClashThrottled(false);
-                        if (ev.Faction == Faction.Player && ev.Value >= 38)
-                            _hud.SpawnFloatText(new Vector3(ev.TargetX, 0.95f, ev.TargetZ), $"-{ev.Value}", new Color(1f, 0.78f, 0.32f, 1f), 24);
+                        if (ev.Value >= 22)
+                            _hud.SpawnFloatText(new Vector3(ev.TargetX, 1.05f, ev.TargetZ), $"-{ev.Value}",
+                                ev.Faction == Faction.Player ? new Color(1f, 0.86f, 0.34f, 1f) : new Color(1f, 0.44f, 0.36f, 1f), 23);
                         break;
                     case SimEventKind.UltimateCast:
                         if (ev.Faction == Faction.Player) _hud.ClearCardReveals();
@@ -762,33 +764,13 @@ namespace SanGuo.Game
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "03_battle_opening.png"));
 
-            // 5. 中盘实拍：在进入 2:00 锦囊前捕获【真实激活的合营 2★】（3D双格金环+鎏金光束+带头像合营浮标 + 360°圆环 + 建营卡牌弹出）！
-            for (int step = 0; step < 430 && !_sim.IsPausedForStratagem && !_sim.IsFinished; step++)
+            // 5. 中盘实拍：智能开荒并优先在既有 1★ 兵营邻格建营，在进入 2:00 锦囊前捕获【真实激活的合营 2★】（3D双格金环+鎏金光束+带头像合营浮标）！
+            for (int step = 0; step < 460 && !_sim.IsPausedForStratagem && !_sim.IsFinished; step++)
             {
-                if (step < 410) _sim.Events.Clear();
-                if (step % 18 == 4)
-                {
-                    bool built = false;
-                    if (_sim.PlayerGranaryCount < 3)
-                    {
-                        foreach (var kv in _sim.Grid)
-                            if (kv.Value.PlayerOffer == SlotOfferKind.Granary50 && _sim.TryBuildAt(kv.Key)) { built = true; break; }
-                    }
-                    if (!built)
-                    {
-                        HexCoord best = default;
-                        int bestR = -99;
-                        foreach (var kv in _sim.Grid)
-                        {
-                            if (kv.Value.PlayerOffer != SlotOfferKind.None && _sim.PlayerGold >= GameDefs.OfferCost(kv.Value.PlayerOffer))
-                                if (kv.Key.R > bestR) { bestR = kv.Key.R; best = kv.Key; }
-                        }
-                        if (bestR > -99) _sim.TryBuildAt(best);
-                    }
-                }
+                if (step < 440) _sim.Events.Clear();
+                if (step % 8 == 2) AuditSmartBuild(preferAdjacentMerge: true, doAutoMerge: false);
                 _sim.Step(0.1f);
-                // 到达中盘(>=32s)且场上已出现至少 1 对真实相邻同种兵营【合营 2★】立即定格实拍！
-                if (step >= 260 && _sim.MergePairs.Count >= 1)
+                if (step >= 220 && _sim.MergePairs.Count >= 1)
                     break;
             }
             FlushSimEvents();
@@ -810,28 +792,24 @@ namespace SanGuo.Game
             yield return CaptureFrame(Path.Combine(outDir, "12_battle_guide.png"));
             _hud.HideAllMetaModals();
 
-            // 6. 2:00 军师急报 3选1锦囊弹窗
-            for (int k = 0; k < 220 && !_sim.IsPausedForStratagem && !_sim.IsFinished; k++) { _sim.Step(0.1f); if (!_sim.IsPausedForStratagem) _sim.Events.Clear(); }
+            // 6. 2:00 军师急报 3选1锦囊弹窗（期间保持正常运营，不挂机送优势！）
+            for (int k = 0; k < 280 && !_sim.IsPausedForStratagem && !_sim.IsFinished; k++)
+            {
+                if (k % 10 == 0) AuditSmartBuild(preferAdjacentMerge: false, doAutoMerge: true);
+                _sim.Step(0.1f);
+                if (!_sim.IsPausedForStratagem) _sim.Events.Clear();
+            }
             FlushSimEvents();
             _board.SyncVisuals(0.016f);
             _hud.SyncBattleHud(_sim, 1f, false, false);
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "05_stratagem_3pick.png"));
 
-            // 7. 1:25 传奇名将降临斜切英雄横幅 + 2★合营实拍（同时持续稳健扩建保持兵力优势！）
+            // 7. 1:25 传奇名将降临斜切英雄横幅 + 2★合营实拍（持续稳健扩建保持前线压制！）
             if (_sim.IsPausedForStratagem) { _sim.ChooseStratagem(0, true); _hud.HideStratagemModal(); }
-            if (_sim.MergePairs.Count > 0) _sim.TryMergeBarracks(_sim.MergePairs[0].Primary, _sim.MergePairs[0].Secondary);
             for (int k = 0; k < 380 && !_sim.IsLegendaryWaveActive && !_sim.IsFinished; k++)
             {
-                if (k % 18 == 0)
-                {
-                    HexCoord best = default; int bestR = -99;
-                    foreach (var kv in _sim.Grid)
-                        if (kv.Value.PlayerOffer != SlotOfferKind.None && _sim.PlayerGold >= GameDefs.OfferCost(kv.Value.PlayerOffer) && kv.Key.R > bestR)
-                        { bestR = kv.Key.R; best = kv.Key; }
-                    if (bestR > -99) _sim.TryBuildAt(best);
-                    if (_sim.MergePairs.Count > 0) _sim.TryMergeBarracks(_sim.MergePairs[0].Primary, _sim.MergePairs[0].Secondary);
-                }
+                if (k % 8 == 0) AuditSmartBuild(preferAdjacentMerge: false, doAutoMerge: true);
                 _sim.Step(0.1f);
                 if (!_sim.IsLegendaryWaveActive) _sim.Events.Clear();
             }
@@ -843,7 +821,12 @@ namespace SanGuo.Game
 
             // 8. 后期决战高潮：先收起传奇横幅，再施放 5 艘真·烈焰赤壁火船 V 字编队无遮挡冲锋！
             _hud.HideHeroCutIn();
-            for (int k = 0; k < 60 && !_sim.IsFinished; k++) { _sim.Step(0.1f); _sim.Events.Clear(); }
+            for (int k = 0; k < 45 && !_sim.IsFinished; k++)
+            {
+                if (k % 8 == 0) AuditSmartBuild(preferAdjacentMerge: false, doAutoMerge: true);
+                _sim.Step(0.1f);
+                _sim.Events.Clear();
+            }
             _sim.TryCastUltimate();
             FlushSimEvents();
             _board.SyncVisuals(0.42f);
@@ -851,20 +834,27 @@ namespace SanGuo.Game
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "06_climax_action.png"));
 
-            // 9. 推进至真实我方压线优势并结算【攻城大捷 MVP】弹窗！
-            for (int k = 0; k < 180 && !_sim.IsFinished && _sim.PlayerTileCount <= _sim.EnemyTileCount; k++)
+            // 9. 实拍一场真实我方压线推进的【攻城大捷 MVP】结算（完整同步胜局棋盘+顶栏比分，绝不遗漏 MatchEnded！）
+            var winProg = new PlayerProgress { Wood = 180, Coins = 380, Trophies = 1040, UnlockedStage = 2, NickName = "蜀汉主公" };
+            winProg.EnsureInitialized();
+            winProg.CardLevels = new[] { 4, 4, 3, 3, 4, 3 };
+            _sim = new BattleSim(GameDefs.Stages[0], winProg, 4242, true, false, auditOpp);
+            _board.BindSim(_sim);
+            _hud.ShowBattle(_sim, 54);
+            for (int k = 0; k < 1100 && !_sim.IsFinished; k++)
             {
                 if (_sim.IsPausedForStratagem) { _sim.ChooseStratagem(0, true); _hud.HideStratagemModal(); }
-                if (k % 15 == 0)
-                {
-                    foreach (var kv in _sim.Grid)
-                        if (kv.Value.PlayerOffer != SlotOfferKind.None && _sim.PlayerGold >= GameDefs.OfferCost(kv.Value.PlayerOffer) && _sim.TryBuildAt(kv.Key)) break;
-                }
+                if (k % 5 == 0) AuditSmartBuild(preferAdjacentMerge: false, doAutoMerge: true);
+                if (_sim.UltimateReady) _sim.TryCastUltimate();
                 _sim.Step(0.1f);
                 _sim.Events.Clear();
+                if (k >= 520 && _sim.PlayerTileCount >= _sim.EnemyTileCount + 12) break;
             }
-            _sim.ResolveByScoreNow();
-            FlushSimEvents();
+            _board.SyncVisuals(0.02f);
+            _hud.SyncBattleHud(_sim, 1f, false, false);
+            if (!_sim.IsFinished) _sim.ResolveByScoreNow();
+            _sim.Events.Clear();
+            _hud.ShowResultModal(_sim, auditProg);
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "09_result_victory.png"));
 
@@ -878,8 +868,73 @@ namespace SanGuo.Game
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "14_arena2_changban.png"));
 
-            Debug.Log("[Audit] 16/16 Style A v0.4.0 full-coverage screenshots captured -> " + outDir);
+            Debug.Log("[Audit] 16/16 Style A v0.5.0 full-coverage screenshots captured -> " + outDir);
             Application.Quit(0);
+        }
+
+        void AuditSmartBuild(bool preferAdjacentMerge, bool doAutoMerge)
+        {
+            if (_sim == null || _sim.IsFinished || _sim.IsPausedForStratagem) return;
+            if (doAutoMerge && _sim.MergePairs.Count > 0)
+            {
+                _sim.TryMergeBarracks(_sim.MergePairs[0].Primary, _sim.MergePairs[0].Secondary);
+                return;
+            }
+            int granaryTarget = preferAdjacentMerge ? 2 : 3;
+            if (_sim.PlayerGranaryCount < granaryTarget)
+            {
+                foreach (var kv in _sim.Grid)
+                    if (kv.Value.PlayerOffer == SlotOfferKind.Granary50 && _sim.PlayerGold >= 50f && _sim.TryBuildAt(kv.Key))
+                        return;
+            }
+            if (preferAdjacentMerge && _sim.MergePairs.Count == 0)
+            {
+                // 优先选择与我方 1★ 兵营相邻的 50 金常规兵营（高概率直接凑出真实 2★ 合营对！）
+                HexCoord bestAdj = default;
+                int bestPriority = -1;
+                foreach (var kv in _sim.Grid)
+                {
+                    var off = kv.Value.PlayerOffer;
+                    if (off != SlotOfferKind.Barracks50 && off != SlotOfferKind.Barracks100) continue;
+                    if (_sim.PlayerGold < GameDefs.OfferCost(off)) continue;
+                    for (int d = 0; d < 6; d++)
+                    {
+                        if (_sim.Grid.TryGetValue(kv.Key.Neighbor(d), out var nb) && nb.Building != null &&
+                            nb.Building.Faction == Faction.Player && nb.Building.Kind == BuildingKind.Barracks && nb.Building.StarLevel == 1)
+                        {
+                            int pri = (off == SlotOfferKind.Barracks50 ? 30 : 10) + (nb.Building.SpawnUnit == UnitKind.ShuSpear ? 15 : 0);
+                            if (pri > bestPriority) { bestPriority = pri; bestAdj = kv.Key; }
+                        }
+                    }
+                }
+                if (bestPriority >= 0 && _sim.TryBuildAt(bestAdj)) return;
+                // 若尚无相邻兵营槽位，只建 50/100 兵营扩充连片兵营阵，绝不把前期军饷全砸进 250 神营或箭塔！
+                HexCoord bestBar = default;
+                int bestBarR = int.MinValue;
+                foreach (var kv in _sim.Grid)
+                {
+                    var off = kv.Value.PlayerOffer;
+                    if (off != SlotOfferKind.Barracks50 && off != SlotOfferKind.Barracks100) continue;
+                    if (_sim.PlayerGold < GameDefs.OfferCost(off)) continue;
+                    int sc = kv.Key.R * 10 + (off == SlotOfferKind.Barracks50 ? 25 : 8);
+                    if (sc > bestBarR) { bestBarR = sc; bestBar = kv.Key; }
+                }
+                if (bestBarR > int.MinValue && _sim.TryBuildAt(bestBar)) return;
+                // 仅当手头军饷充裕(>=140)且周边无常规兵营槽时再拓展邻格开槽
+                if (_sim.PlayerGold < 140f) return;
+            }
+            HexCoord best = default;
+            int bestScore = int.MinValue;
+            foreach (var kv in _sim.Grid)
+            {
+                var off = kv.Value.PlayerOffer;
+                if (off == SlotOfferKind.None) continue;
+                int cost = GameDefs.OfferCost(off);
+                if (_sim.PlayerGold < cost) continue;
+                int score = kv.Key.R * 10 + (off == SlotOfferKind.Barracks250 ? 45 : off == SlotOfferKind.Barracks100 ? 30 : off == SlotOfferKind.Barracks50 ? 22 : off == SlotOfferKind.Granary50 && _sim.PlayerGranaryCount < 4 ? 20 : 6);
+                if (score > bestScore) { bestScore = score; best = kv.Key; }
+            }
+            if (bestScore > int.MinValue) _sim.TryBuildAt(best);
         }
 
         IEnumerator CaptureFrame(string path)

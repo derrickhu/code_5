@@ -22,6 +22,7 @@ namespace SanGuo.Game
         Transform _bldRoot;
         Transform _unitRoot;
         Transform _tokenRoot;
+        Transform _enemyMarkerRoot;
         Transform _mergeLinkRoot;
         Transform _vfxRoot;
 
@@ -41,6 +42,7 @@ namespace SanGuo.Game
         Material _lanternCoreMat;
         Material _mergeRingMat;
         Material _mergeBeamMat;
+        Material _enemyMarkerMat;
         Material _baseTileMat;
         Material _baseSpriteMat;
         Material _baseVfxAddMat;
@@ -50,6 +52,7 @@ namespace SanGuo.Game
         readonly Dictionary<int, BuildingVisual> _buildings = new Dictionary<int, BuildingVisual>();
         readonly Dictionary<int, UnitVisual> _units = new Dictionary<int, UnitVisual>();
         readonly Dictionary<HexCoord, TokenVisual> _tokens = new Dictionary<HexCoord, TokenVisual>();
+        readonly Dictionary<HexCoord, GameObject> _enemyMarkers = new Dictionary<HexCoord, GameObject>();
         readonly List<GameObject> _wallObjs = new List<GameObject>();
         readonly List<MergeLinkVisual> _mergeLinks = new List<MergeLinkVisual>();
         readonly List<VfxInstance> _vfxList = new List<VfxInstance>();
@@ -79,23 +82,26 @@ namespace SanGuo.Game
         public void SetLobbyPresentation(bool isLobby)
         {
             _showTokens = !isLobby;
-            // 大厅微缩沙盘居中全景：略微拉远视角并下移镜心，令南北双城在 9:16 与 19.5:9 均 100% 完整露在中央展示窗内（修复 P1-2！）
-            _camZOffset = isLobby ? -1.85f : 0f;
+            _camZOffset = 0f;
             if (isLobby) _camPanOffset = Vector2.zero;
+            // v0.5.0 旗舰大厅采用专属 3D 悬浮微缩竞技场岛展示台，大厅态自动隐藏底层战斗棋盘令画面零杂乱！
+            if (_boardRoot != null) _boardRoot.gameObject.SetActive(!isLobby);
             if (_tokenRoot != null) _tokenRoot.gameObject.SetActive(_showTokens);
+            if (_enemyMarkerRoot != null) _enemyMarkerRoot.gameObject.SetActive(_showTokens);
             if (_mergeLinkRoot != null) _mergeLinkRoot.gameObject.SetActive(_showTokens);
             if (_cam != null)
             {
-                _cam.orthographicSize = isLobby ? (_camBaseOrthoSize * 1.12f) : _camBaseOrthoSize;
+                _cam.orthographicSize = _camBaseOrthoSize;
                 _cam.transform.position = _camBasePos + new Vector3(_camPanOffset.x, 0f, _camPanOffset.y + _camZOffset);
             }
         }
 
-        static readonly Color ColPlayerJade      = new Color(0.61f, 0.75f, 0.67f, 1f); // 宋代龙泉青瓷绿（冷地托暖建）
-        static readonly Color ColEnemyTerracotta = new Color(0.76f, 0.44f, 0.34f, 1f); // 博物馆哑光朱砂陶红
-        static readonly Color ColNeutralJade     = new Color(0.70f, 0.77f, 0.73f, 1f);
-        static readonly Color ColJadePulse       = new Color(0.32f, 0.98f, 0.70f, 1f);
-        static readonly Color ColEnemyPulse      = new Color(0.96f, 0.36f, 0.25f, 1f);
+        // v0.5.0 明快阳光青瓷翡翠 vs 清晰朱砂陶红（对标《占城大师》一眼分明高对比，冷暖压制建筑与兵团超清晰！）
+        static readonly Color ColPlayerJade      = new Color(0.56f, 0.79f, 0.62f, 1f);
+        static readonly Color ColEnemyTerracotta = new Color(0.82f, 0.39f, 0.33f, 1f);
+        static readonly Color ColNeutralJade     = new Color(0.73f, 0.80f, 0.71f, 1f);
+        static readonly Color ColJadePulse       = new Color(0.32f, 0.98f, 0.68f, 1f);
+        static readonly Color ColEnemyPulse      = new Color(0.98f, 0.36f, 0.25f, 1f);
 
         sealed class TileVisual
         {
@@ -181,6 +187,7 @@ namespace SanGuo.Game
             _tileRoot  = MakeGroup("HexTiles", _boardRoot);
             _wallRoot  = MakeGroup("GreatWalls", _boardRoot);
             _tokenRoot = MakeGroup("FrontierTokens", _boardRoot);
+            _enemyMarkerRoot = MakeGroup("EnemyFrontierMarkers", _boardRoot);
             _mergeLinkRoot = MakeGroup("MergeLinks", _boardRoot);
             _bldRoot   = MakeGroup("Buildings", _boardRoot);
             _unitRoot  = MakeGroup("Units", _boardRoot);
@@ -202,10 +209,13 @@ namespace SanGuo.Game
             _waterMat      = new Material(waterSh);
             _baseTileMat   = new Material(tileSh);
             _wallMat       = new Material(wallSh);
+            _wallMat.SetColor("_Color", new Color(0.95f, 0.94f, 0.90f, 1f));
+            _wallMat.SetColor("_ShadowColor", new Color(0.60f, 0.63f, 0.62f, 1f));
+            // 敌方城墙：冷峻玄铁深灰花岗石 + 炽红灯影（与蜀汉明朗汉白玉青瓷石墙 0.95 形成瞬间阵营分野！）
             _enemyWallMat  = new Material(wallSh);
-            _enemyWallMat.SetColor("_Color", new Color(0.45f, 0.41f, 0.44f, 1f));
-            _enemyWallMat.SetColor("_ShadowColor", new Color(0.22f, 0.21f, 0.24f, 1f));
-            _enemyWallMat.SetColor("_LanternTint", new Color(0.98f, 0.38f, 0.18f, 1f));
+            _enemyWallMat.SetColor("_Color", new Color(0.44f, 0.40f, 0.46f, 1f));
+            _enemyWallMat.SetColor("_ShadowColor", new Color(0.24f, 0.21f, 0.26f, 1f));
+            _enemyWallMat.SetColor("_LanternTint", new Color(1.00f, 0.34f, 0.20f, 1f));
             _baseSpriteMat = new Material(sprSh);
             _baseVfxAddMat = new Material(vfxAddSh);
 
@@ -229,6 +239,10 @@ namespace SanGuo.Game
             _mergeBeamMat = new Material(vfxAddSh) { mainTexture = lanternTex };
             _mergeBeamMat.SetColor("_Color", new Color(1.0f, 0.90f, 0.36f, 0.96f));
             _mergeBeamMat.SetFloat("_Boost", 1.85f);
+
+            var enemySlotTex = Resources.Load<Texture2D>("Art/UI/icon_enemy_slot");
+            _enemyMarkerMat = new Material(sprSh) { mainTexture = enemySlotTex != null ? enemySlotTex : softShadowTex };
+            _enemyMarkerMat.SetColor("_Color", new Color(1f, 1f, 1f, 0.86f));
 
             BuildWaterBackdrop();
         }
@@ -315,6 +329,8 @@ namespace SanGuo.Game
             _units.Clear();
             foreach (var kv in _tokens) if (kv.Value.Root != null) Destroy(kv.Value.Root);
             _tokens.Clear();
+            foreach (var kv in _enemyMarkers) if (kv.Value != null) Destroy(kv.Value);
+            _enemyMarkers.Clear();
             foreach (var go in _wallObjs) if (go != null) Destroy(go);
             _wallObjs.Clear();
             foreach (var ml in _mergeLinks) if (ml.Root != null) Destroy(ml.Root);
@@ -568,10 +584,46 @@ namespace SanGuo.Game
             UpdateCameraShake(dt);
             SyncTiles(dt);
             SyncTokens(dt);
+            SyncEnemyMarkers();
             SyncMergeLinks();
             SyncBuildings(dt);
             SyncUnits(dt);
             UpdateVfx(dt);
+        }
+
+        /// <summary>1:1 对标《占城大师》红方前沿暗纹扩建标记：让玩家直观预判敌军下一座建筑的扩张方向！</summary>
+        void SyncEnemyMarkers()
+        {
+            if (!_showTokens || _sim == null) return;
+            var alive = new HashSet<HexCoord>();
+            foreach (var kv in _sim.Grid)
+            {
+                var cell = kv.Value;
+                if (cell.EnemyOffer == SlotOfferKind.None || cell.Building != null) continue;
+                alive.Add(kv.Key);
+                if (!_enemyMarkers.ContainsKey(kv.Key))
+                {
+                    cell.Coord.ToWorldXZ(out float wx, out float wz);
+                    var g = new GameObject($"EMark_{kv.Key.Q}_{kv.Key.R}");
+                    g.transform.SetParent(_enemyMarkerRoot, false);
+                    g.transform.position = new Vector3(wx, 0.24f, wz);
+                    g.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                    g.transform.localScale = new Vector3(0.62f, 0.62f, 1f);
+                    g.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+                    g.AddComponent<MeshRenderer>().sharedMaterial = _enemyMarkerMat;
+                    _enemyMarkers[kv.Key] = g;
+                }
+            }
+            var del = new List<HexCoord>();
+            foreach (var kv in _enemyMarkers)
+            {
+                if (!alive.Contains(kv.Key))
+                {
+                    if (kv.Value != null) Destroy(kv.Value);
+                    del.Add(kv.Key);
+                }
+            }
+            foreach (var k in del) _enemyMarkers.Remove(k);
         }
 
         void UpdateCameraShake(float dt)
@@ -919,15 +971,15 @@ namespace SanGuo.Game
                 }
 
                 float baseSz = (u.Kind == UnitKind.ShuGuanYu || u.Kind == UnitKind.ShuZhaoYun || u.Kind == UnitKind.WeiBoss)
-                    ? 1.18f : (u.Kind == UnitKind.WeiCavalry ? 1.14f : 0.96f);
-                if (u.StarLevel >= 2) baseSz *= 1.14f;
+                    ? 1.28f : (u.Kind == UnitKind.WeiCavalry ? 1.22f : 1.06f);
+                if (u.StarLevel >= 2) baseSz *= 1.16f;
 
                 // 所有 4x2 动画图集均为标准朝右绘制，直接用 FacingX 精准镜像朝向！
                 float flipX = uv.HasAnimSheet
                     ? (u.FacingX >= 0f ? 1f : -1f)
                     : (u.Faction == Faction.Player ? (u.FacingX >= 0 ? 1f : -1f) : (u.FacingX <= 0 ? 1f : -1f));
                 uv.SpriteTf.localScale = new Vector3(baseSz * uv.Aspect * flipX * atkPunch, baseSz * atkPunch, 1f);
-                uv.SpriteMat.SetFloat("_Flash", u.HitFlash);
+                uv.SpriteMat.SetFloat("_Flash", u.HitFlash * 0.36f);
                 uv.SpriteMat.SetFloat("_GoldRim", u.StarLevel >= 2 ? 0.72f : 0f);
 
                 float hpRatio = Mathf.Clamp01(u.Hp / Mathf.Max(1f, u.MaxHp));
@@ -989,9 +1041,9 @@ namespace SanGuo.Game
             }
             mr.sharedMaterial = mat;
 
-            var hpBar = MakeWorldBar(root.transform, new Vector3(0f, 1.05f, 0.05f), 0.66f, 0.10f,
-                new Color(0.08f, 0.08f, 0.10f, 0.86f),
-                u.Faction == Faction.Player ? new Color(0.32f, 0.94f, 0.56f, 1f) : new Color(0.95f, 0.28f, 0.24f, 1f),
+            var hpBar = MakeWorldBar(root.transform, new Vector3(0f, 1.14f, 0.06f), 0.78f, 0.14f,
+                new Color(0.06f, 0.06f, 0.08f, 0.92f),
+                u.Faction == Faction.Player ? new Color(0.28f, 0.96f, 0.52f, 1f) : new Color(0.98f, 0.28f, 0.24f, 1f),
                 out var hpFill);
             hpBar.SetActive(false);
 

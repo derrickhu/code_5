@@ -236,8 +236,8 @@ namespace SanGuo.Sim
 
         void BuildMap(int variant)
         {
-            // v0.3.0 对标《占城大师》/ Hex Warriors 广袤无缝正面会战六边形大陆（9 列 × 13 行，100~110 格）：
-            // 彻底移除割裂兵线的中央大河，令双方领地沿整个中线正面紧贴对撞，单局可从容扩张 12~22 座连城建筑！
+            // v0.5.0 1:1 复刻《占城大师》/ Hex Warriors 满屏 7.5×13 铺满六边形大陆（97 格无缝贴边满屏！）：
+            // 配合 5.95 镜宽令每格面积较 v0.4 暴增 +88%，士兵与建筑大块立体、手指点按极爽且仍可畅建 20+ 座连城！
             Grid.Clear();
             _bridges.Clear();
 
@@ -246,7 +246,7 @@ namespace SanGuo.Sim
                 for (int q = -8; q <= 8; q++)
                 {
                     float xCenter = q + r * 0.5f;
-                    if (Math.Abs(xCenter) > 4.05f) continue;
+                    if (Math.Abs(xCenter) > 3.55f) continue;
 
                     var coord = new HexCoord(q, r);
                     TileKind kind = TileKind.Land;
@@ -255,12 +255,12 @@ namespace SanGuo.Sim
 
                     if (variant == 0)
                     {
-                        // 竞技场一·中原逐鹿：全 111 格无缝连通中原平川！(0,0) 为中央争夺高台，双方首波兵团直冲正中零偏折硬碰硬！
+                        // 竞技场一·中原逐鹿：全 97 格满屏无缝中原平川！双方首波大军直冲正中零偏折硬碰硬！
                     }
                     else if (variant == 1)
                     {
-                        // 竞技场二·长坂双丘：仅左右外边缘留 3 格山丘景观，中央保留 5 格超宽正面绞杀大道！
-                        if (Math.Abs(r) <= 1 && Math.Abs(xCenter) >= 3.0f)
+                        // 竞技场二·长坂双丘：左右外沿 2 格峭壁景观，中央保留超宽 5 格正面绞杀大道！
+                        if (Math.Abs(r) <= 1 && Math.Abs(xCenter) >= 2.55f)
                         {
                             kind = TileKind.Water;
                             owner = Faction.None;
@@ -268,8 +268,8 @@ namespace SanGuo.Sim
                     }
                     else
                     {
-                        // 竞技场三·赤壁浅滩：仅东侧外沿留江湾景观（对标 Hex Warriors 海岸图），中左 6~7 格宽阔陆地正面交锋！
-                        if (Math.Abs(r) <= 2 && xCenter >= 2.8f)
+                        // 竞技场三·赤壁浅滩：东侧外沿碧水江湾，中左 6 格宽阔陆地决战！
+                        if (Math.Abs(r) <= 2 && xCenter >= 2.45f)
                         {
                             kind = TileKind.Water;
                             owner = Faction.None;
@@ -291,7 +291,7 @@ namespace SanGuo.Sim
             if (!Grid.ContainsKey(pGranary)) pGranary = pBarracks.Neighbor(4);
 
             var pStartBar = SpawnBuildingInternal(pBarracks, Faction.Player, BuildingKind.Barracks, UnitKind.ShuSpear, 1, false);
-            pStartBar.MaxHp = 3700f * Progress.TerritoryHpMultiplier;
+            pStartBar.MaxHp = 5600f * Progress.TerritoryHpMultiplier;
             pStartBar.Hp = pStartBar.MaxHp;
             if (Grid.ContainsKey(pGranary))
                 SpawnBuildingInternal(pGranary, Faction.Player, BuildingKind.Granary, UnitKind.ShuSpear, 1, false);
@@ -879,9 +879,9 @@ namespace SanGuo.Sim
                   : Progress.GetUnitLevelMult(unitKind))
                 : 1f;
             float hpMult = (faction == Faction.Player ? Progress.TerritoryHpMultiplier : Stage.EnemyStatMult) * cardHpMult;
-            float baseHp = kind == BuildingKind.Citadel ? 3700f
-                         : kind == BuildingKind.Granary ? 1680f
-                         : kind == BuildingKind.Tower ? 1640f
+            float baseHp = kind == BuildingKind.Citadel ? 5600f
+                         : kind == BuildingKind.Granary ? 2100f
+                         : kind == BuildingKind.Tower ? 2040f
                          : udef.BuildingHp;
 
             float interval = kind == BuildingKind.Granary ? GameDefs.GranaryCycleSec
