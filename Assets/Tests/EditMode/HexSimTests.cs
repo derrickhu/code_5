@@ -29,11 +29,11 @@ namespace SanGuo.Tests
             foreach (var stage in GameDefs.Stages)
             {
                 var sim = new BattleSim(stage, new PlayerProgress(), 2026);
-                Assert.AreEqual(75f, sim.PlayerGold, 0.01f, "Must start with 75 gold like Hex Warriors");
-                Assert.AreEqual(75f, sim.EnemyGold, 0.01f, "Opponent must start symmetrically with 75 gold");
+                Assert.AreEqual(100f, sim.PlayerGold, 0.01f, "Must start with 100 gold for snappy opening build feel");
+                Assert.AreEqual(100f, sim.EnemyGold, 0.01f, "Opponent must start symmetrically with 100 gold");
                 Assert.AreEqual(2, sim.PlayerBuildingCount, "Fair symmetric start: 1 barracks + 1 granary");
                 Assert.AreEqual(2, sim.EnemyBuildingCount, "Opponent symmetric start: 1 citadel + 1 granary");
-                Assert.AreEqual(3.9f, sim.PlayerGoldPerSec, 0.05f, "Opening income must be 1.5 + 2.4 = 3.9 g/s");
+                Assert.AreEqual(4.6f, sim.PlayerGoldPerSec, 0.05f, "Opening income must be 2.2 + 2.4 = 4.6 g/s");
                 Assert.Greater(sim.Walls.Count, 8, "Connected starter bases must auto-generate perimeter walls");
                 int offers = sim.Grid.Values.Count(c => c.PlayerOffer != SlotOfferKind.None);
                 Assert.GreaterOrEqual(offers, 4, "Must expose buildable frontier offers around starting castle");
@@ -44,11 +44,11 @@ namespace SanGuo.Tests
         public void BattleSim_GranaryEconomySnowball_And_2StarMerge_WorkCleanly()
         {
             var sim = new BattleSim(GameDefs.Stages[0], new PlayerProgress(), 101);
-            // 1. 建第 2 座粮仓验证金币成长（3.9 -> 6.3 金/秒）
+            // 1. 建第 2 座粮仓验证金币成长（4.6 -> 7.0 金/秒）
             var mineSlot = sim.Grid.Values.First(c => c.PlayerOffer == SlotOfferKind.Granary50);
             Assert.IsTrue(sim.TryBuildAt(mineSlot.Coord));
             Assert.AreEqual(2, sim.PlayerGranaryCount);
-            Assert.AreEqual(6.3f, sim.PlayerGoldPerSec, 0.05f, "2 Granaries must grow income to 6.3 g/s");
+            Assert.AreEqual(7.0f, sim.PlayerGoldPerSec, 0.05f, "2 Granaries must grow income to 7.0 g/s");
 
             // 2. 在初始兵营旁建一座同种 1★ 兵营并测试 2 合 1 升星腾格
             for (int k = 0; k < 250; k++) sim.Step(0.1f); // 攒钱
@@ -99,13 +99,14 @@ namespace SanGuo.Tests
         [Test]
         public void BattleSim_BalanceMaster_MediumDifficultyCurve_IsEngagingAndFair()
         {
-            // 数值大师 12 局蒙特卡洛验真：
-            // 1. 挂机玩家（不操作）必输且不会在 50s 内暴毙（稳定扛到 2:00 附近）；
+            // v0.8.0 真实人类四原型公平难度蒙特卡洛验真（根治「总是打不过 & 对面秒建」）：
+            // 1. 挂机玩家（0 点击）：必输且能撑过 >=80s（绝不瞬间暴毙）
             int idleWins = 0;
             float idleDurSum = 0f;
             for (int s = 0; s < 4; s++)
             {
-                var sim = new BattleSim(GameDefs.Stages[0], new PlayerProgress(), 1000 + s * 37);
+                var p = new PlayerProgress { MatchesPlayed = 3 };
+                var sim = new BattleSim(GameDefs.Stages[0], p, 1000 + s * 37);
                 for (int t = 0; t < 1900 && !sim.IsFinished; t++)
                 {
                     if (sim.IsPausedForStratagem) sim.ChooseStratagem(0, false);
@@ -116,48 +117,107 @@ namespace SanGuo.Tests
             }
             float idleAvg = idleDurSum / 4f;
 
-            // 2. 正常中等策略玩家（先补 3 粮仓滚金币成长 -> 建兵营/防塔 -> 2★合营 -> 放火船）
-            //    应打出 120~180 秒精彩拉锯并取得健康胜率！
-            int stratWins = 0;
-            float stratDurSum = 0f;
+            // 2. 新手首战人类（MatchesPlayed=0，不会先造3粮仓，只会每 6.2s 随手点兵营和 ?25 盲盒）
+            int newbieWins = 0;
+            for (int s = 0; s < 4; s++)
+            {
+                var p = new PlayerProgress { MatchesPlayed = 0 };
+                var sim = new BattleSim(GameDefs.Stages[0], p, 3000 + s * 41);
+                for (int t = 0; t < 1900 && !sim.IsFinished; t++)
+                {
+                    if (sim.IsPausedForStratagem) sim.ChooseStratagem(0, false);
+                    if (sim.MergePairs.Count > 0 && t % 20 == 0) sim.TryMergeBarracks(sim.MergePairs[0].Primary, sim.MergePairs[0].Secondary);
+                    if (sim.UltimateReady) sim.TryCastUltimate();
+                    if (t % 62 == 10)
+                    {
+                        var pick = sim.Grid.Values
+                            .Where(c => c.PlayerOffer != SlotOfferKind.None && sim.PlayerGold >= GameDefs.OfferCost(c.PlayerOffer))
+                            .OrderByDescending(c => c.PlayerOffer == SlotOfferKind.Barracks50 || c.PlayerOffer == SlotOfferKind.Barracks100 ? 2 : 1)
+                            .FirstOrDefault();
+                        if (pick != null) sim.TryBuildAt(pick.Coord);
+                    }
+                    sim.Step(0.1f);
+                }
+                if (sim.Winner == Faction.Player) newbieWins++;
+            }
+
+            // 3. 普通休闲人类（竞技场一正式局 MatchesPlayed=3，爱点兵营/盲盒，每 5.5s 点一次）
+            int casualWins = 0;
             for (int s = 0; s < 8; s++)
             {
-                var sim = new BattleSim(GameDefs.Stages[0], new PlayerProgress(), 2000 + s * 53);
+                var p = new PlayerProgress { MatchesPlayed = 3 };
+                var sim = new BattleSim(GameDefs.Stages[0], p, 4000 + s * 47);
                 for (int t = 0; t < 1900 && !sim.IsFinished; t++)
                 {
                     if (sim.IsPausedForStratagem) sim.ChooseStratagem(0, false);
                     if (sim.MergePairs.Count > 0) sim.TryMergeBarracks(sim.MergePairs[0].Primary, sim.MergePairs[0].Secondary);
                     if (sim.UltimateReady) sim.TryCastUltimate();
-
-                    if (t % 35 == 0)
+                    if (t % 55 == 8)
                     {
-                        // 正常玩家思路：前期先建至 3 座粮仓，中后期买兵营与 100/250 精营
-                        bool acted = false;
-                        if (sim.PlayerGranaryCount < 3 && sim.PlayerGold >= 50f)
-                        {
-                            var g = sim.Grid.Values.FirstOrDefault(c => c.PlayerOffer == SlotOfferKind.Granary50);
-                            if (g != null && sim.TryBuildAt(g.Coord)) acted = true;
-                        }
-                        if (!acted)
-                        {
-                            var pick = sim.Grid.Values.FirstOrDefault(c =>
-                                c.PlayerOffer != SlotOfferKind.None && sim.PlayerGold >= GameDefs.OfferCost(c.PlayerOffer));
-                            if (pick != null) sim.TryBuildAt(pick.Coord);
-                        }
+                        var pick = sim.Grid.Values
+                            .Where(c => c.PlayerOffer != SlotOfferKind.None && sim.PlayerGold >= GameDefs.OfferCost(c.PlayerOffer))
+                            .OrderByDescending(c => c.PlayerOffer == SlotOfferKind.Barracks100 ? 4 : c.PlayerOffer == SlotOfferKind.Barracks50 ? 3 : c.PlayerOffer == SlotOfferKind.Granary50 && sim.PlayerGranaryCount < 2 ? 2 : 1)
+                            .FirstOrDefault();
+                        if (pick != null) sim.TryBuildAt(pick.Coord);
                     }
                     sim.Step(0.1f);
                 }
-                Assert.IsTrue(sim.IsFinished, "Match must cleanly terminate within 180s");
-                if (sim.Winner == Faction.Player) stratWins++;
-                stratDurSum += sim.ElapsedTime;
+                if (sim.Winner == Faction.Player) casualWins++;
             }
-            float avgDur = stratDurSum / 8f;
-            TestContext.Out.WriteLine($"[BalanceMaster] idleWins={idleWins}/4 idleAvg={idleAvg:F1}s | stratWins={stratWins}/8 stratAvg={avgDur:F1}s");
-            Assert.AreEqual(0, idleWins, "Idle player must NOT beat medium-difficulty opponent!");
-            Assert.GreaterOrEqual(idleAvg, 80f, $"Match pacing must not collapse in <80s (idleAvg={idleAvg:F1}s | stratWins={stratWins}/8 stratAvg={avgDur:F1}s)");
-            Assert.GreaterOrEqual(avgDur, 105f, $"Medium-difficulty match too short (avg={avgDur:F1}s), needs tense tug-of-war!");
-            Assert.GreaterOrEqual(stratWins, 2, $"Attentive strategic player won too rarely ({stratWins}/8, avg={avgDur:F1}s)");
-            Assert.LessOrEqual(stratWins, 7, $"Medium difficulty too easy ({stratWins}/8 wins, avg={avgDur:F1}s — should feel challenging!)");
+
+            // 4. 运营策略玩家：竞技场一应稳定高胜（>=6/8），竞技场三（赤壁浅滩）应打出硬核拉锯！
+            int stratA1Wins = 0, stratA3Wins = 0;
+            float a3DurSum = 0f;
+            for (int s = 0; s < 8; s++)
+            {
+                var p1 = new PlayerProgress { MatchesPlayed = 5 };
+                var sim1 = new BattleSim(GameDefs.Stages[0], p1, 2000 + s * 53);
+                RunStrategicBot(sim1);
+                if (sim1.Winner == Faction.Player) stratA1Wins++;
+
+                var p3 = new PlayerProgress { MatchesPlayed = 10 };
+                var sim3 = new BattleSim(GameDefs.Stages[2], p3, 5000 + s * 59);
+                RunStrategicBot(sim3);
+                if (sim3.Winner == Faction.Player) stratA3Wins++;
+                a3DurSum += sim3.ElapsedTime;
+            }
+            float a3Avg = a3DurSum / 8f;
+            TestContext.Out.WriteLine($"[BalanceMaster v0.8] idle={idleWins}/4({idleAvg:F1}s) | newbie={newbieWins}/4 | casualA1={casualWins}/8 | stratA1={stratA1Wins}/8 | stratA3={stratA3Wins}/8({a3Avg:F1}s)");
+
+            Assert.AreEqual(0, idleWins, "Idle player must NOT win");
+            Assert.GreaterOrEqual(idleAvg, 80f, $"Idle match collapsed too early ({idleAvg:F1}s)");
+            Assert.GreaterOrEqual(newbieWins, 3, $"Newbie first-match protection failed ({newbieWins}/4 wins — must feel winnable!)");
+            Assert.GreaterOrEqual(casualWins, 4, $"Casual barracks-first human won too rarely on Arena 1 ({casualWins}/8)");
+            Assert.GreaterOrEqual(stratA1Wins, 6, $"Strategic player must feel rewarded on Arena 1 ({stratA1Wins}/8)");
+            Assert.GreaterOrEqual(a3Avg, 95f, $"Arena 3 must deliver tense late-game duel ({a3Avg:F1}s)");
+            Assert.GreaterOrEqual(stratA3Wins, 2, $"Arena 3 should still be winnable for strategic player ({stratA3Wins}/8)");
+        }
+
+        static void RunStrategicBot(BattleSim sim)
+        {
+            for (int t = 0; t < 1900 && !sim.IsFinished; t++)
+            {
+                if (sim.IsPausedForStratagem) sim.ChooseStratagem(0, false);
+                if (sim.MergePairs.Count > 0) sim.TryMergeBarracks(sim.MergePairs[0].Primary, sim.MergePairs[0].Secondary);
+                if (sim.UltimateReady) sim.TryCastUltimate();
+                if (t % 35 == 0)
+                {
+                    bool acted = false;
+                    if (sim.PlayerGranaryCount < 3 && sim.PlayerGold >= 50f)
+                    {
+                        var g = sim.Grid.Values.FirstOrDefault(c => c.PlayerOffer == SlotOfferKind.Granary50);
+                        if (g != null && sim.TryBuildAt(g.Coord)) acted = true;
+                    }
+                    if (!acted)
+                    {
+                        var pick = sim.Grid.Values.FirstOrDefault(c =>
+                            c.PlayerOffer != SlotOfferKind.None && sim.PlayerGold >= GameDefs.OfferCost(c.PlayerOffer));
+                        if (pick != null) sim.TryBuildAt(pick.Coord);
+                    }
+                }
+                sim.Step(0.1f);
+            }
+            Assert.IsTrue(sim.IsFinished, "Match must cleanly terminate within 180s");
         }
 
         [Test]
@@ -257,12 +317,66 @@ namespace SanGuo.Tests
             Assert.Greater(prog.Power, powerBefore);
             Assert.Greater(prog.GetUnitLevelMult(UnitKind.ShuGuanYu), 1.04f);
 
-            Assert.IsTrue(prog.TryOpenChest(0, out int cGain, out int wGain, out string cName), "Starter Bronze Chest must open cleanly");
+            Assert.IsTrue(prog.TryOpenChest(0, out int cGain, out int wGain, out string cName), "Starter Chest must open cleanly");
             Assert.Greater(cGain, 0);
             Assert.Greater(wGain, 0);
             Assert.IsNotEmpty(cName);
             Assert.IsTrue(prog.AwardVictoryChest(2), "Victory must fill empty chest slot with Gold Chest");
             Assert.AreEqual(3, prog.ChestSlots[0]);
+        }
+
+        [Test]
+        public void BattleSim_v08_FullSkeleton_Relics_Quests_Shop_TrophyRoad_GhostNoDoubleDrive()
+        {
+            // 1. 严防 Ghost 回放 + AI 双重驱动 Bug 回归：传入 1 条位于 t=999s 的占位 Ghost 时，前 30s 敌方严禁偷跑 AI 建建筑！
+            var ghostList = new System.Collections.Generic.List<PvpNetAction>
+            {
+                new PvpNetAction { seq = 1, tick = 9990, kind = "build", q = 0, r = -4 }
+            };
+            var ghostSim = new BattleSim(GameDefs.Stages[0], new PlayerProgress { MatchesPlayed = 5 }, 777, false, false, null, ghostList);
+            int enemyBldStart = ghostSim.EnemyBuildingCount;
+            for (int t = 0; t < 250; t++) ghostSim.Step(0.1f);
+            Assert.AreEqual(enemyBldStart, ghostSim.EnemyBuildingCount, "Ghost playback must NOT double-drive StepEnemyCommander!");
+
+            // 2. 验证 3 件可装配主公宝物大招全部实装生效（赤壁火船 / 青囊回春木 / 诸葛八卦阵）
+            for (int rIdx = 0; rIdx < 3; rIdx++)
+            {
+                var p = new PlayerProgress { EquippedRelic = rIdx };
+                var s = new BattleSim(GameDefs.Stages[0], p, 800 + rIdx, revengeBoost: true);
+                Assert.IsTrue(s.UltimateReady);
+                Assert.IsTrue(s.TryCastUltimate(), $"Relic #{rIdx} ultimate failed to cast!");
+                Assert.IsTrue(s.Events.Any(e => e.Kind == SimEventKind.UltimateCast && e.Faction == Faction.Player));
+                if (rIdx == 1) Assert.Greater(s.DoubleSpawnTimer, 5f, "QingNangWood must grant DoubleSpawn burst");
+            }
+
+            // 3. 验证完整 4 货币 + 军需商店 + 每日军务5宝箱 + 奖杯之路 + 卡牌兵法符文 + 主公宝物升阶 + 领地挂机箱闭环！
+            var prog = new PlayerProgress { Coins = 420, Wood = 180, Runes = 60, JadeGems = 120, Trophies = 1060 };
+            prog.EnsureInitialized();
+            Assert.AreEqual(4, prog.ChestSlots.Length, "Must have standard 4 victory chest slots");
+            Assert.IsTrue(prog.TryBuyShopOffer(0, out _), "Daily free shop gift must succeed");
+            Assert.IsFalse(prog.TryBuyShopOffer(0, out _), "Daily free shop gift must be once per day");
+            Assert.IsTrue(prog.TryBuyShopOffer(4, out _), "JadeGems shop crate must succeed");
+
+            Assert.IsTrue(prog.TryUpgradeCardRune(2), "Guan Yu Rune upgrade must consume Runes and boost unit mult");
+            Assert.Greater(prog.GetUnitLevelMult(UnitKind.ShuGuanYu), 1.03f);
+            float auraBefore = prog.RelicAtkAura;
+            Assert.AreEqual(1.06f, auraBefore, 0.005f, "Lv.1 Relics must immediately grant +6% total ATK aura");
+            Assert.IsTrue(prog.TryUpgradeRelic(0), "Relic upgrade must consume Runes and boost RelicAtkAura");
+            Assert.Greater(prog.RelicAtkAura, auraBefore + 0.02f);
+
+            prog.AddQuestProgress(0, 1);
+            prog.AddQuestProgress(1, 8);
+            Assert.IsTrue(prog.TryClaimQuest(0));
+            Assert.IsTrue(prog.TryClaimQuest(1));
+            Assert.GreaterOrEqual(prog.DailyActivePoints, 40);
+            Assert.IsTrue(prog.TryClaimActiveChest(0, out int ac, out int ar, out int ag));
+            Assert.Greater(ac + ar + ag, 0);
+
+            Assert.IsTrue(prog.TryClaimTrophyMilestone(0));
+            Assert.IsTrue(prog.TryClaimTrophyMilestone(1));
+            Assert.IsTrue(prog.TryClaimIdleTerritory(true, out int iw, out int ic));
+            Assert.Greater(iw, 0);
+            Assert.Greater(ic, 0);
         }
 
         [Test]

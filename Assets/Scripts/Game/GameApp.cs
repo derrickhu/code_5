@@ -61,14 +61,22 @@ namespace SanGuo.Game
             PlatformService.Boot();
             _progress = PlatformService.LoadProgress();
             _progress.EnsureInitialized();
-            if (_progress.SchemaVersion < 3)
+            if (_progress.SchemaVersion < 4)
             {
-                _progress.SchemaVersion = 3;
+                _progress.SchemaVersion = 4;
                 _progress.UnlockedStage = 2;
                 if (_progress.Trophies <= 0) _progress.Trophies = 1000;
-                if (_progress.Coins < 120) _progress.Coins = 360;
-                if (_progress.Wood < 80) _progress.Wood = 160;
+                if (_progress.Coins < 160) _progress.Coins = 420;
+                if (_progress.Wood < 100) _progress.Wood = 180;
+                if (_progress.Runes < 40) _progress.Runes = 60;
+                if (_progress.JadeGems < 60) _progress.JadeGems = 120;
+                if (_progress.IdleTerritoryClaimableWood <= 0 && _progress.IdleTerritoryClaimableCoins <= 0)
+                {
+                    _progress.IdleTerritoryClaimableWood = 45;
+                    _progress.IdleTerritoryClaimableCoins = 90;
+                }
                 if (string.IsNullOrEmpty(_progress.NickName)) _progress.NickName = "蜀汉主公";
+                _progress.EnsureInitialized();
                 PlatformService.SaveProgress(_progress);
             }
 
@@ -214,6 +222,166 @@ namespace SanGuo.Game
             {
                 _audio.Play("sfx_click", 0.7f);
                 _hud.ShowTerritoryModal(_progress);
+            };
+
+            // v0.8.0 完整《占城大师》5大框架系统事件接线（商店 / 每日军务 / 奖杯之路 / 主公宝物 / 卡牌符文 / 领地挂机箱）
+            _hud.OnOpenShop += () =>
+            {
+                _audio.Play("sfx_click", 0.7f);
+                _hud.ShowShopModal(_progress);
+            };
+
+            _hud.OnOpenQuests += () =>
+            {
+                _audio.Play("sfx_click", 0.7f);
+                _hud.ShowDailyQuestModal(_progress);
+            };
+
+            _hud.OnOpenTrophyRoad += () =>
+            {
+                _audio.Play("sfx_click", 0.7f);
+                _hud.ShowTrophyRoadModal(_progress);
+            };
+
+            _hud.OnOpenRelics += () =>
+            {
+                _audio.Play("sfx_click", 0.7f);
+                _hud.ShowRelicsModal(_progress);
+            };
+
+            _hud.OnBuyShopOffer += offerIdx =>
+            {
+                if (offerIdx == 3 && !_progress.ShopBoughtToday[3])
+                {
+                    PlatformService.ShowRewardedAd("shop_daily_bundle", () =>
+                    {
+                        if (_progress.TryBuyShopOffer(3, out string msg))
+                        {
+                            _audio.Play("sfx_epic_pull", 0.9f);
+                            PlatformService.VibrateMedium();
+                            PlatformService.SaveProgress(_progress);
+                            _hud.RefreshTitleState(_progress, _net.IsOnline);
+                            _hud.ShowToastBanner("★ " + msg);
+                        }
+                    });
+                    return;
+                }
+                if (_progress.TryBuyShopOffer(offerIdx, out string m))
+                {
+                    _audio.PlayUpgradeChime();
+                    PlatformService.VibrateLight();
+                    PlatformService.SaveProgress(_progress);
+                    _hud.RefreshTitleState(_progress, _net.IsOnline);
+                    _hud.ShowToastBanner("★ " + m);
+                }
+                else
+                {
+                    _audio.Play("sfx_click", 0.5f);
+                    _hud.ShowToastBanner(m);
+                }
+            };
+
+            _hud.OnClaimQuest += qIdx =>
+            {
+                if (_progress.TryClaimQuest(qIdx))
+                {
+                    _audio.PlayUpgradeChime();
+                    PlatformService.VibrateLight();
+                    PlatformService.SaveProgress(_progress);
+                    _hud.RefreshTitleState(_progress, _net.IsOnline);
+                    _hud.ShowToastBanner($"★ 军务奖励已入库！今日活跃度 {_progress.DailyActivePoints}/100");
+                }
+            };
+
+            _hud.OnClaimActiveChest += tierIdx =>
+            {
+                if (_progress.TryClaimActiveChest(tierIdx, out int c, out int r, out int g))
+                {
+                    _audio.Play("sfx_victory", 0.88f);
+                    PlatformService.VibrateMedium();
+                    PlatformService.SaveProgress(_progress);
+                    _hud.RefreshTitleState(_progress, _net.IsOnline);
+                    _hud.ShowToastBanner($"★ 活跃宝箱开启：金币+{c} · 残卷+{r} · 玉璧+{g}！");
+                }
+            };
+
+            _hud.OnClaimTrophyMilestone += mIdx =>
+            {
+                if (_progress.TryClaimTrophyMilestone(mIdx))
+                {
+                    _audio.Play("sfx_victory", 0.9f);
+                    PlatformService.VibrateMedium();
+                    PlatformService.SaveProgress(_progress);
+                    _hud.RefreshTitleState(_progress, _net.IsOnline);
+                    _hud.ShowToastBanner($"★ 奖杯里程碑【{GameDefs.TrophyMilestones[mIdx].Title}】大礼已入库！");
+                }
+            };
+
+            _hud.OnEquipRelic += rIdx =>
+            {
+                _progress.EquippedRelic = Mathf.Clamp(rIdx, 0, GameDefs.Relics.Length - 1);
+                _audio.Play("sfx_build_snap", 0.85f);
+                PlatformService.VibrateLight();
+                PlatformService.SaveProgress(_progress);
+                _hud.RefreshTitleState(_progress, _net.IsOnline);
+                _hud.ShowToastBanner($"★ 已装配主公宝物【{GameDefs.Relics[_progress.EquippedRelic].Name}】！");
+            };
+
+            _hud.OnUpgradeRelic += rIdx =>
+            {
+                int powerBefore = _progress.Power;
+                if (_progress.TryUpgradeRelic(rIdx))
+                {
+                    _audio.PlayUpgradeChime();
+                    PlatformService.VibrateMedium();
+                    PlatformService.SaveProgress(_progress);
+                    _hud.RefreshTitleState(_progress, _net.IsOnline);
+                    _hud.ShowPowerSurge(powerBefore, _progress.Power);
+                    _hud.ShowToastBanner($"★ 【{GameDefs.Relics[rIdx].Name}】升至 Lv.{_progress.GetRelicLevel(rIdx)}！");
+                }
+                else
+                {
+                    _audio.Play("sfx_click", 0.5f);
+                    _hud.ShowToastBanner("兵法残卷不足，军需商店或每日军务可快速获取！");
+                }
+            };
+
+            _hud.OnUpgradeCardRune += cardIdx =>
+            {
+                int powerBefore = _progress.Power;
+                if (_progress.TryUpgradeCardRune(cardIdx))
+                {
+                    _audio.PlayUpgradeChime();
+                    PlatformService.VibrateMedium();
+                    PlatformService.SaveProgress(_progress);
+                    _hud.RefreshTitleState(_progress, _net.IsOnline);
+                    _hud.ShowPowerSurge(powerBefore, _progress.Power);
+                    _hud.ShowToastBanner($"★ 兵法符文强化至 Lv.{_progress.GetCardRuneLevel(cardIdx)}！攻血再 +4%");
+                }
+                else
+                {
+                    _audio.Play("sfx_click", 0.5f);
+                    _hud.ShowToastBanner("兵法残卷不足，军需商店或每日军务可快速获取！");
+                }
+            };
+
+            _hud.OnClaimIdleTerritory += doubled =>
+            {
+                void DoClaim(bool dbl)
+                {
+                    if (_progress.TryClaimIdleTerritory(dbl, out int wGain, out int cGain))
+                    {
+                        _audio.Play("sfx_epic_pull", 0.88f);
+                        PlatformService.VibrateMedium();
+                        PlatformService.SaveProgress(_progress);
+                        _hud.RefreshTitleState(_progress, _net.IsOnline);
+                        _hud.ShowToastBanner($"★ 领地挂机产出收取：木材+{wGain} · 金币+{cGain}！");
+                    }
+                }
+                if (doubled)
+                    PlatformService.ShowRewardedAd("territory_idle_double", () => DoClaim(true));
+                else
+                    DoClaim(false);
             };
 
             _hud.OnUpgradeCard += idx =>
@@ -735,7 +903,7 @@ namespace SanGuo.Game
                             PlatformService.VibrateMedium();
                             _hud.ClearCardReveals();
                         }
-                        _hud.ShowToastBanner(ev.Faction == Faction.Player ? "★ 主公大招【赤壁火船】烈焰焚江！" : $"⚠ {ev.Label}");
+                        _hud.ShowToastBanner(ev.Faction == Faction.Player ? $"★ {ev.Label}" : $"⚠ {ev.Label}");
                         break;
                     case SimEventKind.StratagemOpened:
                         _audio.Play("sfx_stratagem", 0.85f);
@@ -772,9 +940,13 @@ namespace SanGuo.Game
         IEnumerator RunAuditCaptureRoutine(string outDir)
         {
             Directory.CreateDirectory(outDir);
-            var auditProg = new PlayerProgress { Wood = 180, Coins = 380, Trophies = 1040, UnlockedStage = 2, NickName = "蜀汉主公" };
+            var auditProg = new PlayerProgress { Wood = 180, Coins = 420, Runes = 60, JadeGems = 120, Trophies = 1055, UnlockedStage = 2, TerritoryTilesUnlocked = 5, NickName = "蜀汉主公" };
             auditProg.EnsureInitialized();
-            auditProg.ChestSlots = new[] { 3, 1, 0 };
+            auditProg.ChestSlots = new[] { 3, 2, 1, 0 };
+            auditProg.QuestProgress = new[] { 1, 8, 1, 0, 1 };
+            auditProg.DailyActivePoints = 40;
+            auditProg.IdleTerritoryClaimableWood = 45;
+            auditProg.IdleTerritoryClaimableCoins = 90;
             var auditOpp = new PvpOpponentInfo { uid = "ladder_zhangliao", nickName = "逍遥张辽", trophies = 1050, rankName = "白银校尉", power = 1680, isLivePeer = true };
             _progress = auditProg;
 
@@ -821,6 +993,28 @@ namespace SanGuo.Game
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "17_profile_hub.png"));
             _hud.HideProfileModal();
+
+            // 2C-4: v0.8.0 实拍完整《占城大师》5 大局外骨架新界面（军需商店 / 每日军务5宝箱 / 奖杯之路 / 24格九州疆域 / 主公宝物）
+            _hud.ShowShopModal(auditProg);
+            yield return null;
+            yield return CaptureFrame(Path.Combine(outDir, "19_shop_modal.png"));
+
+            _hud.ShowDailyQuestModal(auditProg);
+            yield return null;
+            yield return CaptureFrame(Path.Combine(outDir, "20_daily_quests.png"));
+
+            _hud.ShowTrophyRoadModal(auditProg);
+            yield return null;
+            yield return CaptureFrame(Path.Combine(outDir, "21_trophy_road.png"));
+
+            _hud.ShowTerritoryModal(auditProg);
+            yield return null;
+            yield return CaptureFrame(Path.Combine(outDir, "22_territory_hex_map.png"));
+
+            _hud.ShowRelicsModal(auditProg);
+            yield return null;
+            yield return CaptureFrame(Path.Combine(outDir, "23_relics_tab.png"));
+            _hud.HideAllSkeletonModals();
 
             var sampleLb = new List<PvpLeaderboardEntry>
             {
@@ -949,6 +1143,19 @@ namespace SanGuo.Game
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "09_result_victory.png"));
 
+            // 9B. 实拍战败结算弹窗（验证战败直达强化条：强化武将牌库 ▶ / 九州领地增伤 ▶ 零重叠！）
+            var defSim = new BattleSim(GameDefs.Stages[2], new PlayerProgress { MatchesPlayed = 5 }, 7777, false, false, auditOpp);
+            for (int k = 0; k < 1400 && !defSim.IsFinished; k++)
+            {
+                if (defSim.IsPausedForStratagem) defSim.ChooseStratagem(0, false);
+                defSim.Step(0.1f);
+                defSim.Events.Clear();
+            }
+            if (!defSim.IsFinished) defSim.ResolveByScoreNow();
+            _hud.ShowResultModal(defSim, auditProg);
+            yield return null;
+            yield return CaptureFrame(Path.Combine(outDir, "24_result_defeat.png"));
+
             // 10. 竞技场二（长坂双丘）实机验真
             var arena2Sim = BuildLobbyShowcaseSim(1);
             _board.BindSim(arena2Sim);
@@ -990,7 +1197,7 @@ namespace SanGuo.Game
                     yield return CaptureFrame(Path.Combine(outDir, "15_hero_combat_vfx.png"));
             }
 
-            Debug.Log("[Audit] 25/25 Style A v0.7.0 full-coverage + 6-frame live motion screenshots captured -> " + outDir);
+            Debug.Log("[Audit] 31/31 Style A v0.8.0 full-skeleton + defeat-diagnostic + 6-frame live motion screenshots captured -> " + outDir);
             Application.Quit(0);
         }
 
