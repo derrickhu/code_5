@@ -12,15 +12,30 @@ namespace SanGuo.Platform
         public const string GameName = "三国占城令";
         public const string WechatAppId = "wxea7d98de649f5f58";
         public const string CopyrightHolder = "深圳幸运呱科技有限公司";
-        public const string ShareTitle = "三国占城令：青瓷微缩沙盘 3 分钟合营占城！";
+        public const string ShareTitle = "三国占城令：3分钟开六边形盲盒合营占城！";
         public const string ShareImageUrl = "images/share_card.jpg";
+        public const int SchemaVersion = 4;
 
         public static string BaseUrl => PublishSdkConfig.DefaultCloudBaseOrigin;
         public static string AltUrl => PublishSdkConfig.FallbackCloudBaseOrigin;
         public const string AssetCdn = "https://726f-rosa-env-d7grf78r5dbd37323-1414200063.tcb.qcloud.la/" + GameKey;
 
         public const string SavePrefix = "/" + GameKey + "-api";
+        public const string PullPath = SavePrefix + "/save/pull";
+        public const string PushPath = SavePrefix + "/save/push";
+        public const string WipePath = SavePrefix + "/save/wipe";
+        public const string LiveOpsConfigPath = SavePrefix + "/liveops/config";
+
         public const string ManageIdentityKey = GameKey + "_manage_identity_v1";
         public const string SaveSlotKey = GameKey + "_progress_v1";
+        public const string SyncMetaKey = GameKey + "_sync_meta_v2";
+
+        public const int RequestTimeoutSec = 8;
+        public const float StartupTimeout = 6.5f;
+        public const float DebounceSec = 2.0f;
+        public const float BaseBackoffSec = 3.0f;
+        public const float MaxBackoffSec = 30.0f;
+        public const float RetryIntervalSec = 45.0f;
+        public const int MaxFail = 5;
     }
 }

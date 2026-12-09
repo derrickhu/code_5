@@ -13,46 +13,59 @@ using WeChatWASM;
 namespace SanGuo.Platform
 {
     /// <summary>
-    /// 统一发行底座薄封装：接入 com.gp.publish-sdk 的登录/双槽本地防坏档/经分埋点/隐私门/分享菜单与微信音频生命周期。
+    /// 《三国占城令》统一平台门面（100% 驱动 com.gp.publish-sdk 11/11 全量基础底座）：
+    /// - 统一登录（CloudBackend + PublishAuthClient + UnionID + [Identity]）、双槽云存档（SaveManager + CloudSync）；
+    /// - 微信官方隐私门（WxPrivacyGate.PrivacyAgreed + 原生按钮防穿透）、统一剪贴板（WxClipboard）；
+    /// - 微信多广告位 multiton（RewardGate）、首帧转发、音频来电/切后台中断恢复与 5 大经分漏斗埋点。
     /// </summary>
     public static class PlatformService
     {
         public static bool Initialized { get; private set; }
-        public static bool IsWeChatRuntime
-        {
-            get
-            {
-#if SANGUO_WX_RUNTIME
-                return true;
-#else
-                return false;
-#endif
-            }
-        }
+        public static bool IsWeChatRuntime => CloudBackend.IsWechatRuntime;
+        public static bool PrivacyAgreed => WxPrivacyGate.PrivacyAgreed;
 
         public static event Action AudioShouldPause;
         public static event Action AudioShouldResume;
 
         static bool _sessionTracked;
-        static string SaveBackupKey => CloudConfig.SaveSlotKey + "_bak";
-        public static string LocalUid { get; private set; } = "";
+        static string _localAnonUid = "";
+
+        public static string LocalUid
+        {
+            get
+            {
+                if (!string.IsNullOrEmpty(CloudBackend.UserId)) return CloudBackend.UserId;
+                if (!string.IsNullOrEmpty(_localAnonUid)) return _localAnonUid;
+                string uid = PlayerPrefs.GetString(CloudConfig.GameKey + "_local_uid", "");
+                if (string.IsNullOrEmpty(uid))
+                {
+                    uid = "sg_" + Guid.NewGuid().ToString("N").Substring(0, 12);
+                    PlayerPrefs.SetString(CloudConfig.GameKey + "_local_uid", uid);
+                    PlayerPrefs.Save();
+                }
+                _localAnonUid = uid;
+                return _localAnonUid;
+            }
+        }
+
+        public static string NeutralPlayerId
+        {
+            get
+            {
+                if (!string.IsNullOrEmpty(GameManage.PlayerCode)) return GameManage.PlayerCode;
+                string raw = LocalUid;
+                if (raw.StartsWith("wx:") && raw.Length > 10) return "SG-" + raw.Substring(3, 8).ToUpperInvariant();
+                return raw.Replace("sg_", "SG-").ToUpperInvariant();
+            }
+        }
 
         public static void Boot()
         {
             if (Initialized) return;
             Initialized = true;
 
-            PublishSdk.Init(new PublishSdkInitOptions
-            {
-                GameKey = CloudConfig.GameKey,
-                AppVersion = AppVersionInfo.RawVersion,
-                PrimaryOrigin = CloudConfig.BaseUrl,
-                FallbackOrigin = CloudConfig.AltUrl,
-                ManageIdentityCacheKey = CloudConfig.ManageIdentityKey,
-                IsWeChatProvider = () => IsWeChatRuntime,
-                IsDevtoolsProvider = IsWeChatDevtools,
-                PlatformNameProvider = () => IsWeChatRuntime ? "wechat" : Application.platform.ToString().ToLowerInvariant(),
-            });
+            CloudBackend.Init();
+            GameManage.Init();
 
 #if SANGUO_WX_RUNTIME
             try
@@ -60,30 +73,11 @@ namespace SanGuo.Platform
                 WX.InitSDK(_ =>
                 {
                     WxLoadingPage.Hide();
-                    WX.ShowShareMenu(new ShowShareMenuOption
-                    {
-                        withShareTicket = true,
-                        menus = new[] { "shareAppMessage", "shareTimeline" }
-                    });
-                    WX.OnShareAppMessage(new WXShareAppMessageParam
-                    {
-                        title = CloudConfig.ShareTitle,
-                        imageUrl = CloudConfig.ShareImageUrl,
-                        query = "from=share_card"
-                    });
-                    WX.OnShareTimeline(resolve =>
-                    {
-                        resolve?.Invoke(new OnShareTimelineListenerResult
-                        {
-                            title = CloudConfig.ShareTitle,
-                            imageUrl = CloudConfig.ShareImageUrl,
-                            query = "from=share_timeline"
-                        });
-                    });
-                    WX.OnShow(_ => AudioShouldResume?.Invoke());
-                    WX.OnHide(_ => AudioShouldPause?.Invoke());
-                    WX.OnAudioInterruptionBegin(_ => AudioShouldPause?.Invoke());
-                    WX.OnAudioInterruptionEnd(_ => AudioShouldResume?.Invoke());
+                    CloudBackend.InitShareMenu();
+                    WX.OnShow(_ => NotifyAudioResume());
+                    WX.OnHide(_ => NotifyAudioPause());
+                    WX.OnAudioInterruptionBegin(_ => NotifyAudioPause());
+                    WX.OnAudioInterruptionEnd(_ => NotifyAudioResume());
                     WxPrivacyGate.EnsurePrivacy(null, true, null);
                 });
             }
@@ -92,87 +86,106 @@ namespace SanGuo.Platform
                 Debug.LogWarning("[Platform] WX.InitSDK warning: " + e.Message);
             }
 #endif
-            PublishSdk.Analytics.TrackBootMilestone("demo_boot", 0L, null);
-            EnsureLocalSession();
+            PublishSdk.Analytics.TrackBootMilestone("app_boot", 0L, null);
         }
 
-        static void EnsureLocalSession()
+        public static void BindAnalyticsUser(string cloudUserId)
         {
-            if (_sessionTracked) return;
-            _sessionTracked = true;
-            string uid = PlayerPrefs.GetString(CloudConfig.GameKey + "_local_uid", "");
-            if (string.IsNullOrEmpty(uid))
-            {
-                uid = "sg_" + Guid.NewGuid().ToString("N").Substring(0, 12);
-                PlayerPrefs.SetString(CloudConfig.GameKey + "_local_uid", uid);
-                PlayerPrefs.Save();
-            }
-            LocalUid = uid;
+            string uid = !string.IsNullOrEmpty(cloudUserId) ? cloudUserId : LocalUid;
             PublishSdk.Analytics.SetUserId(uid, trackLogin: true, flushImmediately: false);
-            PublishSdk.Analytics.TrackSessionStart("diorama_boot", "style_a_slice");
+            if (!_sessionTracked)
+            {
+                _sessionTracked = true;
+                PublishSdk.Analytics.TrackSessionStart("v10_boot", CloudBackend.DetectAnalyticsPlatform());
+            }
         }
 
-        static bool IsWeChatDevtools()
-        {
-#if SANGUO_WX_RUNTIME
-            try
-            {
-                var info = WX.GetSystemInfoSync();
-                return info != null && string.Equals(info.platform, "devtools", StringComparison.OrdinalIgnoreCase);
-            }
-            catch { return false; }
-#else
-            return false;
-#endif
-        }
+        public static void NotifyAudioPause() => AudioShouldPause?.Invoke();
+        public static void NotifyAudioResume() => AudioShouldResume?.Invoke();
 
         public static PlayerProgress LoadProgress()
         {
-            try
-            {
-                string raw = LocalDualSlotStore.ReadWithBackupFallback(
-                    PlayerPrefsPublishStorage.Default, CloudConfig.SaveSlotKey, SaveBackupKey);
-                if (!string.IsNullOrEmpty(raw))
-                {
-                    var p = JsonUtility.FromJson<PlayerProgress>(raw);
-                    if (p != null) return p;
-                }
-            }
-            catch (Exception e)
-            {
-                Debug.LogWarning("[Platform] LoadProgress fallback: " + e.Message);
-            }
-            return new PlayerProgress();
+            var loaded = SaveManager.Load();
+            return loaded ?? SaveMigrator.CreateFreshProgress();
         }
 
-        public static void SaveProgress(PlayerProgress p)
+        public static void SaveProgress(PlayerProgress p, bool touchCloud = true)
         {
-            if (p == null) return;
-            try
-            {
-                LocalDualSlotStore.WriteWithBackupRotation(
-                    PlayerPrefsPublishStorage.Default, CloudConfig.SaveSlotKey, SaveBackupKey, JsonUtility.ToJson(p));
-            }
-            catch (Exception e)
-            {
-                Debug.LogWarning("[Platform] SaveProgress failed: " + e.Message);
-            }
+            SaveManager.Save(p, touchCloud);
         }
 
-        public static void TrackLevelStart(int stageIdx, string title)
+        public static void CopyToClipboard(string text)
+        {
+            CloudBackend.CopyToClipboard(text);
+        }
+
+        public static void OpenPrivacyContract(Action onDone = null)
+        {
+            WxPrivacyGate.EnsurePrivacy(null, true, _ => onDone?.Invoke());
+        }
+
+        /// <summary>为微信端个人中心头像挂载防穿透原生授权按钮（自动检查 WxPrivacyGate.PrivacyAgreed）。</summary>
+        public static INativeOverlayHandle AttachWxUserInfoButton(RectTransform targetRt, Action<string> onNickResolved)
+        {
+            var driver = WxPlatformBridge.Driver;
+            if (driver == null || !driver.IsWeChatRuntime || !WxPrivacyGate.PrivacyAgreed || targetRt == null)
+                return null;
+            var corners = new Vector3[4];
+            targetRt.GetWorldCorners(corners);
+            var screenRect = new Rect(corners[0].x, corners[0].y,
+                Mathf.Max(48f, corners[2].x - corners[0].x),
+                Mathf.Max(48f, corners[2].y - corners[0].y));
+            var handle = driver.CreateUserInfoButton(screenRect, (nick, _) =>
+            {
+                string clean = WxProfileNameFilter.Sanitize(nick);
+                if (!string.IsNullOrEmpty(clean)) onNickResolved?.Invoke(clean);
+            });
+            handle?.SetVisible(true);
+            return handle;
+        }
+
+        public static void TrackLevelStart(int stageIdx, string title, bool isArena = false)
         {
             if (!Initialized) return;
-            PublishSdk.Analytics.TrackLevelStart((stageIdx + 1).ToString(),
-                new Dictionary<string, object> { { "stage_name", title } });
+            PublishSdk.Analytics.TrackLevelStart((stageIdx + 1).ToString(), new Dictionary<string, object>
+            {
+                { "stage_name", title ?? "" },
+                { "mode", isArena ? "arena" : "campaign" }
+            });
         }
 
-        public static void TrackLevelEnd(int stageIdx, bool won, float durationSec, int merges)
+        public static void TrackLevelEnd(int stageIdx, bool won, float durationSec, int merges, bool isArena = false)
         {
             if (!Initialized) return;
             long ms = (long)(durationSec * 1000f);
-            var extra = new Dictionary<string, object> { { "merges", merges } };
+            var extra = new Dictionary<string, object>
+            {
+                { "merges", merges },
+                { "mode", isArena ? "arena" : "campaign" }
+            };
             if (won) PublishSdk.Analytics.TrackLevelClear((stageIdx + 1).ToString(), ms, extra);
             else PublishSdk.Analytics.TrackLevelFail((stageIdx + 1).ToString(), "defeat", ms, extra);
+        }
+
+        public static void TrackFtueStep(string stepKey, int stepIndex)
+        {
+            if (!Initialized) return;
+            PublishSdk.Analytics.Track("ftue_step", new Dictionary<string, object>
+            {
+                { "step_key", stepKey },
+                { "step_index", stepIndex }
+            });
+        }
+
+        public static void TrackMetaAction(string action, string targetId, int value = 0)
+        {
+            if (!Initialized) return;
+            PublishSdk.Analytics.Track("meta_action", new Dictionary<string, object>
+            {
+                { "action", action },
+                { "target", targetId ?? "" },
+                { "value", value }
+            });
         }
 
         public static bool HapticEnabled { get; set; } = true;
@@ -193,8 +206,9 @@ namespace SanGuo.Platform
 #endif
         }
 
-        public static void ShareToFriend(string customTitle = null)
+        public static void ShareToFriend(string customTitle = null, string query = "from=profile_share")
         {
+            PublishSdk.Analytics.Track("share_friend", new Dictionary<string, object> { { "query", query ?? "" } });
 #if SANGUO_WX_RUNTIME
             try
             {
@@ -202,30 +216,16 @@ namespace SanGuo.Platform
                 {
                     title = string.IsNullOrEmpty(customTitle) ? CloudConfig.ShareTitle : customTitle,
                     imageUrl = CloudConfig.ShareImageUrl,
-                    query = "from=profile_share"
+                    query = query ?? "from=profile_share"
                 });
             }
             catch (Exception e) { Debug.LogWarning("[Platform] ShareAppMessage warning: " + e.Message); }
 #endif
         }
 
-        public static void OpenPrivacyContract(Action onDone = null)
+        public static void ShowRewardedAd(string placement, Action onRewarded, Action onCancelled = null)
         {
-#if SANGUO_WX_RUNTIME
-            try { WxPrivacyGate.EnsurePrivacy(null, true, _ => onDone?.Invoke()); return; } catch { }
-#endif
-            onDone?.Invoke();
-        }
-
-        public static void ShowRewardedAd(string placement, Action onRewarded)
-        {
-            if (Initialized)
-            {
-                PublishSdk.Analytics.Track("ad_entry_show", new Dictionary<string, object> { { "placement", placement } });
-                PublishSdk.Analytics.Track("ad_reward_granted", new Dictionary<string, object> { { "placement", placement } });
-            }
-            // 垂直切片 Demo 阶段直通发放奖励（接正式微信广告位 ID 后替换为 WX.CreateRewardedVideoAd multiton）
-            onRewarded?.Invoke();
+            RewardGate.RequestReward(placement, onRewarded, onCancelled);
         }
     }
 }

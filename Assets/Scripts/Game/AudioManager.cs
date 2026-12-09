@@ -5,11 +5,14 @@ using UnityEngine;
 
 namespace SanGuo.Game
 {
+    public enum BgmMode { Lobby = 0, Battle = 1, Fever = 2 }
+
     /// <summary>
-    /// 商业采样音频管理器：
-    /// - 加载 Resources/Sfx/ 全 14 轨经母带精调的 ElevenLabs SFX 与 Lyria BGM；
-    /// - 传奇抽卡 / 2★合营 / 大招火船 / 胜利自动触发 BGM Ducking 闪避；
-    /// - 连点翻格与收金币支持 PlayCombo 递增升调；挂接微信来电与切后台自动恢复。
+    /// 《三国占城令》v1.0.0 22 轨商业声学音频管理器：
+    /// - 加载全 22 轨母带精调资产（3 首 BGM：主大厅古筝曲/战斗主题曲/最后60s决战狂潮变奏 + 19 条高瞬态短 SFX）；
+    /// - 传奇抽卡 / 2★3★合营 / 6宝物大招 / Boss登场 / 胜利结算自动触发 BGM Ducking 闪避；
+    /// - 连点翻格与连续升卡支持 PlayCombo 递增升调；
+    /// - 完整挂接微信来电中断、切后台/前台（WX.OnAudioInterruptionBegin/End + OnApplicationPause/Focus）与激励视频播放静音保护。
     /// </summary>
     public sealed class AudioManager : MonoBehaviour
     {
@@ -29,6 +32,8 @@ namespace SanGuo.Game
         int _upgradeCombo;
         bool _bgmMuted;
         bool _sfxMuted;
+        bool _pausedByLifecycle;
+        BgmMode _currentBgmMode = BgmMode.Lobby;
 
         public bool BgmMuted => _bgmMuted;
         public bool SfxMuted => _sfxMuted;
@@ -58,10 +63,13 @@ namespace SanGuo.Game
 
             string[] names =
             {
-                "bgm_battle", "sfx_click", "sfx_build_snap", "sfx_tile_flip",
+                "bgm_lobby", "bgm_battle", "bgm_fever",
+                "sfx_click", "sfx_build_snap", "sfx_tile_flip",
                 "sfx_coin", "sfx_mystery_pop", "sfx_epic_pull", "sfx_merge_star",
                 "sfx_arrow", "sfx_clash", "sfx_ultimate_fire", "sfx_stratagem",
-                "sfx_victory", "sfx_defeat"
+                "sfx_victory", "sfx_defeat",
+                "sfx_gacha_charge", "sfx_gacha_gold_flip", "sfx_chest_open",
+                "sfx_territory_unlock", "sfx_boss_horn", "sfx_unlock_ceremony"
             };
             for (int i = 0; i < names.Length; i++)
             {
@@ -69,13 +77,7 @@ namespace SanGuo.Game
                 if (c != null) _clips[names[i]] = c;
             }
 
-            if (_clips.TryGetValue("bgm_battle", out var bgmClip))
-            {
-                _bgm.clip = bgmClip;
-                _bgm.volume = _bgmMuted ? 0f : _bgmBaseVol;
-                _bgm.Play();
-            }
-
+            SetBgmMode(BgmMode.Lobby);
             PlatformService.AudioShouldPause += OnPauseAudio;
             PlatformService.AudioShouldResume += OnResumeAudio;
         }
@@ -86,24 +88,63 @@ namespace SanGuo.Game
             PlatformService.AudioShouldResume -= OnResumeAudio;
         }
 
+        void OnApplicationPause(bool paused)
+        {
+            if (paused) OnPauseAudio();
+            else OnResumeAudio();
+        }
+
+        void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus) OnPauseAudio();
+            else OnResumeAudio();
+        }
+
         void OnPauseAudio()
         {
+            _pausedByLifecycle = true;
             if (_bgm != null && _bgm.isPlaying) _bgm.Pause();
         }
 
         void OnResumeAudio()
         {
+            _pausedByLifecycle = false;
+            if (RewardGate.IsAdShowing) return;
             if (_bgm != null && !_bgmMuted && _bgm.clip != null && !_bgm.isPlaying)
                 _bgm.UnPause();
+        }
+
+        public void SetBgmMode(BgmMode mode)
+        {
+            _currentBgmMode = mode;
+            string key = mode == BgmMode.Fever ? "bgm_fever"
+                       : mode == BgmMode.Battle ? "bgm_battle"
+                       : "bgm_lobby";
+            if (!_clips.TryGetValue(key, out var clip) || clip == null)
+                _clips.TryGetValue("bgm_battle", out clip);
+            if (clip == null || _bgm == null) return;
+            if (_bgm.clip == clip && _bgm.isPlaying) return;
+
+            _bgm.clip = clip;
+            _bgm.volume = _bgmMuted ? 0f : _bgmBaseVol * _duckFactor;
+            if (!_pausedByLifecycle && !RewardGate.IsAdShowing)
+                _bgm.Play();
         }
 
         public void SetBgmMuted(bool muted)
         {
             _bgmMuted = muted;
+            PlayerPrefs.SetInt("sanguozc_bgm_muted", muted ? 1 : 0);
+            PlayerPrefs.Save();
             if (_bgm != null) _bgm.volume = muted ? 0f : _bgmBaseVol * _duckFactor;
         }
 
-        public void SetSfxMuted(bool muted) => _sfxMuted = muted;
+        public void SetSfxMuted(bool muted)
+        {
+            _sfxMuted = muted;
+            PlayerPrefs.SetInt("sanguozc_sfx_muted", muted ? 1 : 0);
+            PlayerPrefs.Save();
+        }
 
         public void DuckBgm(float duration = 1.2f, float factor = 0.28f)
         {
@@ -113,7 +154,7 @@ namespace SanGuo.Game
 
         public void Play(string key, float volume = 0.85f, float pitchJitter = 0.04f)
         {
-            if (_sfxMuted || _sfx == null) return;
+            if (_sfxMuted || _sfx == null || RewardGate.IsAdShowing) return;
             if (!_clips.TryGetValue(key, out var clip) || clip == null) return;
             _sfx.pitch = 1f + Random.Range(-pitchJitter, pitchJitter);
             _sfx.PlayOneShot(clip, volume);
@@ -124,7 +165,7 @@ namespace SanGuo.Game
             float now = Time.unscaledTime;
             _flipCombo = (now - _lastFlipTime < 0.85f) ? Mathf.Min(_flipCombo + 1, 7) : 0;
             _lastFlipTime = now;
-            if (_sfxMuted || _sfx == null || !_clips.TryGetValue("sfx_tile_flip", out var clip)) return;
+            if (_sfxMuted || _sfx == null || RewardGate.IsAdShowing || !_clips.TryGetValue("sfx_tile_flip", out var clip)) return;
             _sfx.pitch = 1f + _flipCombo * 0.055f;
             _sfx.PlayOneShot(clip, 0.72f);
         }
@@ -139,9 +180,8 @@ namespace SanGuo.Game
 
         public void PlayHeroStrike(UnitKind kind)
         {
-            if (_sfxMuted || _sfx == null) return;
+            if (_sfxMuted || _sfx == null || RewardGate.IsAdShowing) return;
             if (!_clips.TryGetValue("sfx_clash", out var clip) || clip == null) return;
-            // 武圣关羽低沉厚重劈砍 / 常山赵云清越疾刺
             _sfx.pitch = kind == UnitKind.ShuGuanYu ? 0.78f : (kind == UnitKind.ShuZhaoYun ? 1.24f : 0.90f);
             _sfx.PlayOneShot(clip, 0.72f);
         }
@@ -151,7 +191,7 @@ namespace SanGuo.Game
             float now = Time.unscaledTime;
             _upgradeCombo = (now - _lastUpgradeTime < 2.2f) ? Mathf.Min(_upgradeCombo + 1, 6) : 0;
             _lastUpgradeTime = now;
-            if (_sfxMuted || _sfx == null || !_clips.TryGetValue("sfx_epic_pull", out var clip)) return;
+            if (_sfxMuted || _sfx == null || RewardGate.IsAdShowing || !_clips.TryGetValue("sfx_epic_pull", out var clip)) return;
             _sfx.pitch = 1.0f + _upgradeCombo * 0.06f;
             _sfx.PlayOneShot(clip, 0.88f);
         }
@@ -165,7 +205,7 @@ namespace SanGuo.Game
             }
             if (_bgm != null)
             {
-                float target = _bgmMuted ? 0f : _bgmBaseVol * _duckFactor;
+                float target = (_bgmMuted || RewardGate.IsAdShowing) ? 0f : _bgmBaseVol * _duckFactor;
                 _bgm.volume = Mathf.MoveTowards(_bgm.volume, target, Time.unscaledDeltaTime * 1.4f);
             }
         }

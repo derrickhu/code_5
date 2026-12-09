@@ -21,14 +21,21 @@ namespace SanGuo.Game
         public event Action OnToggleHaptic;
         public event Action OnShareFriend;
         public event Action OnOpenPrivacy;
+        public event Action<string> OnNickUpdated;
+        public event Action<string, int> OnGmCommand;
+        public event Action OnGmWipeSave;
 
-        // 1. 主公个人中心弹窗
+        // 1. 主公个人中心弹窗 + 合规诊断/双轨GM
         GameObject _profileModal;
+        GameObject _gmModal;
+        GameObject _gmWipeConfirmModal;
+        RectTransform _pfAvRingRt;
         Text _pfNameTxt, _pfIdTxt, _pfPowerVal, _pfWinsVal, _pfRankVal;
         Text _pfBgmBtnTxt, _pfSfxBtnTxt, _pfHapBtnTxt;
         Image _pfBgmBtnBg, _pfSfxBtnBg, _pfHapBtnBg;
-        int _verTapCount;
-        float _verTapWindow;
+        Button _pfGmEntryBtn;
+        readonly FiveTapTrigger _verTapTrigger = new FiveTapTrigger(5, 3f);
+        INativeOverlayHandle _wxUserInfoOverlay;
 
         // 2. 置顶战力飙升滚字横幅（PowerSurgeBanner）
         GameObject _powerSurgeGo;
@@ -74,16 +81,38 @@ namespace SanGuo.Game
 
         public void HideProfileModal()
         {
+            DisposeWxUserInfoOverlay();
             if (_profileModal != null) _profileModal.SetActive(false);
+            if (_gmModal != null) _gmModal.SetActive(false);
+            if (_gmWipeConfirmModal != null) _gmWipeConfirmModal.SetActive(false);
+        }
+
+        void DisposeWxUserInfoOverlay()
+        {
+            if (_wxUserInfoOverlay != null)
+            {
+                _wxUserInfoOverlay.SetVisible(false);
+                _wxUserInfoOverlay.Dispose();
+                _wxUserInfoOverlay = null;
+            }
         }
 
         public void ShowProfileHub(PlayerProgress prog)
         {
             HideAllPvpModals();
             HideAllMetaModals();
-            HideAllSkeletonModals();
+            HideAllV10Modals();
             _profileModal.SetActive(true);
             RefreshProfileHub(prog);
+            DisposeWxUserInfoOverlay();
+            if (_pfAvRingRt != null)
+            {
+                _wxUserInfoOverlay = PlatformService.AttachWxUserInfoButton(_pfAvRingRt, cleanNick =>
+                {
+                    OnNickUpdated?.Invoke(cleanNick);
+                    ShowToastBanner($"已同步主公名号：{cleanNick}");
+                });
+            }
         }
 
         public void RefreshProfileHub(PlayerProgress prog)
@@ -91,19 +120,17 @@ namespace SanGuo.Game
             if (prog == null || _profileModal == null) return;
             prog.EnsureInitialized();
             if (_pfNameTxt != null) _pfNameTxt.text = prog.NickName;
-            string shortId = string.IsNullOrEmpty(PlatformService.LocalUid)
-                ? "SG-0001"
-                : PlatformService.LocalUid.Replace("sg_", "SG-").ToUpperInvariant();
-            if (shortId.Length > 11) shortId = shortId.Substring(0, 11);
-            if (_pfIdTxt != null) _pfIdTxt.text = $"主公编号：{shortId}  ·  档案已保护";
+            string shortId = PlatformService.NeutralPlayerId;
+            if (_pfIdTxt != null) _pfIdTxt.text = $"玩家 ID：{shortId}";
 
-            if (_pfPowerVal != null) _pfPowerVal.text = prog.Power.ToString();
+            if (_pfPowerVal != null) _pfPowerVal.text = prog.Power.ToString("N0");
             if (_pfWinsVal != null) _pfWinsVal.text = $"{prog.MatchesWon} 胜";
             if (_pfRankVal != null) _pfRankVal.text = prog.RankName;
 
             SetToggleVisual(_pfBgmBtnBg, _pfBgmBtnTxt, !prog.BgmMuted);
             SetToggleVisual(_pfSfxBtnBg, _pfSfxBtnTxt, !prog.SfxMuted);
             SetToggleVisual(_pfHapBtnBg, _pfHapBtnTxt, prog.HapticEnabled);
+            if (_pfGmEntryBtn != null) _pfGmEntryBtn.gameObject.SetActive(Gm.Allowed);
         }
 
         void SetToggleVisual(Image bg, Text txt, bool on)
@@ -302,23 +329,32 @@ namespace SanGuo.Game
             hdr.rectTransform.anchoredPosition = new Vector2(0, 8);
             hdr.rectTransform.sizeDelta = new Vector2(540, 82);
             AddShadowOutline(hdr.gameObject, new Color(0.08f, 0.03f, 0.02f, 0.96f));
-            MakeCloseButton("CloseProfileX", box, new Vector2(-18, -18), () => _profileModal.SetActive(false));
+            MakeCloseButton("CloseProfileX", box, new Vector2(-18, -18), HideProfileModal);
 
-            // Zone 1: 主公名片与三格战绩卡（亮暖象牙内底，对比清晰！）
+            // Zone 1: 主公名片与三格战绩卡（亮暖象牙内底 + 玩家ID一键复制！）
             var cardZone = MakeSlicedBox("ProfileHeaderCard", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -112), new Vector2(856, 286), "ui_panel_parchment_inner");
             var avRing = MakeSlicedBox("PfAvRing", cardZone, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(36, -28), new Vector2(106, 106), "ui_badge_ring");
+            _pfAvRingRt = avRing;
             avRing.GetComponent<Image>().type = Image.Type.Simple; avRing.GetComponent<Image>().color = ColGoldTrim;
             MakeIcon("PfAv", avRing, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(86, 86), "icon_avatar_shu");
 
             _pfNameTxt = MakeText("PfName", cardZone, "蜀汉主公", _heavyFont, 38, ColDarkInk, TextAnchor.MiddleLeft);
             _pfNameTxt.rectTransform.anchorMin = _pfNameTxt.rectTransform.anchorMax = _pfNameTxt.rectTransform.pivot = new Vector2(0, 1);
             _pfNameTxt.rectTransform.anchoredPosition = new Vector2(160, -34);
-            _pfNameTxt.rectTransform.sizeDelta = new Vector2(560, 48);
+            _pfNameTxt.rectTransform.sizeDelta = new Vector2(460, 48);
 
-            _pfIdTxt = MakeText("PfId", cardZone, "主公编号：SG-0001  ·  档案已保护", _boldFont, 24, new Color(0.36f, 0.28f, 0.18f, 1f), TextAnchor.MiddleLeft);
+            _pfIdTxt = MakeText("PfId", cardZone, "玩家 ID：SG-0001", _boldFont, 24, new Color(0.36f, 0.28f, 0.18f, 1f), TextAnchor.MiddleLeft);
             _pfIdTxt.rectTransform.anchorMin = _pfIdTxt.rectTransform.anchorMax = _pfIdTxt.rectTransform.pivot = new Vector2(0, 1);
             _pfIdTxt.rectTransform.anchoredPosition = new Vector2(160, -88);
-            _pfIdTxt.rectTransform.sizeDelta = new Vector2(640, 36);
+            _pfIdTxt.rectTransform.sizeDelta = new Vector2(460, 36);
+
+            var copyIdBtn = MakeArtButton("PfCopyIdBtn", cardZone, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-28, -44), new Vector2(178, 66), UiBtnStyle.Gold, "复制 ID", 24, out _);
+            copyIdBtn.onClick.AddListener(() =>
+            {
+                string pid = PlatformService.NeutralPlayerId;
+                PlatformService.CopyToClipboard(pid);
+                ShowToastBanner($"已复制玩家 ID：{pid}");
+            });
 
             // 3 格战绩速览卡
             Text MakeSummaryTile(string n, float x, string label)
@@ -362,30 +398,117 @@ namespace SanGuo.Game
             var privBtn = MakeArtButton("PfPrivacyBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(216, 126), new Vector2(404, 86), UiBtnStyle.Slate, "隐私保护协议", 28, out _);
             privBtn.onClick.AddListener(() => OnOpenPrivacy?.Invoke());
 
-            // Zone 4: 整行纯净动态版本号（静默 5 连点诊断钩子，对普通玩家 100% 纯净！）
+            // Zone 4: 整行纯净动态版本号（FiveTapTrigger 静默 5 连点唤起统一包 PublishDiagnosticDialog 6位认领码！）
             var verGo = new GameObject("VersionFooter");
             verGo.transform.SetParent(box, false);
             var vRt = verGo.AddComponent<RectTransform>();
             vRt.anchorMin = vRt.anchorMax = vRt.pivot = new Vector2(0.5f, 0);
             vRt.anchoredPosition = new Vector2(0, 42);
-            vRt.sizeDelta = new Vector2(820, 48);
+            vRt.sizeDelta = new Vector2(820, 52);
             var vBtn = verGo.AddComponent<Button>();
             vBtn.transition = Selectable.Transition.None;
             vBtn.onClick.AddListener(() =>
             {
-                float now = Time.unscaledTime;
-                if (now - _verTapWindow > 3.0f) _verTapCount = 0;
-                _verTapWindow = now;
-                if (++_verTapCount >= 5)
+                if (_verTapTrigger.RecordTap(Time.unscaledTime))
                 {
-                    _verTapCount = 0;
-                    ShowToastBanner($"版本诊断：三国占城令 {AppVersionInfo.Display} · ID {PlatformService.LocalUid}");
+                    _wxUserInfoOverlay?.SetVisible(false);
+                    PublishDiagnosticDialog.Show(new PublishDiagnosticOptions
+                    {
+                        GameName = CloudConfig.GameName,
+                        PlayerId = PlatformService.NeutralPlayerId,
+                        CloudSyncStatus = CloudSync.StatusSummary,
+                        Font = _boldFont,
+                        ParentRoot = root,
+                        OnToast = msg => ShowToastBanner(msg),
+                        OnClosed = () =>
+                        {
+                            if (_profileModal != null && _profileModal.activeSelf)
+                                _wxUserInfoOverlay?.SetVisible(true);
+                        }
+                    }, root);
                 }
             });
-            var vTxt = MakeText("VerTxt", vRt, $"三国占城令  {AppVersionInfo.Display}  ·  {CloudConfig.CopyrightHolder}", _boldFont, 22, new Color(0.76f, 0.86f, 0.82f, 0.90f), TextAnchor.MiddleCenter);
+            var vTxt = MakeText("VerTxt", vRt, AppVersionInfo.FormatFooter(CloudConfig.GameName), _boldFont, 22, new Color(0.76f, 0.86f, 0.82f, 0.90f), TextAnchor.MiddleCenter);
             StretchFull(vTxt.rectTransform);
 
+            // 双轨远程/开发态工坊按钮（默认 fail-closed，普通玩家绝对不可见！）
+            _pfGmEntryBtn = MakeArtButton("PfGmEntryBtn", box, new Vector2(1, 0), new Vector2(1, 0), new Vector2(1, 0), new Vector2(-28, 36), new Vector2(164, 54), UiBtnStyle.Crimson, "调试工坊", 22, out _);
+            _pfGmEntryBtn.onClick.AddListener(ShowGmWorkshopModal);
+            _pfGmEntryBtn.gameObject.SetActive(false);
+
+            BuildGmWorkshopModal(root);
             _profileModal.SetActive(false);
+        }
+
+        void ShowGmWorkshopModal()
+        {
+            if (!Gm.Allowed) return;
+            _wxUserInfoOverlay?.SetVisible(false);
+            if (_gmModal != null) _gmModal.SetActive(true);
+        }
+
+        void BuildGmWorkshopModal(RectTransform root)
+        {
+            _gmModal = MakePanel("GmWorkshopModal", root, new Color(0.03f, 0.05f, 0.06f, 0.90f));
+            var mrt = _gmModal.GetComponent<RectTransform>();
+            StretchModalBackdrop(mrt);
+
+            var box = MakeSlicedBox("GmBox", mrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(880, 920), "ui_panel_modal");
+            var hdr = MakeText("GmHdr", box, "内部验收调试工坊", _heavyFont, 40, ColGoldTrim, TextAnchor.MiddleCenter);
+            hdr.rectTransform.anchorMin = hdr.rectTransform.anchorMax = hdr.rectTransform.pivot = new Vector2(0.5f, 1);
+            hdr.rectTransform.anchoredPosition = new Vector2(0, -48); hdr.rectTransform.sizeDelta = new Vector2(680, 56);
+            MakeCloseButton("CloseGmX", box, new Vector2(-18, -18), () =>
+            {
+                _gmModal.SetActive(false);
+                if (_profileModal != null && _profileModal.activeSelf) _wxUserInfoOverlay?.SetVisible(true);
+            });
+
+            void AddGmAction(float x, float y, string label, UiBtnStyle style, Action act)
+            {
+                var b = MakeArtButton("Gm_" + label, box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(x, y), new Vector2(360, 84), style, label, 26, out _);
+                b.onClick.AddListener(() => { if (!Gm.Allowed) return; act?.Invoke(); });
+            }
+
+            AddGmAction(-195, -160, "发军饷+5000", UiBtnStyle.Gold, () => OnGmCommand?.Invoke("grant_coins", 5000));
+            AddGmAction( 195, -160, "发木材+3000", UiBtnStyle.Jade, () => OnGmCommand?.Invoke("grant_wood", 3000));
+            AddGmAction(-195, -268, "发残卷+500",  UiBtnStyle.Gold, () => OnGmCommand?.Invoke("grant_scrolls", 500));
+            AddGmAction( 195, -268, "发玉璧+1000", UiBtnStyle.Jade, () => OnGmCommand?.Invoke("grant_jade", 1000));
+            AddGmAction(-195, -376, "解锁全24卡",  UiBtnStyle.Gold, () => OnGmCommand?.Invoke("unlock_all_cards", 1));
+            AddGmAction( 195, -376, "解锁全6宝物", UiBtnStyle.Jade, () => OnGmCommand?.Invoke("unlock_all_artifacts", 1));
+            AddGmAction(-195, -484, "推进+10关",   UiBtnStyle.Slate, () => OnGmCommand?.Invoke("advance_stage", 10));
+            AddGmAction( 195, -484, "跨天重置",    UiBtnStyle.Slate, () => OnGmCommand?.Invoke("force_next_day", 1));
+            AddGmAction(-195, -592, "全解锁FTUE",  UiBtnStyle.Slate, () => OnGmCommand?.Invoke("unlock_all_ftue", 1));
+            AddGmAction( 195, -592, "立即推云档",  UiBtnStyle.Jade, () => CloudSync.FlushNow("gm-manual"));
+
+            // 标配红色高危钮：本地双槽 + 远程云端物理一键清档（必经二次确认）
+            var wipeBtn = MakeArtButton("GmWipeBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 76), new Vector2(740, 96), UiBtnStyle.Crimson, "⚠ 一键清档（本地双槽 + 云端全清回第1关）", 26, out _);
+            wipeBtn.onClick.AddListener(() =>
+            {
+                if (!Gm.Allowed || !Gm.HasPermission("wipe")) return;
+                if (_gmWipeConfirmModal != null) _gmWipeConfirmModal.SetActive(true);
+            });
+            _gmModal.SetActive(false);
+
+            // 清档二次确认防误触弹窗
+            _gmWipeConfirmModal = MakePanel("GmWipeConfirmModal", root, new Color(0.02f, 0.03f, 0.04f, 0.92f));
+            StretchModalBackdrop(_gmWipeConfirmModal.GetComponent<RectTransform>());
+            var cBox = MakeSlicedBox("WipeConfirmBox", _gmWipeConfirmModal.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(820, 480), "ui_panel_modal");
+            var cTitle = MakeText("CT", cBox, "确认彻底清空全部存档？", _heavyFont, 38, new Color(1f, 0.52f, 0.44f, 1f), TextAnchor.MiddleCenter);
+            cTitle.rectTransform.anchoredPosition = new Vector2(0, 146); cTitle.rectTransform.sizeDelta = new Vector2(720, 52);
+            var cBody = MakeText("CB", cBox, "将彻底清除本地主备双槽、同步元数据与云端存档，\n全部卡牌/领地/引导重置回第 1 关新手态且不可恢复！", _boldFont, 26, ColCreamText, TextAnchor.MiddleCenter);
+            cBody.rectTransform.anchoredPosition = new Vector2(0, 26); cBody.rectTransform.sizeDelta = new Vector2(740, 120);
+            var cancelBtn = MakeArtButton("WipeCancel", cBox, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-180, 56), new Vector2(310, 84), UiBtnStyle.Slate, "取 消", 28, out _);
+            cancelBtn.onClick.AddListener(() => _gmWipeConfirmModal.SetActive(false));
+            var okBtn = MakeArtButton("WipeOk", cBox, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(180, 56), new Vector2(310, 84), UiBtnStyle.Crimson, "确认全清", 28, out _);
+            okBtn.onClick.AddListener(() =>
+            {
+                if (!Gm.Allowed || !Gm.HasPermission("wipe")) return;
+                _gmWipeConfirmModal.SetActive(false);
+                _gmModal.SetActive(false);
+                HideProfileModal();
+                OnGmWipeSave?.Invoke();
+            });
+            _gmWipeConfirmModal.SetActive(false);
         }
     }
 }

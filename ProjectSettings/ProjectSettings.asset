@@ -42,7 +42,7 @@ PlayerSettings:
     height: 1
   m_SplashScreenLogos: []
   m_VirtualRealitySplashScreen: {fileID: 0}
-  expectedBundleIdentifier: com.Luckygua.srpg
+  expectedBundleIdentifier: com.XingYunGua.SanGuoZhanCheng
   integrityHash: 
   m_HolographicTrackingLossScreen: {fileID: 0}
   defaultScreenWidth: 540
@@ -188,7 +188,7 @@ PlayerSettings:
   loadStoreDebugModeEnabled: 0
   visionOSBundleVersion: 1.0
   tvOSBundleVersion: 1.0
-  bundleVersion: 0.8.0
+  bundleVersion: 1.0.0
   preloadedAssets: []
   metroInputSource: 0
   wsaTransparentSwapchain: 0
@@ -210,11 +210,11 @@ PlayerSettings:
   androidSupportedAspectRatio: 2
   androidMaxAspectRatio: 2.1
   applicationIdentifier:
-    Android: com.Luckygua.srpg
-    Lumin: com.Luckygua.srpg
-    Standalone: com.Luckygua.srpg
-    iPhone: com.Luckygua.srpg
-    tvOS: com.Luckygua.srpg
+    Android: com.XingYunGua.SanGuoZhanCheng
+    Lumin: com.XingYunGua.SanGuoZhanCheng
+    Standalone: com.XingYunGua.SanGuoZhanCheng
+    iPhone: com.XingYunGua.SanGuoZhanCheng
+    tvOS: com.XingYunGua.SanGuoZhanCheng
   buildNumber:
     Standalone: 0
     VisionOS: 0

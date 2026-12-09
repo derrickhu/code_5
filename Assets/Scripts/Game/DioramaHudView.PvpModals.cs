@@ -46,9 +46,6 @@ namespace SanGuo.Game
         public void ShowMatchmakingSearching(string statusLine, string roomCode = "")
         {
             HideAllPvpModals();
-            HideAllMetaModals();
-            HideAllSkeletonModals();
-            HideProfileModal();
             _matchModal.SetActive(true);
             _mmVsGroup.SetActive(false);
             _mmCancelBtn.gameObject.SetActive(true);
@@ -59,9 +56,6 @@ namespace SanGuo.Game
         public void ShowMatchmakingVs(PlayerProgress self, PvpOpponentInfo opp, StageDef stage)
         {
             HideAllPvpModals();
-            HideAllMetaModals();
-            HideAllSkeletonModals();
-            HideProfileModal();
             _matchModal.SetActive(true);
             _mmVsGroup.SetActive(true);
             _mmCancelBtn.gameObject.SetActive(false);
@@ -80,9 +74,6 @@ namespace SanGuo.Game
         public void ShowFriendRoomModal()
         {
             HideAllPvpModals();
-            HideAllMetaModals();
-            HideAllSkeletonModals();
-            HideProfileModal();
             _friendCodeBuf = "";
             RefreshFriendCodeText();
             _friendModal.SetActive(true);
@@ -91,9 +82,6 @@ namespace SanGuo.Game
         public void ShowLeaderboardModal(List<PvpLeaderboardEntry> entries, string myUid)
         {
             HideAllPvpModals();
-            HideAllMetaModals();
-            HideAllSkeletonModals();
-            HideProfileModal();
             _leaderboardModal.SetActive(true);
             for (int i = 0; i < _lbRows.Count; i++)
             {

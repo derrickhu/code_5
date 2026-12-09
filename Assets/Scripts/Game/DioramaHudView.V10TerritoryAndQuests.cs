@@ -1,0 +1,612 @@
+using System;
+using System.Collections.Generic;
+using SanGuo.Sim;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace SanGuo.Game
+{
+    /// <summary>
+    /// 《三国占城令》v1.0.0 60 格交互式九州领地岛（含 12h 离线挂机 1×/2× + 王城扩建无尽吞吐阀）
+    /// 与军务枢纽（每日活跃 5 宝箱 + 8 日常 + 真 7 日 14 任务 + 16 千秋成就 + 密令兑换）。
+    /// </summary>
+    public sealed partial class DioramaHudView
+    {
+        public event Action OnUnlockTerritoryV10;
+        public event Action OnRoyalExpansionV10;
+        public event Action<bool> OnClaimIdleTerritory; // doubledByAd
+        public event Action<int> OnClaimDailyQuest;
+        public event Action<int> OnClaimDailyActiveChest;
+        public event Action<int> OnClaimSevenDayTask;
+        public event Action<int> OnClaimAchievement;
+        public event Action<string> OnRedeemGiftCode;
+        public event Action<FeatureId, int> OnQuestJumpToFeature; // (targetFeature, subTab)
+
+        // ==================== 1. 60 格九州领地大地图 ====================
+        GameObject _terrV10Modal;
+        Text _tv10TitleTxt, _tv10BuffTxt, _tv10WoodTxt;
+        Text _tv10IdleTxt, _tv10NextTileNameTxt, _tv10NextTileDescTxt, _tv10UnlockBtnTxt;
+        Button _tv10Idle1xBtn, _tv10Idle2xBtn, _tv10UnlockBtn;
+        readonly List<HexTileNodeUi> _tv10HexNodes = new List<HexTileNodeUi>();
+        GameSession _tv10LastSession;
+
+        sealed class HexTileNodeUi
+        {
+            public Image Bg;
+            public Text Label;
+            public Button Btn;
+            public int TileIndex;
+        }
+
+        // ==================== 2. 军务枢纽（3 子页签 + 密令兑换） ====================
+        GameObject _questV10Modal;
+        GameObject _qv10DailyPane, _qv10SevenPane, _qv10AchievePane;
+        Button _qv10TabDailyBtn, _qv10TabSevenBtn, _qv10TabAchBtn;
+        Text _qv10ActiveScoreTxt, _qv10SevenHdrTxt;
+        Image _qv10ActiveFill;
+        readonly List<ActiveChestUi> _qv10ActiveChests = new List<ActiveChestUi>();
+        readonly List<QuestRowUi> _qv10DailyRows = new List<QuestRowUi>();
+        readonly List<QuestRowUi> _qv10SevenRows = new List<QuestRowUi>();
+        readonly List<QuestRowUi> _qv10AchRows = new List<QuestRowUi>();
+        InputField _qv10GiftInput;
+        int _qv10ActiveSubTab;
+
+        sealed class ActiveChestUi
+        {
+            public Image Bg;
+            public Text PtsTxt, StateTxt;
+            public Button Btn;
+        }
+
+        sealed class QuestRowUi
+        {
+            public Image Bg;
+            public Text TitleTxt, SubTxt, ProgTxt, BtnTxt;
+            public Button ActionBtn;
+            public Image ActionBtnBg;
+        }
+
+        void BuildV10TerritoryAndQuestModals(RectTransform root)
+        {
+            BuildTerritoryV10Modal(root);
+            BuildQuestHubV10Modal(root);
+        }
+
+        public void HideV10TerritoryAndQuestModals()
+        {
+            if (_terrV10Modal != null) _terrV10Modal.SetActive(false);
+            if (_questV10Modal != null) _questV10Modal.SetActive(false);
+        }
+
+        public void ShowTerritoryV10Modal(GameSession session)
+        {
+            HideAllPvpModals();
+            HideAllMetaModals();
+            HideProfileModal();
+            HideAllV10Modals();
+            _tv10LastSession = session;
+            if (_terrV10Modal != null) _terrV10Modal.SetActive(true);
+            RefreshTerritoryV10Modal(session);
+        }
+
+        public void RefreshTerritoryV10Modal(GameSession session)
+        {
+            if (session == null || _terrV10Modal == null) return;
+            _tv10LastSession = session;
+            var p = session.Progress;
+            p.EnsureV10Integrity(session.NowUtcSec);
+
+            int unlocked = Mathf.Clamp(p.TerritoryTilesUnlocked, 0, 60);
+            int regionIdx = Mathf.Clamp(unlocked / 10, 0, MasterCatalog.TerritoryRegionTitles.Length - 1);
+            string regionTitle = MasterCatalog.TerritoryRegionTitles[regionIdx];
+            if (_tv10TitleTxt != null) _tv10TitleTxt.text = $"{regionTitle}  ·  光复 {unlocked}/60 格";
+            if (_tv10WoodTxt != null) _tv10WoodTxt.text = $"木材 {p.Wood:N0}";
+
+            int atkPct = Mathf.RoundToInt((p.TerritoryAtkMultiplier - 1f) * 100f);
+            int hpPct = Mathf.RoundToInt((p.TerritoryHpMultiplier - 1f) * 100f);
+            string royalTag = p.RoyalExpansionRank > 0 ? $"  ·  王城扩建 {p.RoyalExpansionRank}阶" : "";
+            if (_tv10BuffTxt != null)
+                _tv10BuffTxt.text = $"九州全局光环：全军攻击 +{atkPct}%  ·  全军生命 +{hpPct}%{royalTag}";
+
+            // 12h 离线挂机征收条
+            int maxH = session.LiveOps?.tuning != null ? Math.Max(4, session.LiveOps.tuning.offlineMaxHours) : 12;
+            var idle = EconomyService.ComputeIdleTerritoryRewards(p, session.NowUtcSec, maxH);
+            if (_tv10IdleTxt != null)
+            {
+                _tv10IdleTxt.text = idle.IsEmpty
+                    ? "领地税赋正在积攒中（每小时按已光复领地自动产铜钱/木材）"
+                    : $"待征收税赋：铜钱 +{idle.Coins}  ·  木材 +{idle.Wood}  ·  残卷 +{idle.Scrolls}";
+            }
+            if (_tv10Idle1xBtn != null) _tv10Idle1xBtn.interactable = !idle.IsEmpty;
+            if (_tv10Idle2xBtn != null) _tv10Idle2xBtn.interactable = !idle.IsEmpty && p.DailyOffline2xCount < 2;
+
+            // 60 格真实螺旋六边形节点着色
+            for (int i = 0; i < _tv10HexNodes.Count && i < MasterCatalog.TerritoryTiles.Length; i++)
+            {
+                var ui = _tv10HexNodes[i];
+                var tile = MasterCatalog.TerritoryTiles[i];
+                bool isOpen = i < unlocked;
+                bool isNext = i == unlocked && unlocked < 60;
+                if (isOpen)
+                {
+                    ui.Bg.color = tile.Kind == TerritoryTileKind.MysteryVault ? new Color(0.95f, 0.72f, 0.24f, 1f)
+                                : tile.Kind == TerritoryTileKind.GoldVein     ? new Color(0.26f, 0.78f, 0.56f, 1f)
+                                : tile.Kind == TerritoryTileKind.RunePavilion ? new Color(0.28f, 0.64f, 0.90f, 1f)
+                                : new Color(0.20f, 0.68f, 0.48f, 1f);
+                    ui.Label.text = tile.Kind == TerritoryTileKind.MysteryVault ? "秘"
+                                  : tile.Kind == TerritoryTileKind.GoldVein     ? "矿"
+                                  : tile.Kind == TerritoryTileKind.RunePavilion ? "攻" : "守";
+                    ui.Label.color = ColCreamText;
+                    ui.Btn.interactable = false;
+                }
+                else if (isNext)
+                {
+                    ui.Bg.color = new Color(1.00f, 0.84f, 0.26f, 1f);
+                    ui.Label.text = "拓";
+                    ui.Label.color = ColDarkInk;
+                    ui.Btn.interactable = true;
+                }
+                else
+                {
+                    ui.Bg.color = new Color(0.18f, 0.24f, 0.26f, 0.84f);
+                    ui.Label.text = (i + 1).ToString();
+                    ui.Label.color = new Color(0.62f, 0.70f, 0.72f, 0.80f);
+                    ui.Btn.interactable = false;
+                }
+            }
+
+            // 底部行动卡：60 格前拓土 / 60 格满后无缝切王城扩建吞吐阀
+            if (unlocked < 60)
+            {
+                var next = MasterCatalog.TerritoryTiles[unlocked];
+                int cost = EconomyService.TerritoryTileWoodCost(unlocked);
+                bool canAfford = p.Wood >= cost;
+                if (_tv10NextTileNameTxt != null) _tv10NextTileNameTxt.text = $"下一待光复地块 [{unlocked + 1}/60]：{next.Name}";
+                string extra = unlocked == 35 ? "（第 36 格额外解锁传奇宝物【传国玉玺】！）" : "";
+                if (_tv10NextTileDescTxt != null) _tv10NextTileDescTxt.text = $"{next.AuraDesc}{extra}";
+                if (_tv10UnlockBtnTxt != null) _tv10UnlockBtnTxt.text = canAfford ? $"耗 {cost} 木材 · 立即拓土" : $"木材不足 ({p.Wood}/{cost})";
+                if (_tv10UnlockBtn != null) _tv10UnlockBtn.interactable = canAfford;
+            }
+            else
+            {
+                int cost = EconomyService.RoyalExpansionWoodCost(p.RoyalExpansionRank);
+                bool canAfford = p.Wood >= cost;
+                if (_tv10NextTileNameTxt != null) _tv10NextTileNameTxt.text = $"★ 九州全境光复 · 王城扩建第 {p.RoyalExpansionRank + 1} 阶 ★";
+                if (_tv10NextTileDescTxt != null) _tv10NextTileDescTxt.text = "消耗木材永久提升全军攻血 +2%，并立获 80 玉璧 + 60 残卷！";
+                if (_tv10UnlockBtnTxt != null) _tv10UnlockBtnTxt.text = canAfford ? $"耗 {cost} 木材 · 王城扩建" : $"木材不足 ({p.Wood}/{cost})";
+                if (_tv10UnlockBtn != null) _tv10UnlockBtn.interactable = canAfford;
+            }
+        }
+
+        public void ShowQuestHubV10Modal(GameSession session, int subTab = 0)
+        {
+            HideAllPvpModals();
+            HideAllMetaModals();
+            HideProfileModal();
+            HideAllV10Modals();
+            if (_questV10Modal != null) _questV10Modal.SetActive(true);
+            SwitchQuestSubTab(subTab);
+            RefreshQuestHubV10Modal(session);
+        }
+
+        void SwitchQuestSubTab(int subTab)
+        {
+            _qv10ActiveSubTab = Mathf.Clamp(subTab, 0, 2);
+            if (_qv10DailyPane != null) _qv10DailyPane.SetActive(_qv10ActiveSubTab == 0);
+            if (_qv10SevenPane != null) _qv10SevenPane.SetActive(_qv10ActiveSubTab == 1);
+            if (_qv10AchievePane != null) _qv10AchievePane.SetActive(_qv10ActiveSubTab == 2);
+            if (_qv10TabDailyBtn != null) _qv10TabDailyBtn.GetComponent<Image>().sprite = GetUiSprite(_qv10ActiveSubTab == 0 ? "ui_btn_gold" : "ui_btn_slate");
+            if (_qv10TabSevenBtn != null) _qv10TabSevenBtn.GetComponent<Image>().sprite = GetUiSprite(_qv10ActiveSubTab == 1 ? "ui_btn_gold" : "ui_btn_slate");
+            if (_qv10TabAchBtn != null) _qv10TabAchBtn.GetComponent<Image>().sprite = GetUiSprite(_qv10ActiveSubTab == 2 ? "ui_btn_gold" : "ui_btn_slate");
+        }
+
+        public void RefreshQuestHubV10Modal(GameSession session)
+        {
+            if (session == null || _questV10Modal == null) return;
+            var p = session.Progress;
+            p.EnsureV10Integrity(session.NowUtcSec);
+            float scale = EconomyService.GetStageEconomyScale(Math.Max(1, p.HighestCampaignStage));
+
+            // 1. 每日活跃 5 宝箱 + 8 日常
+            if (_qv10ActiveScoreTxt != null) _qv10ActiveScoreTxt.text = $"今日军务活跃度：{p.DailyActivePoints} / 100（满 100 必得赵云碎片！）";
+            if (_qv10ActiveFill != null) _qv10ActiveFill.fillAmount = Mathf.Clamp01(p.DailyActivePoints / 100f);
+
+            for (int i = 0; i < _qv10ActiveChests.Count && i < MasterCatalog.DailyActiveThresholds.Length; i++)
+            {
+                int need = MasterCatalog.DailyActiveThresholds[i];
+                bool claimed = (p.DailyActiveChestMask & (1 << i)) != 0;
+                bool ready = !claimed && p.DailyActivePoints >= need;
+                var ui = _qv10ActiveChests[i];
+                ui.PtsTxt.text = $"{need}活跃";
+                ui.StateTxt.text = claimed ? "已领" : (ready ? "★领取" : "未达");
+                ui.StateTxt.color = ready ? ColGoldTrim : (claimed ? new Color(0.68f, 0.74f, 0.72f, 0.86f) : ColCreamText);
+                ui.Bg.sprite = GetUiSprite(ready ? "ui_card_gold" : (claimed ? "ui_card_mahogany" : "ui_card_jade"));
+                ui.Btn.interactable = ready;
+            }
+
+            for (int i = 0; i < _qv10DailyRows.Count && i < MasterCatalog.DailyQuests.Length; i++)
+            {
+                var q = MasterCatalog.DailyQuests[i];
+                var ui = _qv10DailyRows[i];
+                int cur = Mathf.Min(q.Target, p.DailyQuestProgress[i]);
+                bool claimed = (p.DailyQuestClaimedMask & (1 << i)) != 0;
+                bool done = cur >= q.Target;
+                int cRew = (int)Math.Round(q.BaseCoins * scale);
+                int wRew = (int)Math.Round(q.BaseWood * scale);
+
+                ui.TitleTxt.text = $"{q.Title}  (+{q.ActivePoints}活跃)";
+                ui.SubTxt.text = $"奖励：铜钱 +{cRew} · 木材 +{wRew}" + (q.Scrolls > 0 ? $" · 残卷 +{q.Scrolls}" : "");
+                ui.ProgTxt.text = $"{cur}/{q.Target}";
+                ui.BtnTxt.text = claimed ? "已领取" : (done ? "领 取" : "前 往");
+                ui.ActionBtnBg.sprite = GetUiSprite(claimed ? "ui_btn_slate" : (done ? "ui_btn_gold" : "ui_btn_jade"));
+                ui.BtnTxt.color = (!claimed && done) ? ColDarkInk : ColCreamText;
+                ui.ActionBtn.interactable = !claimed;
+            }
+
+            // 2. 开国真 7 日 14 任务
+            if (_qv10SevenHdrTxt != null)
+                _qv10SevenHdrTxt.text = $"当前累计登录第 {p.LoginDays} 天 · 第5日送宝物【连环美人计】· 第7日送传奇【战神吕布】！";
+
+            for (int i = 0; i < _qv10SevenRows.Count && i < MasterCatalog.SevenDayTasks.Length; i++)
+            {
+                var t = MasterCatalog.SevenDayTasks[i];
+                var ui = _qv10SevenRows[i];
+                int cur = Mathf.Min(t.Target, QuestGoalRegistry.ReadCumulative(p, t.Goal));
+                bool dayOpen = t.UnlockDay <= p.LoginDays;
+                bool claimed = (p.SevenDayClaimedMask & (1 << i)) != 0;
+                bool ready = dayOpen && !claimed && cur >= t.Target;
+
+                ui.TitleTxt.text = $"[第{t.UnlockDay}日] {t.Title}";
+                string bonus = t.BonusArtifactId >= 0 ? $" · 送宝物【{MasterCatalog.Artifacts[t.BonusArtifactId].Name}】"
+                             : t.BonusCardId >= 0 ? $" · 送【{MasterCatalog.GetCard(t.BonusCardId).Name}】×{t.BonusCardFrags}" : "";
+                ui.SubTxt.text = $"奖励：玉璧 +{t.JadeReward} · 铜钱 +{t.CoinsReward}{bonus}";
+                ui.ProgTxt.text = $"{cur}/{t.Target}";
+                ui.BtnTxt.text = claimed ? "已领取" : (!dayOpen ? $"第{t.UnlockDay}天开" : (ready ? "领 取" : "前 往"));
+                ui.ActionBtnBg.sprite = GetUiSprite(claimed || !dayOpen ? "ui_btn_slate" : (ready ? "ui_btn_gold" : "ui_btn_jade"));
+                ui.BtnTxt.color = (!claimed && dayOpen && ready) ? ColDarkInk : ColCreamText;
+                ui.ActionBtn.interactable = !claimed && dayOpen;
+            }
+
+            // 3. 16 千秋成就
+            for (int i = 0; i < _qv10AchRows.Count && i < MasterCatalog.Achievements.Length; i++)
+            {
+                var a = MasterCatalog.Achievements[i];
+                var ui = _qv10AchRows[i];
+                int cur = Mathf.Min(a.Target, QuestGoalRegistry.ReadCumulative(p, a.Goal));
+                bool claimed = (p.AchievementClaimedMask & (1 << i)) != 0;
+                bool ready = !claimed && cur >= a.Target;
+
+                ui.TitleTxt.text = a.Title;
+                ui.SubTxt.text = $"奖励：玉璧 +{a.JadeReward} · 兵法残卷 +{a.ScrollsReward}";
+                ui.ProgTxt.text = $"{cur}/{a.Target}";
+                ui.BtnTxt.text = claimed ? "已达成" : (ready ? "领 取" : "进行中");
+                ui.ActionBtnBg.sprite = GetUiSprite(claimed ? "ui_btn_slate" : (ready ? "ui_btn_gold" : "ui_btn_jade"));
+                ui.BtnTxt.color = (!claimed && ready) ? ColDarkInk : ColCreamText;
+                ui.ActionBtn.interactable = ready;
+            }
+        }
+
+        // ==================== 构建：60 格九州领地大地图 ====================
+
+        void BuildTerritoryV10Modal(RectTransform root)
+        {
+            _terrV10Modal = MakePanel("V10TerritoryModal", root, new Color(0.03f, 0.06f, 0.06f, 0.88f));
+            StretchModalBackdrop(_terrV10Modal.GetComponent<RectTransform>());
+
+            var box = MakeSlicedBox("TerrV10Box", _terrV10Modal.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(996, 1580), "ui_panel_modal");
+
+            var ribbon = MakeSlicedBox("TerrRibbon", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1),
+                new Vector2(0, 34), new Vector2(780, 124), "ui_banner_ribbon");
+            var hdr = MakeText("Hdr", ribbon, "九州大地图  拓土开疆", _brushFont, 58, ColGoldTrim, TextAnchor.MiddleCenter);
+            hdr.rectTransform.anchoredPosition = new Vector2(0, 8); hdr.rectTransform.sizeDelta = new Vector2(640, 80);
+            AddShadowOutline(hdr.gameObject, new Color(0.08f, 0.03f, 0.02f, 0.96f));
+            MakeCloseButton("CloseTerrV10X", box, new Vector2(-18, -18), () => _terrV10Modal.SetActive(false));
+
+            // 顶栏：州域头衔 + 木材余额 + 全局光环
+            _tv10TitleTxt = MakeText("TV10Title", box, "一阶 · 桃园新邑 · 光复 0/60 格", _heavyFont, 27, ColGoldTrim, TextAnchor.MiddleLeft);
+            _tv10TitleTxt.rectTransform.anchorMin = _tv10TitleTxt.rectTransform.anchorMax = _tv10TitleTxt.rectTransform.pivot = new Vector2(0, 1);
+            _tv10TitleTxt.rectTransform.anchoredPosition = new Vector2(44, -104); _tv10TitleTxt.rectTransform.sizeDelta = new Vector2(640, 40);
+
+            var wPill = MakeSlicedBox("TV10WoodPill", box, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-42, -98), new Vector2(256, 54), "ui_pill_gold");
+            MakeIcon("WI", wPill, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(12, 0), new Vector2(36, 36), "icon_wood");
+            _tv10WoodTxt = MakeText("WT", wPill, "木材 0", _heavyFont, 23, ColCreamText, TextAnchor.MiddleLeft);
+            _tv10WoodTxt.rectTransform.anchorMin = Vector2.zero; _tv10WoodTxt.rectTransform.anchorMax = Vector2.one;
+            _tv10WoodTxt.rectTransform.offsetMin = new Vector2(56, 2); _tv10WoodTxt.rectTransform.offsetMax = new Vector2(-10, 2);
+
+            _tv10BuffTxt = MakeText("TV10Buff", box, "九州全局光环：全军攻击 +0% · 全军生命 +0%", _boldFont, 22, ColJadeBright, TextAnchor.MiddleLeft);
+            _tv10BuffTxt.rectTransform.anchorMin = _tv10BuffTxt.rectTransform.anchorMax = _tv10BuffTxt.rectTransform.pivot = new Vector2(0, 1);
+            _tv10BuffTxt.rectTransform.anchoredPosition = new Vector2(44, -148); _tv10BuffTxt.rectTransform.sizeDelta = new Vector2(900, 34);
+
+            // 12h 离线挂机税赋条
+            var idleBar = MakeSlicedBox("IdleTaxBar", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1),
+                new Vector2(0, -192), new Vector2(912, 136), "ui_panel_parchment_inner");
+            _tv10IdleTxt = MakeText("IdleTxt", idleBar, "待征收税赋：铜钱 +0 · 木材 +0", _heavyFont, 23, ColDarkInk, TextAnchor.MiddleLeft);
+            _tv10IdleTxt.rectTransform.anchorMin = new Vector2(0, 1); _tv10IdleTxt.rectTransform.anchorMax = new Vector2(1, 1); _tv10IdleTxt.rectTransform.pivot = new Vector2(0.5f, 1);
+            _tv10IdleTxt.rectTransform.anchoredPosition = new Vector2(0, -14); _tv10IdleTxt.rectTransform.sizeDelta = new Vector2(-40, 34);
+
+            _tv10Idle1xBtn = MakeArtButton("Idle1xBtn", idleBar, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-216, 18), new Vector2(400, 66), UiBtnStyle.Slate, "普通征收 (1×)", 24, out _);
+            _tv10Idle1xBtn.onClick.AddListener(() => OnClaimIdleTerritory?.Invoke(false));
+            _tv10Idle2xBtn = MakeArtButton("Idle2xBtn", idleBar, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(216, 18), new Vector2(400, 66), UiBtnStyle.Gold, "★ 观礼双倍征收 (2×)", 24, out _);
+            _tv10Idle2xBtn.onClick.AddListener(() => OnClaimIdleTerritory?.Invoke(true));
+
+            // 60 格交互式螺旋六边形沙盘视口（内置 RectMask2D 防溢出，精确居中容纳全部 60 格！）
+            var mapPanel = MakeSlicedBox("Hex60Canvas", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                new Vector2(0, -14), new Vector2(912, 868), "ui_card_mahogany");
+            mapPanel.gameObject.AddComponent<RectMask2D>();
+
+            var legend = MakeText("Legend", mapPanel, "图例：矿=金矿产金  攻=兵法全军攻  守=烽火全军血  秘=奇遇爆玉璧  拓=点击拓土", _boldFont, 19, new Color(0.90f, 0.94f, 0.88f, 0.92f), TextAnchor.MiddleCenter);
+            legend.rectTransform.anchorMin = new Vector2(0, 1); legend.rectTransform.anchorMax = new Vector2(1, 1); legend.rectTransform.pivot = new Vector2(0.5f, 1);
+            legend.rectTransform.anchoredPosition = new Vector2(0, -18); legend.rectTransform.sizeDelta = new Vector2(-24, 30);
+
+            _tv10HexNodes.Clear();
+            float hexSize = 37.5f;
+            float sqrt3 = Mathf.Sqrt(3f);
+            for (int i = 0; i < MasterCatalog.TerritoryTiles.Length; i++)
+            {
+                var tile = MasterCatalog.TerritoryTiles[i];
+                int idx = i;
+                float px = hexSize * (sqrt3 * tile.Q + sqrt3 * 0.5f * tile.R);
+                float py = hexSize * (1.5f * tile.R) - 16f;
+
+                var nodeRt = MakeSlicedBox($"HexTile_{i}", mapPanel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                    new Vector2(px, py), new Vector2(60, 60), "ui_badge_ring");
+                var img = nodeRt.GetComponent<Image>();
+                img.type = Image.Type.Simple;
+                var btn = nodeRt.gameObject.AddComponent<Button>();
+                nodeRt.gameObject.AddComponent<UiButtonPressFeel>();
+                btn.onClick.AddListener(() => OnUnlockTerritoryV10?.Invoke());
+
+                var lbl = MakeText("L", nodeRt, (i + 1).ToString(), _heavyFont, 18, ColCreamText, TextAnchor.MiddleCenter);
+                StretchFull(lbl.rectTransform);
+                AddShadowOutline(lbl.gameObject, new Color(0.04f, 0.04f, 0.04f, 0.94f));
+
+                _tv10HexNodes.Add(new HexTileNodeUi { Bg = img, Label = lbl, Btn = btn, TileIndex = idx });
+            }
+
+            // 底部下一格详情 & 拓土/王城扩建行动卡
+            var actBox = MakeSlicedBox("TerrActionCard", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
+                new Vector2(0, 32), new Vector2(912, 260), "ui_panel_parchment_inner");
+
+            _tv10NextTileNameTxt = MakeText("NName", actBox, "下一待光复地块", _heavyFont, 28, ColDarkInk, TextAnchor.MiddleCenter);
+            _tv10NextTileNameTxt.rectTransform.anchorMin = new Vector2(0, 1); _tv10NextTileNameTxt.rectTransform.anchorMax = new Vector2(1, 1); _tv10NextTileNameTxt.rectTransform.pivot = new Vector2(0.5f, 1);
+            _tv10NextTileNameTxt.rectTransform.anchoredPosition = new Vector2(0, -18); _tv10NextTileNameTxt.rectTransform.sizeDelta = new Vector2(-40, 40);
+
+            _tv10NextTileDescTxt = MakeText("NDesc", actBox, "", _boldFont, 23, new Color(0.24f, 0.34f, 0.28f, 1f), TextAnchor.MiddleCenter);
+            _tv10NextTileDescTxt.rectTransform.anchorMin = new Vector2(0, 1); _tv10NextTileDescTxt.rectTransform.anchorMax = new Vector2(1, 1); _tv10NextTileDescTxt.rectTransform.pivot = new Vector2(0.5f, 1);
+            _tv10NextTileDescTxt.rectTransform.anchoredPosition = new Vector2(0, -68); _tv10NextTileDescTxt.rectTransform.sizeDelta = new Vector2(-48, 56);
+
+            _tv10UnlockBtn = MakeArtButton("TerrUnlockMainBtn", actBox, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
+                new Vector2(0, 26), new Vector2(760, 96), UiBtnStyle.Jade, "耗木材 · 立即拓土", 32, out _tv10UnlockBtnTxt);
+            _tv10UnlockBtn.onClick.AddListener(() =>
+            {
+                if (_tv10LastSession != null && _tv10LastSession.Progress.TerritoryTilesUnlocked >= 60)
+                    OnRoyalExpansionV10?.Invoke();
+                else
+                    OnUnlockTerritoryV10?.Invoke();
+            });
+
+            _terrV10Modal.SetActive(false);
+        }
+
+        // ==================== 构建：军务枢纽（3 子页签 + 密令兑换） ====================
+
+        void BuildQuestHubV10Modal(RectTransform root)
+        {
+            _questV10Modal = MakePanel("V10QuestModal", root, new Color(0.03f, 0.06f, 0.06f, 0.88f));
+            StretchModalBackdrop(_questV10Modal.GetComponent<RectTransform>());
+
+            var box = MakeSlicedBox("QuestV10Box", _questV10Modal.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(996, 1560), "ui_panel_modal");
+
+            var ribbon = MakeSlicedBox("QuestRibbon", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1),
+                new Vector2(0, 34), new Vector2(780, 124), "ui_banner_ribbon");
+            var hdr = MakeText("Hdr", ribbon, "军务大殿  建功立业", _brushFont, 58, ColGoldTrim, TextAnchor.MiddleCenter);
+            hdr.rectTransform.anchoredPosition = new Vector2(0, 8); hdr.rectTransform.sizeDelta = new Vector2(620, 80);
+            AddShadowOutline(hdr.gameObject, new Color(0.08f, 0.03f, 0.02f, 0.96f));
+            MakeCloseButton("CloseQuestV10X", box, new Vector2(-18, -18), () => _questV10Modal.SetActive(false));
+
+            _qv10TabDailyBtn = MakeArtButton("TabQDaily", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(-300, -104), new Vector2(284, 66), UiBtnStyle.Gold, "每日活跃", 26, out _);
+            _qv10TabDailyBtn.onClick.AddListener(() => SwitchQuestSubTab(0));
+            _qv10TabSevenBtn = MakeArtButton("TabQSeven", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -104), new Vector2(284, 66), UiBtnStyle.Slate, "开国七日", 26, out _);
+            _qv10TabSevenBtn.onClick.AddListener(() => SwitchQuestSubTab(1));
+            _qv10TabAchBtn = MakeArtButton("TabQAch", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(300, -104), new Vector2(284, 66), UiBtnStyle.Slate, "千秋成就", 26, out _);
+            _qv10TabAchBtn.onClick.AddListener(() => SwitchQuestSubTab(2));
+
+            // -------- 页签 0：每日活跃 5 宝箱 + 8 任务 --------
+            _qv10DailyPane = new GameObject("DailyPane");
+            _qv10DailyPane.transform.SetParent(box, false);
+            var dpRt = _qv10DailyPane.AddComponent<RectTransform>();
+            dpRt.anchorMin = Vector2.zero; dpRt.anchorMax = Vector2.one;
+            dpRt.offsetMin = new Vector2(28, 28); dpRt.offsetMax = new Vector2(-28, -182);
+
+            var actZone = MakeSlicedBox("ActiveZone", dpRt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1),
+                new Vector2(0, -6), new Vector2(912, 240), "ui_panel_parchment_inner");
+            _qv10ActiveScoreTxt = MakeText("ActScore", actZone, "今日军务活跃度：0 / 100", _heavyFont, 24, ColDarkInk, TextAnchor.MiddleCenter);
+            _qv10ActiveScoreTxt.rectTransform.anchorMin = new Vector2(0, 1); _qv10ActiveScoreTxt.rectTransform.anchorMax = new Vector2(1, 1); _qv10ActiveScoreTxt.rectTransform.pivot = new Vector2(0.5f, 1);
+            _qv10ActiveScoreTxt.rectTransform.anchoredPosition = new Vector2(0, -12); _qv10ActiveScoreTxt.rectTransform.sizeDelta = new Vector2(-30, 34);
+
+            var trk = MakeSlicedBox("ActTrk", actZone, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -52), new Vector2(844, 22), "ui_bar_track");
+            var afGo = new GameObject("AF"); afGo.transform.SetParent(trk, false); StretchFull(afGo.AddComponent<RectTransform>(), 2f);
+            _qv10ActiveFill = afGo.AddComponent<Image>();
+            _qv10ActiveFill.sprite = GetUiSprite("ui_bar_fill_jade");
+            _qv10ActiveFill.type = Image.Type.Filled; _qv10ActiveFill.fillMethod = Image.FillMethod.Horizontal;
+
+            _qv10ActiveChests.Clear();
+            for (int i = 0; i < 5; i++)
+            {
+                int tierIdx = i;
+                float x = (i - 2) * 172f;
+                var c = MakeSlicedBox($"ActChest_{i}", actZone, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
+                    new Vector2(x, 16), new Vector2(160, 136), "ui_card_jade");
+                var btn = c.gameObject.AddComponent<Button>();
+                c.gameObject.AddComponent<UiButtonPressFeel>();
+                btn.onClick.AddListener(() => OnClaimDailyActiveChest?.Invoke(tierIdx));
+                MakeIcon("I", c, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -8), new Vector2(54, 54), i >= 3 ? "icon_chest_gold" : "icon_chest_wood");
+                var pt = MakeText("P", c, $"{MasterCatalog.DailyActiveThresholds[i]}活跃", _heavyFont, 19, ColCreamText, TextAnchor.MiddleCenter);
+                pt.rectTransform.anchoredPosition = new Vector2(0, -16); pt.rectTransform.sizeDelta = new Vector2(148, 26);
+                var st = MakeText("S", c, "未达", _heavyFont, 20, ColGoldTrim, TextAnchor.MiddleCenter);
+                st.rectTransform.anchoredPosition = new Vector2(0, -44); st.rectTransform.sizeDelta = new Vector2(148, 26);
+                _qv10ActiveChests.Add(new ActiveChestUi { Bg = c.GetComponent<Image>(), PtsTxt = pt, StateTxt = st, Btn = btn });
+            }
+
+            var dailyContent = CreateVerticalScrollList(dpRt, "DailyList", 8, 260);
+            _qv10DailyRows.Clear();
+            for (int i = 0; i < MasterCatalog.DailyQuests.Length; i++)
+            {
+                int qIdx = i;
+                var qDef = MasterCatalog.DailyQuests[i];
+                var row = BuildQuestRowItem(dailyContent, $"DQ_{i}", () =>
+                {
+                    if (_tv10LastSession == null) { OnClaimDailyQuest?.Invoke(qIdx); return; }
+                    var pr = _tv10LastSession.Progress;
+                    bool done = pr.DailyQuestProgress[qIdx] >= qDef.Target;
+                    if (done) OnClaimDailyQuest?.Invoke(qIdx);
+                    else
+                    {
+                        var g = QuestGoalRegistry.Get(qDef.Goal);
+                        OnQuestJumpToFeature?.Invoke(g.JumpFeature, g.JumpSubTab);
+                    }
+                });
+                _qv10DailyRows.Add(row);
+            }
+
+            // -------- 页签 1：开国七日 14 任务 --------
+            _qv10SevenPane = new GameObject("SevenPane");
+            _qv10SevenPane.transform.SetParent(box, false);
+            var spRt = _qv10SevenPane.AddComponent<RectTransform>();
+            spRt.anchorMin = Vector2.zero; spRt.anchorMax = Vector2.one;
+            spRt.offsetMin = new Vector2(28, 28); spRt.offsetMax = new Vector2(-28, -182);
+
+            var sBanner = MakeSlicedBox("SevenBanner", spRt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1),
+                new Vector2(0, -6), new Vector2(912, 86), "ui_card_gold");
+            _qv10SevenHdrTxt = MakeText("SHdr", sBanner, "第5日送【连环美人计】· 第7日送【战神吕布】！", _heavyFont, 22, ColCreamText, TextAnchor.MiddleCenter);
+            StretchFull(_qv10SevenHdrTxt.rectTransform, 12f);
+            AddShadowOutline(_qv10SevenHdrTxt.gameObject, new Color(0.06f, 0.03f, 0.02f, 0.94f));
+
+            var sevenContent = CreateVerticalScrollList(spRt, "SevenList", 8, 104);
+            _qv10SevenRows.Clear();
+            for (int i = 0; i < MasterCatalog.SevenDayTasks.Length; i++)
+            {
+                int tIdx = i;
+                var tDef = MasterCatalog.SevenDayTasks[i];
+                var row = BuildQuestRowItem(sevenContent, $"SD_{i}", () =>
+                {
+                    if (_tv10LastSession != null && QuestGoalRegistry.ReadCumulative(_tv10LastSession.Progress, tDef.Goal) < tDef.Target)
+                    {
+                        var g = QuestGoalRegistry.Get(tDef.Goal);
+                        OnQuestJumpToFeature?.Invoke(g.JumpFeature, g.JumpSubTab);
+                    }
+                    else
+                    {
+                        OnClaimSevenDayTask?.Invoke(tIdx);
+                    }
+                });
+                _qv10SevenRows.Add(row);
+            }
+
+            // -------- 页签 2：16 千秋成就 + 底部密令兑换 --------
+            _qv10AchievePane = new GameObject("AchievePane");
+            _qv10AchievePane.transform.SetParent(box, false);
+            var apRt = _qv10AchievePane.AddComponent<RectTransform>();
+            apRt.anchorMin = Vector2.zero; apRt.anchorMax = Vector2.one;
+            apRt.offsetMin = new Vector2(28, 28); apRt.offsetMax = new Vector2(-28, -182);
+
+            var achContent = CreateVerticalScrollList(apRt, "AchList", 142, 8);
+            _qv10AchRows.Clear();
+            for (int i = 0; i < MasterCatalog.Achievements.Length; i++)
+            {
+                int aIdx = i;
+                var row = BuildQuestRowItem(achContent, $"ACH_{i}", () => OnClaimAchievement?.Invoke(aIdx));
+                _qv10AchRows.Add(row);
+            }
+
+            // 密令兑换底栏
+            var giftBar = MakeSlicedBox("GiftCodeBar", apRt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
+                new Vector2(0, 6), new Vector2(912, 122), "ui_panel_parchment_inner");
+            var gHint = MakeText("GHint", giftBar, "军师密令兑换（可试：SGZC666 / SGZC888 / ZHAOYUN / CHIBI2026）", _boldFont, 19, ColDarkInk, TextAnchor.MiddleLeft);
+            gHint.rectTransform.anchorMin = new Vector2(0, 1); gHint.rectTransform.anchorMax = new Vector2(1, 1); gHint.rectTransform.pivot = new Vector2(0.5f, 1);
+            gHint.rectTransform.anchoredPosition = new Vector2(0, -10); gHint.rectTransform.sizeDelta = new Vector2(-40, 26);
+
+            var inpBox = MakeSlicedBox("GiftInpBox", giftBar, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(22, 16), new Vector2(618, 66), "ui_card_stat_ivory");
+            var inp = inpBox.gameObject.AddComponent<InputField>();
+            var inpTxt = MakeText("Text", inpBox, "", _heavyFont, 26, ColDarkInk, TextAnchor.MiddleLeft);
+            StretchFull(inpTxt.rectTransform, 14f);
+            var inpPh = MakeText("Placeholder", inpBox, "输入密令如 SGZC666", _boldFont, 24, new Color(0.52f, 0.48f, 0.42f, 0.85f), TextAnchor.MiddleLeft);
+            StretchFull(inpPh.rectTransform, 14f);
+            inp.textComponent = inpTxt;
+            inp.placeholder = inpPh;
+            _qv10GiftInput = inp;
+
+            var redeemBtn = MakeArtButton("RedeemBtn", giftBar, new Vector2(1, 0), new Vector2(1, 0), new Vector2(1, 0), new Vector2(-22, 16), new Vector2(228, 66), UiBtnStyle.Gold, "立即兑换", 26, out _);
+            redeemBtn.onClick.AddListener(() =>
+            {
+                string code = _qv10GiftInput != null ? _qv10GiftInput.text : "";
+                if (string.IsNullOrWhiteSpace(code)) code = "SGZC666";
+                OnRedeemGiftCode?.Invoke(code);
+            });
+
+            _questV10Modal.SetActive(false);
+        }
+
+        RectTransform CreateVerticalScrollList(RectTransform parent, string name, float bottomInset, float topInset)
+        {
+            var scrollGo = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Mask), typeof(ScrollRect));
+            scrollGo.transform.SetParent(parent, false);
+            var sRt = (RectTransform)scrollGo.transform;
+            sRt.anchorMin = Vector2.zero; sRt.anchorMax = Vector2.one;
+            sRt.offsetMin = new Vector2(4, bottomInset); sRt.offsetMax = new Vector2(-4, -topInset);
+            scrollGo.GetComponent<Image>().color = new Color(0.04f, 0.08f, 0.08f, 0.34f);
+            scrollGo.GetComponent<Mask>().showMaskGraphic = true;
+
+            var contentGo = new GameObject("Content", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            contentGo.transform.SetParent(scrollGo.transform, false);
+            var cRt = (RectTransform)contentGo.transform;
+            cRt.anchorMin = new Vector2(0, 1); cRt.anchorMax = new Vector2(1, 1); cRt.pivot = new Vector2(0.5f, 1);
+            cRt.anchoredPosition = Vector2.zero; cRt.sizeDelta = new Vector2(0, 1200);
+            var vlg = contentGo.GetComponent<VerticalLayoutGroup>();
+            vlg.spacing = 12f;
+            vlg.padding = new RectOffset(10, 10, 10, 10);
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = false;
+            vlg.childForceExpandWidth = true;
+            vlg.childForceExpandHeight = false;
+            contentGo.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            var sr = scrollGo.GetComponent<ScrollRect>();
+            sr.content = cRt; sr.horizontal = false; sr.vertical = true; sr.scrollSensitivity = 36f;
+            return cRt;
+        }
+
+        QuestRowUi BuildQuestRowItem(RectTransform parent, string name, Action onClick)
+        {
+            var row = MakeSlicedBox(name, parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(884, 118), "ui_card_stat_ivory");
+            var le = row.gameObject.AddComponent<LayoutElement>();
+            le.preferredHeight = 118f;
+
+            var title = MakeText("T", row, "", _heavyFont, 24, ColDarkInk, TextAnchor.MiddleLeft);
+            title.rectTransform.anchorMin = new Vector2(0, 0.52f); title.rectTransform.anchorMax = new Vector2(0.76f, 0.96f);
+            title.rectTransform.offsetMin = new Vector2(24, 0); title.rectTransform.offsetMax = Vector2.zero;
+
+            var sub = MakeText("S", row, "", _boldFont, 20, new Color(0.32f, 0.28f, 0.20f, 1f), TextAnchor.MiddleLeft);
+            sub.rectTransform.anchorMin = new Vector2(0, 0.08f); sub.rectTransform.anchorMax = new Vector2(0.76f, 0.50f);
+            sub.rectTransform.offsetMin = new Vector2(24, 0); sub.rectTransform.offsetMax = Vector2.zero;
+
+            var prog = MakeText("P", row, "0/1", _heavyFont, 22, new Color(0.10f, 0.42f, 0.30f, 1f), TextAnchor.MiddleCenter);
+            prog.rectTransform.anchorMin = new Vector2(0.68f, 0.1f); prog.rectTransform.anchorMax = new Vector2(0.80f, 0.9f);
+            prog.rectTransform.offsetMin = Vector2.zero; prog.rectTransform.offsetMax = Vector2.zero;
+
+            var btn = MakeArtButton("Act", row, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f),
+                new Vector2(-16, 0), new Vector2(162, 68), UiBtnStyle.Jade, "前 往", 24, out var bTxt);
+            btn.onClick.AddListener(() => onClick?.Invoke());
+
+            return new QuestRowUi
+            {
+                Bg = row.GetComponent<Image>(),
+                TitleTxt = title, SubTxt = sub, ProgTxt = prog,
+                ActionBtn = btn, ActionBtnBg = btn.GetComponent<Image>(), BtnTxt = bTxt
+            };
+        }
+    }
+}

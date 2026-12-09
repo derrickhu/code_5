@@ -56,6 +56,7 @@ namespace SanGuo.EditorTools
             ai.forceToMono = !isBgm;
             ai.loadInBackground = isBgm;
             var s = ai.defaultSampleSettings;
+            s.preloadAudioData = !isBgm;
             s.loadType = isBgm ? AudioClipLoadType.CompressedInMemory : AudioClipLoadType.DecompressOnLoad;
             s.compressionFormat = AudioCompressionFormat.Vorbis;
             s.quality = isBgm ? 0.38f : 0.72f;

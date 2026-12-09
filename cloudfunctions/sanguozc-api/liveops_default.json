@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "configVersion": "v1.0.0-sanguozc-default",
+  "timezone": "Asia/Shanghai",
+  "killSwitch": false,
+  "iapEnabled": false,
+  "weekendFairArenaEnabled": true,
+  "disabledFeatures": [],
+  "tuning": {
+    "coinScale": 1.0,
+    "woodScale": 1.0,
+    "scrollScale": 1.0,
+    "offlineMaxHours": 12
+  },
+  "ads": {
+    "enabled": true,
+    "allowPreFilingFreeClaim": true,
+    "defaultRewardedUnitId": "",
+    "stratagemUnitId": "",
+    "chestUnitId": "",
+    "woodDoubleUnitId": "",
+    "revengeUnitId": "",
+    "speedPrivilegeUnitId": "",
+    "offlineDoubleUnitId": "",
+    "shopRefreshUnitId": ""
+  },
+  "events": [
+    {
+      "id": "launch_7day_festival",
+      "title": "开国七日盛典",
+      "subtitle": "第五天领传奇宝物【连环美人计】· 第七天领【飞将吕布】",
+      "bonusWoodPct": 15,
+      "active": true
+    },
+    {
+      "id": "weekend_fair_blindbox",
+      "title": "周末满级盲盒公平赛",
+      "subtitle": "全员统锁 Lv.15 纯拼合营与阵营策略，赢双倍残卷！",
+      "bonusWoodPct": 0,
+      "active": true
+    }
+  ]
+}
