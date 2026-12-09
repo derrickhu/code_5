@@ -100,21 +100,16 @@ def build_bevel_button(name: str, w: int, h: int, r: int,
         im = composite_grad(im, (fx0 + 3 * SS, fy0 + 2 * SS, fx1 - 3 * SS, sh_y1), max(2, fr - 3 * SS),
                             [(0.0, (255, 252, 236, gloss_alpha)), (0.75, (255, 250, 228, int(gloss_alpha * 0.25))), (1.0, (255, 250, 228, 0))])
 
-    # Crisp fine inner gilded/porcelain rim line
+    # Crisp fine inner gilded/porcelain rim line + smooth glazed bevel sheen (v0.7.1 ZERO stamped circular rivets!)
     if fy1 - fy0 > 8 * SS:
         rim = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         ImageDraw.Draw(rim).rounded_rectangle([fx0 + 3 * SS, fy0 + 3 * SS, fx1 - 3 * SS, fy1 - 3 * SS],
                                               radius=max(4, fr - 3 * SS), outline=inner_rim_col, width=2 * SS)
+        # Subtle warm bottom bevel reflection line for sculpted porcelain depth
+        if fy1 - fy0 >= 44 * SS:
+            ImageDraw.Draw(rim).line([(fx0 + 18 * SS, fy1 - 5 * SS), (fx1 - 18 * SS, fy1 - 5 * SS)],
+                                     fill=(255, 248, 224, 58), width=2 * SS)
         im = Image.alpha_composite(im, rim)
-
-    # Twin ceramic specular pills in top-left corner (strictly inside left 48px corner slice!)
-    if h >= 72:
-        spec = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        sd = ImageDraw.Draw(spec)
-        sd.ellipse([fx0 + 11 * SS, fy0 + 7 * SS, fx0 + 25 * SS, fy0 + 14 * SS], fill=(255, 255, 245, 130))
-        sd.ellipse([fx0 + 28 * SS, fy0 + 7 * SS, fx0 + 34 * SS, fy0 + 12 * SS], fill=(255, 255, 245, 95))
-        spec = spec.filter(ImageFilter.GaussianBlur(0.8 * SS))
-        im = Image.alpha_composite(im, spec)
 
     return save_down(im, name, w, h)
 
@@ -521,6 +516,99 @@ def main():
     items.append(("ui_radial_ring", build_radial_ring_thick("ui_radial_ring", 128)))
     items.append(("ui_arrow_nav", build_arrow_nav("ui_arrow_nav", 112)))
     items.append(("ui_cutin_slash", build_cutin_slash("ui_cutin_slash", 512, 128)))
+
+    # 7. v0.7.0 Sunlit Warm-Ivory Parchment Inner Showcase Panels & Sculpted HUD Icon Button Chrome!
+    items.append(("ui_panel_parchment_inner", build_panel_modal(
+        "ui_panel_parchment_inner", 384, 320, 26,
+        outer_top=(232, 198, 126, 255), outer_bot=(188, 146, 76, 255),
+        inner_top=(252, 246, 232, 255), inner_bot=(239, 228, 202, 255),
+        gold_hi=(255, 238, 178, 255), gold_lo=(196, 152, 74, 255), draw_corners=False
+    )))
+    items.append(("ui_card_stat_ivory", build_bevel_button(
+        "ui_card_stat_ivory", 288, 96, 18,
+        outline_col=(156, 124, 72, 235), lip_top=(220, 204, 170, 255), lip_bot=(196, 176, 138, 255),
+        face_stops=[(0.0, (255, 252, 244, 255)), (0.65, (246, 238, 218, 255)), (1.0, (234, 222, 194, 255))],
+        inner_rim_col=(255, 255, 250, 225), gloss_alpha=32
+    )))
+    items.append(("ui_btn_hud_circle", build_bevel_button(
+        "ui_btn_hud_circle", 112, 112, 28,
+        outline_col=(14, 38, 42, 255), lip_top=(186, 142, 56, 255), lip_bot=(124, 88, 30, 255),
+        face_stops=[(0.0, (54, 126, 124, 252)), (0.52, (30, 82, 86, 252)), (1.0, (18, 54, 60, 254))],
+        inner_rim_col=(252, 222, 128, 235), gloss_alpha=86
+    )))
+
+    # Ceremonial Jade-Gold Power Surge Crest Ribbon (replaces button-reused PowerSurgeBanner!)
+    def build_power_surge_ribbon(name: str, w: int, h: int):
+        W, H = w * SS, h * SS
+        im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        # Tapered imperial swallowtail ends on left & right (inside 96px margins)
+        cy = H // 2
+        l_tail = [(8 * SS, 18 * SS), (82 * SS, 18 * SS), (82 * SS, H - 18 * SS), (8 * SS, H - 18 * SS), (32 * SS, cy)]
+        r_tail = [(W - 8 * SS, 18 * SS), (W - 82 * SS, 18 * SS), (W - 82 * SS, H - 18 * SS), (W - 8 * SS, H - 18 * SS), (W - 32 * SS, cy)]
+        d.polygon(l_tail, fill=(196, 134, 34, 255), outline=(66, 36, 10, 255))
+        d.polygon(r_tail, fill=(196, 134, 34, 255), outline=(66, 36, 10, 255))
+        # Central dark emerald-obsidian plaque framed in luminous royal gold
+        px0, py0, px1, py1 = 56 * SS, 6 * SS, W - 56 * SS, H - 6 * SS
+        im = composite_grad(im, (px0, py0, px1, py1), 22 * SS, [(0.0, (54, 28, 8, 255)), (1.0, (32, 16, 6, 255))])
+        im = composite_grad(im, (px0 + 4 * SS, py0 + 4 * SS, px1 - 4 * SS, py1 - 4 * SS), 18 * SS,
+                            [(0.0, (255, 234, 146, 255)), (0.5, (222, 166, 56, 255)), (1.0, (156, 104, 26, 255))])
+        im = composite_grad(im, (px0 + 9 * SS, py0 + 9 * SS, px1 - 9 * SS, py1 - 9 * SS), 14 * SS,
+                            [(0.0, (32, 92, 82, 252)), (0.52, (18, 60, 58, 254)), (1.0, (12, 40, 42, 255))])
+        im = composite_grad(im, (px0 + 12 * SS, py0 + 10 * SS, px1 - 12 * SS, cy), 10 * SS,
+                            [(0.0, (255, 244, 198, 56)), (1.0, (255, 244, 198, 0))])
+        # Diamond gold flourishes inside left/right 96px slice margins
+        ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        od = ImageDraw.Draw(ov)
+        for dx_c in (px0 + 24 * SS, px1 - 24 * SS):
+            od.polygon([(dx_c, cy - 10 * SS), (dx_c + 10 * SS, cy), (dx_c, cy + 10 * SS), (dx_c - 10 * SS, cy)],
+                       fill=(255, 224, 120, 255), outline=(88, 50, 12, 255))
+        im = Image.alpha_composite(im, ov)
+        return save_down(im, name, w, h)
+
+    # Bright Glowing Crimson Notification Gem (fixes dim dark bottom nav dots!)
+    def build_notif_dot(name: str, size: int):
+        S = size * SS
+        cx, cy = S // 2, S // 2
+        im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        r0, r1, r2 = int(S * 0.46), int(S * 0.40), int(S * 0.34)
+        im = composite_grad(im, (cx - r0, cy - r0, cx + r0, cy + r0), r0, [(0.0, (82, 12, 12, 255)), (1.0, (48, 6, 8, 255))])
+        im = composite_grad(im, (cx - r1, cy - r1, cx + r1, cy + r1), r1, [(0.0, (255, 226, 152, 255)), (1.0, (216, 146, 56, 255))])
+        im = composite_grad(im, (cx - r2, cy - r2, cx + r2, cy + r2), r2, [(0.0, (255, 108, 86, 255)), (0.55, (238, 46, 36, 255)), (1.0, (176, 22, 20, 255))])
+        return save_down(im, name, size, size)
+
+    items.append(("ui_banner_power_surge", build_power_surge_ribbon("ui_banner_power_surge", 512, 92)))
+    items.append(("ui_notif_dot", build_notif_dot("ui_notif_dot", 48)))
+
+    # Refresh Lobby Hex Backdrop with luminous imperial celadon radial glow behind Arena Island!
+    lw, lh = 1080, 1920
+    lbg = Image.new("RGBA", (lw, lh), (16, 46, 48, 255))
+    import numpy as np
+    yy, xx = np.mgrid[0:lh, 0:lw].astype(np.float32)
+    dx = (xx - lw * 0.5) / (lw * 0.62)
+    dy = (yy - lh * 0.41) / (lh * 0.34)
+    dist = np.sqrt(dx * dx + dy * dy)
+    glow = np.clip(1.0 - dist, 0.0, 1.0) ** 1.65
+    vgrad = yy / lh
+    r = np.clip(14 + 36 * glow + 18 * (1 - vgrad) + 28 * (glow ** 2.6), 0, 255)
+    g = np.clip(48 + 92 * glow + 26 * (1 - vgrad) + 34 * (glow ** 2.2), 0, 255)
+    b = np.clip(52 + 78 * glow + 22 * (1 - vgrad) + 12 * (glow ** 2.2), 0, 255)
+    arr = np.stack([r, g, b, np.full_like(r, 255)], axis=-1).astype(np.uint8)
+    lbg = Image.fromarray(arr, "RGBA")
+    # Subtle royal porcelain hexagonal lattice lines
+    hex_ov = Image.new("RGBA", (lw, lh), (0, 0, 0, 0))
+    hd = ImageDraw.Draw(hex_ov)
+    rad = 58
+    dx_h = rad * math.sqrt(3)
+    dy_h = rad * 1.5
+    for row in range(-1, int(lh / dy_h) + 2):
+        for col in range(-1, int(lw / dx_h) + 2):
+            cx = col * dx_h + (dx_h * 0.5 if row % 2 else 0)
+            cy = row * dy_h
+            pts = [(cx + rad * math.sin(math.pi / 3 * k), cy + rad * math.cos(math.pi / 3 * k)) for k in range(6)]
+            hd.polygon(pts, outline=(196, 232, 210, 22))
+    lbg = Image.alpha_composite(lbg, hex_ov).convert("RGB")
+    lbg.save(UI_DIR / "ui_lobby_hex_bg.png", optimize=True)
 
     # Build QA contact sheet
     total_kb = sum((UI_DIR / f"{n}.png").stat().st_size for n, _ in items) // 1024

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using SanGuo.Platform;
+using SanGuo.Sim;
 using UnityEngine;
 
 namespace SanGuo.Game
@@ -24,6 +25,8 @@ namespace SanGuo.Game
         float _lastFlipTime;
         int _flipCombo;
         float _lastClashTime;
+        float _lastUpgradeTime;
+        int _upgradeCombo;
         bool _bgmMuted;
         bool _sfxMuted;
 
@@ -129,9 +132,28 @@ namespace SanGuo.Game
         public void PlayClashThrottled(bool isArrow)
         {
             float now = Time.unscaledTime;
-            if (now - _lastClashTime < 0.14f) return;
+            if (now - _lastClashTime < 0.13f) return;
             _lastClashTime = now;
-            Play(isArrow ? "sfx_arrow" : "sfx_clash", isArrow ? 0.52f : 0.45f, 0.08f);
+            Play(isArrow ? "sfx_arrow" : "sfx_clash", isArrow ? 0.50f : 0.46f, 0.08f);
+        }
+
+        public void PlayHeroStrike(UnitKind kind)
+        {
+            if (_sfxMuted || _sfx == null) return;
+            if (!_clips.TryGetValue("sfx_clash", out var clip) || clip == null) return;
+            // 武圣关羽低沉厚重劈砍 / 常山赵云清越疾刺
+            _sfx.pitch = kind == UnitKind.ShuGuanYu ? 0.78f : (kind == UnitKind.ShuZhaoYun ? 1.24f : 0.90f);
+            _sfx.PlayOneShot(clip, 0.72f);
+        }
+
+        public void PlayUpgradeChime()
+        {
+            float now = Time.unscaledTime;
+            _upgradeCombo = (now - _lastUpgradeTime < 2.2f) ? Mathf.Min(_upgradeCombo + 1, 6) : 0;
+            _lastUpgradeTime = now;
+            if (_sfxMuted || _sfx == null || !_clips.TryGetValue("sfx_epic_pull", out var clip)) return;
+            _sfx.pitch = 1.0f + _upgradeCombo * 0.06f;
+            _sfx.PlayOneShot(clip, 0.88f);
         }
 
         void Update()

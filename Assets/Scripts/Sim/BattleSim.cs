@@ -61,6 +61,34 @@ namespace SanGuo.Sim
         public float WalkPhase;
         public float AttackAnim; // 1.0 -> 0.0 over 0.48s (驱动 8 帧高张力连贯攻击动作)
         public bool IsMoving;
+        // v0.7.0 挥砍高潮帧精准打击 + 受击物理击退
+        public float HitDelayTimer;
+        public int PendingTargetUnitId;
+        public int PendingTargetBldId;
+        public float PendingTargetX;
+        public float PendingTargetZ;
+        public float PendingDmg;
+        public float KnockbackX;
+        public float KnockbackZ;
+    }
+
+    public sealed class ProjectileState
+    {
+        public int Id;
+        public Faction Faction;
+        public UnitKind SourceUnit;
+        public int SourceStar;
+        public float StartX;
+        public float StartZ;
+        public float X;
+        public float Z;
+        public float TargetX;
+        public float TargetZ;
+        public int TargetUnitId;
+        public int TargetBldId;
+        public float Damage;
+        public float Age;
+        public float FlightTime;
     }
 
     public struct WallEdge
@@ -94,6 +122,8 @@ namespace SanGuo.Sim
         MatchEnded = 12,
         LegendaryWaveArrived = 13,
         FeverClimaxStarted = 14,
+        UnitDied = 15,
+        ProjectileHit = 16,
     }
 
     public struct SimEvent
@@ -128,6 +158,7 @@ namespace SanGuo.Sim
         public readonly Dictionary<HexCoord, HexCell> Grid = new Dictionary<HexCoord, HexCell>();
         public readonly List<BuildingState> Buildings = new List<BuildingState>();
         public readonly List<UnitState> Units = new List<UnitState>();
+        public readonly List<ProjectileState> Projectiles = new List<ProjectileState>();
         public readonly List<WallEdge> Walls = new List<WallEdge>();
         public readonly List<MergePair> MergePairs = new List<MergePair>();
         public readonly List<SimEvent> Events = new List<SimEvent>();
@@ -418,7 +449,8 @@ namespace SanGuo.Sim
                 StepEnemyCommander(dt);
             }
 
-            // 6. 兵团真实步态行军、过桥交锋与踩格翻色
+            // 6. 兵团真实步态行军、精准挥砍帧打击、物理箭矢飞行与踩格翻色
+            StepProjectiles(dt);
             StepUnits(dt);
 
             // 7. 统计领地、实时金速与胜负判定
@@ -559,7 +591,11 @@ namespace SanGuo.Sim
             b1.ActionTimer = b1.ActionInterval * 0.72f;
             b1.SpawnAnim = 1.0f;
 
-            SpawnUnitFromBuilding(b1);
+            if (faction == Faction.Player || _enemySpawnPaceGuard <= 0f)
+            {
+                SpawnUnitFromBuilding(b1);
+                if (faction == Faction.Enemy) _enemySpawnPaceGuard = 0.56f;
+            }
             if (faction == Faction.Player)
             {
                 MergeCountInMatch++;
@@ -570,7 +606,6 @@ namespace SanGuo.Sim
             {
                 EnemyMergeCount++;
                 EnemyUltimateCharge = Math.Min(100f, EnemyUltimateCharge + 14f);
-                _enemySpawnPaceGuard = Math.Max(_enemySpawnPaceGuard, 0.58f);
             }
 
             primary.ToWorldXZ(out float px, out float pz);
@@ -608,6 +643,7 @@ namespace SanGuo.Sim
                 u.HitFlash = 1f;
                 if (u.Hp <= 0f)
                 {
+                    EmitUnitDeath(u, 0f, 0.9f);
                     Units.RemoveAt(i);
                     PlayerUnitsKilled++;
                     WoodEarnedInMatch += 4;
@@ -669,20 +705,24 @@ namespace SanGuo.Sim
         void ExecuteEnemyUltimateImpact()
         {
             if (IsFinished) return;
-            float dmg = 115f * Stage.EnemyStatMult * EnemyDmgBuff;
+            float dmg = 145f * Stage.EnemyStatMult * EnemyDmgBuff;
             for (int i = Units.Count - 1; i >= 0; i--)
             {
                 var u = Units[i];
                 if (u.Faction != Faction.Player) continue;
                 u.Hp -= dmg;
                 u.HitFlash = 1f;
-                if (u.Hp <= 0f) Units.RemoveAt(i);
+                if (u.Hp <= 0f)
+                {
+                    EmitUnitDeath(u, 0f, -0.9f);
+                    Units.RemoveAt(i);
+                }
             }
             foreach (var b in Buildings)
             {
                 if (b.Faction == Faction.Player)
                 {
-                    b.Hp -= dmg * 0.35f;
+                    b.Hp -= dmg * 0.42f;
                     b.HitFlash = 1f;
                 }
             }
@@ -690,7 +730,7 @@ namespace SanGuo.Sim
             int flipped = 0;
             foreach (var cell in Grid.Values)
             {
-                if (flipped >= 2) break;
+                if (flipped >= 3) break;
                 if (cell.Kind == TileKind.Land && cell.Owner == Faction.Player && cell.Building == null && cell.Coord.R >= -2)
                 {
                     cell.Owner = Faction.Enemy;
@@ -1040,16 +1080,7 @@ namespace SanGuo.Sim
                     {
                         b.ActionTimer = 0f;
                         float dmg = 30f * (b.Faction == Faction.Player ? Progress.TerritoryAtkMultiplier * Progress.GetTowerLevelMult() * PlayerDmgBuff : Stage.EnemyStatMult * EnemyDmgBuff);
-                        target.Hp -= dmg;
-                        target.HitFlash = 1f;
-                        Events.Add(new SimEvent
-                        {
-                            Kind = SimEventKind.ArrowFired,
-                            Faction = b.Faction,
-                            X = bx, Z = bz,
-                            TargetX = target.X, TargetZ = target.Z,
-                            Value = (int)dmg
-                        });
+                        SpawnProjectile(b.Faction, b.Faction == Faction.Player ? UnitKind.ShuArcher : UnitKind.WeiArcher, 1, bx, bz, target.X, target.Z, target.Id, 0, dmg);
                     }
                     else
                     {
@@ -1068,7 +1099,7 @@ namespace SanGuo.Sim
                     if (Units.Count < 140)
                     {
                         SpawnUnitFromBuilding(b);
-                        if (b.Faction == Faction.Enemy) _enemySpawnPaceGuard = 0.58f;
+                        if (b.Faction == Faction.Enemy) _enemySpawnPaceGuard = 0.56f;
                     }
                 }
             }
@@ -1279,6 +1310,175 @@ namespace SanGuo.Sim
                 TryBuildAtInternal(chosen.Coord, Faction.Enemy, false);
         }
 
+        void EmitUnitDeath(UnitState u, float kbX, float kbZ)
+        {
+            Events.Add(new SimEvent
+            {
+                Kind = SimEventKind.UnitDied,
+                Faction = u.Faction,
+                UnitKind = u.Kind,
+                StarLevel = u.StarLevel,
+                X = u.X,
+                Z = u.Z,
+                TargetX = u.X + kbX,
+                TargetZ = u.Z + kbZ,
+            });
+        }
+
+        void SpawnProjectile(Faction faction, UnitKind srcKind, int star, float sx, float sz, float tx, float tz, int targetUnitId, int targetBldId, float dmg)
+        {
+            float dist = (float)Math.Sqrt((tx - sx) * (tx - sx) + (tz - sz) * (tz - sz));
+            float flight = Math.Max(0.14f, Math.Min(0.34f, dist * 0.085f));
+            Projectiles.Add(new ProjectileState
+            {
+                Id = _nextId++,
+                Faction = faction,
+                SourceUnit = srcKind,
+                SourceStar = star,
+                StartX = sx,
+                StartZ = sz,
+                X = sx,
+                Z = sz,
+                TargetX = tx,
+                TargetZ = tz,
+                TargetUnitId = targetUnitId,
+                TargetBldId = targetBldId,
+                Damage = dmg,
+                Age = 0f,
+                FlightTime = flight,
+            });
+            Events.Add(new SimEvent
+            {
+                Kind = SimEventKind.ArrowFired,
+                Faction = faction,
+                UnitKind = srcKind,
+                StarLevel = star,
+                X = sx,
+                Z = sz,
+                TargetX = tx,
+                TargetZ = tz,
+                Value = (int)dmg
+            });
+        }
+
+        UnitState FindUnitById(int id)
+        {
+            if (id <= 0) return null;
+            for (int i = 0; i < Units.Count; i++)
+                if (Units[i].Id == id) return Units[i];
+            return null;
+        }
+
+        BuildingState FindBuildingById(int id)
+        {
+            if (id <= 0) return null;
+            for (int i = 0; i < Buildings.Count; i++)
+                if (Buildings[i].Id == id) return Buildings[i];
+            return null;
+        }
+
+        void StepProjectiles(float dt)
+        {
+            for (int i = Projectiles.Count - 1; i >= 0; i--)
+            {
+                var p = Projectiles[i];
+                p.Age += dt;
+                var tu = FindUnitById(p.TargetUnitId);
+                if (tu != null && tu.Hp > 0f) { p.TargetX = tu.X; p.TargetZ = tu.Z; }
+                float t = Math.Min(1f, p.Age / Math.Max(0.05f, p.FlightTime));
+                p.X = p.StartX + (p.TargetX - p.StartX) * t;
+                p.Z = p.StartZ + (p.TargetZ - p.StartZ) * t;
+
+                if (t >= 1f)
+                {
+                    if (tu != null && tu.Hp > 0f)
+                    {
+                        tu.Hp -= p.Damage;
+                        tu.HitFlash = 1f;
+                        float dx = p.TargetX - p.StartX, dz = p.TargetZ - p.StartZ;
+                        float len = Math.Max(0.01f, (float)Math.Sqrt(dx * dx + dz * dz));
+                        tu.KnockbackX += (dx / len) * 0.14f;
+                        tu.KnockbackZ += (dz / len) * 0.14f;
+                    }
+                    else if (p.TargetBldId > 0)
+                    {
+                        var tb = FindBuildingById(p.TargetBldId);
+                        if (tb != null && tb.Hp > 0f)
+                        {
+                            tb.Hp -= p.Damage;
+                            tb.HitFlash = 1f;
+                        }
+                    }
+                    Events.Add(new SimEvent
+                    {
+                        Kind = SimEventKind.ProjectileHit,
+                        Faction = p.Faction,
+                        UnitKind = p.SourceUnit,
+                        X = p.StartX,
+                        Z = p.StartZ,
+                        TargetX = p.TargetX,
+                        TargetZ = p.TargetZ,
+                        Value = (int)p.Damage
+                    });
+                    Projectiles.RemoveAt(i);
+                }
+            }
+        }
+
+        void ResolvePendingMeleeHit(UnitState u)
+        {
+            float dmg = u.PendingDmg;
+            if (dmg <= 0f) return;
+            u.PendingDmg = 0f;
+            float tx = u.PendingTargetX, tz = u.PendingTargetZ;
+            bool landed = false;
+
+            if (u.PendingTargetUnitId > 0)
+            {
+                var tu = FindUnitById(u.PendingTargetUnitId);
+                if (tu != null && tu.Hp > 0f)
+                {
+                    tu.Hp -= dmg;
+                    tu.HitFlash = 1f;
+                    tx = tu.X; tz = tu.Z;
+                    float dx = tx - u.X, dz = tz - u.Z;
+                    float len = Math.Max(0.01f, (float)Math.Sqrt(dx * dx + dz * dz));
+                    float kb = (u.Kind == UnitKind.ShuGuanYu || u.Kind == UnitKind.ShuZhaoYun || u.Kind == UnitKind.WeiBoss) ? 0.34f : 0.18f;
+                    tu.KnockbackX += (dx / len) * kb;
+                    tu.KnockbackZ += (dz / len) * kb;
+                    landed = true;
+                }
+            }
+            else if (u.PendingTargetBldId > 0)
+            {
+                var tb = FindBuildingById(u.PendingTargetBldId);
+                if (tb != null && tb.Hp > 0f)
+                {
+                    tb.Hp -= dmg;
+                    tb.HitFlash = 1f;
+                    tb.Coord.ToWorldXZ(out tx, out tz);
+                    landed = true;
+                }
+            }
+            u.PendingTargetUnitId = 0;
+            u.PendingTargetBldId = 0;
+            if (landed)
+            {
+                Events.Add(new SimEvent
+                {
+                    Kind = SimEventKind.UnitHit,
+                    Faction = u.Faction,
+                    UnitKind = u.Kind,
+                    StarLevel = u.StarLevel,
+                    X = u.X,
+                    Z = u.Z,
+                    TargetX = tx,
+                    TargetZ = tz,
+                    Value = (int)dmg
+                });
+            }
+        }
+
         void StepUnits(float dt)
         {
             for (int i = Units.Count - 1; i >= 0; i--)
@@ -1286,6 +1486,7 @@ namespace SanGuo.Sim
                 var u = Units[i];
                 if (u.Hp <= 0f)
                 {
+                    EmitUnitDeath(u, u.KnockbackX * 2.4f, u.KnockbackZ * 2.4f);
                     if (u.Faction == Faction.Enemy)
                     {
                         PlayerUnitsKilled++;
@@ -1300,9 +1501,29 @@ namespace SanGuo.Sim
                     continue;
                 }
 
+                // 物理受击击退衰减（受击瞬间产生干脆打击退感，同时严格约束在陆地内！）
+                if (Math.Abs(u.KnockbackX) > 0.002f || Math.Abs(u.KnockbackZ) > 0.002f)
+                {
+                    float kx = u.X + u.KnockbackX * Math.Min(1f, dt * 14f);
+                    float kz = u.Z + u.KnockbackZ * Math.Min(1f, dt * 14f);
+                    if (Grid.ContainsKey(HexCoord.FromWorldXZ(kx, kz))) { u.X = kx; u.Z = kz; }
+                    float damp = Math.Max(0f, 1f - dt * 12f);
+                    u.KnockbackX *= damp;
+                    u.KnockbackZ *= damp;
+                }
+
                 if (u.HitFlash > 0f) u.HitFlash = Math.Max(0f, u.HitFlash - dt * 4.5f);
                 if (u.AttackAnim > 0f) u.AttackAnim = Math.Max(0f, u.AttackAnim - dt / 0.48f);
                 if (u.AttackTimer > 0f) u.AttackTimer = Math.Max(0f, u.AttackTimer - dt);
+                if (u.HitDelayTimer > 0f)
+                {
+                    u.HitDelayTimer -= dt;
+                    if (u.HitDelayTimer <= 0f)
+                    {
+                        u.HitDelayTimer = 0f;
+                        ResolvePendingMeleeHit(u);
+                    }
+                }
 
                 UnitState enemyUnit = FindNearestEnemyUnit(u.X, u.Z, u.Faction, u.Range + 0.35f);
                 BuildingState enemyBld = enemyUnit == null ? FindNearestEnemyBuilding(u.X, u.Z, u.Faction, u.Range + 0.72f) : null;
@@ -1317,18 +1538,20 @@ namespace SanGuo.Sim
                     {
                         u.AttackTimer = u.AttackCd;
                         u.AttackAnim = 1f;
-                        enemyUnit.Hp -= u.Attack;
-                        enemyUnit.HitFlash = 1f;
-                        Events.Add(new SimEvent
+                        if (u.IsRanged)
                         {
-                            Kind = u.IsRanged ? SimEventKind.ArrowFired : SimEventKind.UnitHit,
-                            Faction = u.Faction,
-                            UnitKind = u.Kind,
-                            StarLevel = u.StarLevel,
-                            X = u.X, Z = u.Z,
-                            TargetX = enemyUnit.X, TargetZ = enemyUnit.Z,
-                            Value = (int)u.Attack
-                        });
+                            SpawnProjectile(u.Faction, u.Kind, u.StarLevel, u.X, u.Z, enemyUnit.X, enemyUnit.Z, enemyUnit.Id, 0, u.Attack);
+                        }
+                        else
+                        {
+                            // 在第 3~4 帧挥砍/突刺高潮瞬间精准结算伤害 + 双通刀光枪芒 + 击退！（彻底告别举刀前空气掉血！）
+                            u.HitDelayTimer = 0.16f;
+                            u.PendingTargetUnitId = enemyUnit.Id;
+                            u.PendingTargetBldId = 0;
+                            u.PendingTargetX = enemyUnit.X;
+                            u.PendingTargetZ = enemyUnit.Z;
+                            u.PendingDmg = u.Attack;
+                        }
                     }
                     continue;
                 }
@@ -1346,18 +1569,19 @@ namespace SanGuo.Sim
                         u.AttackAnim = 1f;
                         // 合围城墙 32% 减伤（凸显连城防守价值，延长阵地拉锯爽感）
                         float dmg = u.Attack * (IsBuildingWalled(enemyBld) ? 0.68f : 1.0f);
-                        enemyBld.Hp -= dmg;
-                        enemyBld.HitFlash = 1f;
-                        Events.Add(new SimEvent
+                        if (u.IsRanged)
                         {
-                            Kind = u.IsRanged ? SimEventKind.ArrowFired : SimEventKind.UnitHit,
-                            Faction = u.Faction,
-                            UnitKind = u.Kind,
-                            StarLevel = u.StarLevel,
-                            X = u.X, Z = u.Z,
-                            TargetX = bx, TargetZ = bz,
-                            Value = (int)dmg
-                        });
+                            SpawnProjectile(u.Faction, u.Kind, u.StarLevel, u.X, u.Z, bx, bz, 0, enemyBld.Id, dmg);
+                        }
+                        else
+                        {
+                            u.HitDelayTimer = 0.16f;
+                            u.PendingTargetUnitId = 0;
+                            u.PendingTargetBldId = enemyBld.Id;
+                            u.PendingTargetX = bx;
+                            u.PendingTargetZ = bz;
+                            u.PendingDmg = dmg;
+                        }
                     }
                     continue;
                 }
@@ -1434,9 +1658,12 @@ namespace SanGuo.Sim
 
         void ApplySoftSeparation(UnitState u, int selfIdx, ref float nx, ref float nz, float dt)
         {
+            // v0.7.0 清晰军阵展开推斥（0.46f 间距，最多 8 邻兵，彻底杜绝前线十兵叠成一团糊糊！）
             float pushX = 0f, pushZ = 0f;
             int count = 0;
-            for (int j = 0; j < Units.Count && count < 4; j++)
+            const float minDist = 0.68f;
+            const float minDistSq = minDist * minDist;
+            for (int j = 0; j < Units.Count && count < 8; j++)
             {
                 if (j == selfIdx) continue;
                 var o = Units[j];
@@ -1444,18 +1671,19 @@ namespace SanGuo.Sim
                 float rx = nx - o.X;
                 float rz = nz - o.Z;
                 float d2 = rx * rx + rz * rz;
-                if (d2 > 0.0001f && d2 < 0.24f)
+                if (d2 > 0.0001f && d2 < minDistSq)
                 {
                     float d = (float)Math.Sqrt(d2);
-                    pushX += (rx / d) * (0.49f - d);
-                    pushZ += (rz / d) * (0.49f - d);
+                    float w = (minDist - d) / minDist;
+                    pushX += (rx / d) * w;
+                    pushZ += (rz / d) * w;
                     count++;
                 }
             }
             if (count > 0)
             {
-                nx += pushX * dt * 2.2f;
-                nz += pushZ * dt * 2.2f;
+                nx += pushX * dt * 2.55f;
+                nz += pushZ * dt * 2.55f;
             }
         }
 

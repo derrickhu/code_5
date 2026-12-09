@@ -204,6 +204,7 @@ namespace SanGuo.Sim
         public bool TutorialDone = false;
         public bool BgmMuted = false;
         public bool SfxMuted = false;
+        public bool HapticEnabled = true;
 
         // v0.4.0 牌库 6 核心卡等级（0:枪兵 1:连弩 2:关羽 3:赵云 4:粮仓 5:连弩塔，Lv.1..10）
         public int[] CardLevels = { 1, 1, 1, 1, 1, 1 };
@@ -359,10 +360,10 @@ namespace SanGuo.Sim
 
         public static readonly StageDef[] Stages =
         {
-            // v0.6.0 公平竞技数值（无 2:00 偷加倍兵，Arena1 仅微调 1.09 抵消玩家选策优势，杜绝泉涌暴兵！）
-            new StageDef(0, "竞技场一", "中原逐鹿", "广袤平川 · 正面会战", 180f, 75, 3.9f, 1.09f, 95, 220, 0),
-            new StageDef(1, "竞技场二", "长坂双丘", "宽谷绞杀 · 阵地突围", 180f, 75, 3.7f, 1.12f, 135, 320, 1),
-            new StageDef(2, "竞技场三", "赤壁浅滩", "东湾合围 · 决胜中洲", 180f, 75, 3.5f, 1.15f, 180, 450, 2),
+            // v0.7.0 公平竞技数值（无 2:00 偷加倍兵，对称大招翻 3 格 + Arena1 1.18 令中等策略玩家胜率稳居 4~7/8 精彩拉锯！）
+            new StageDef(0, "竞技场一", "中原逐鹿", "广袤平川 · 正面会战", 180f, 75, 3.65f, 1.18f, 95, 220, 0),
+            new StageDef(1, "竞技场二", "长坂双丘", "宽谷绞杀 · 阵地突围", 180f, 75, 3.45f, 1.20f, 135, 320, 1),
+            new StageDef(2, "竞技场三", "赤壁浅滩", "东湾合围 · 决胜中洲", 180f, 75, 3.30f, 1.22f, 180, 450, 2),
         };
 
         // 1:1 对标《占城大师》紧凑出兵节奏（骨弓手4s/哥布林7s → 我方 5.8~10.8s 澎湃军团对冲，前期到后期全场 15~45 士兵密集交锋！）

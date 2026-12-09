@@ -175,6 +175,48 @@ namespace SanGuo.Platform
             else PublishSdk.Analytics.TrackLevelFail((stageIdx + 1).ToString(), "defeat", ms, extra);
         }
 
+        public static bool HapticEnabled { get; set; } = true;
+
+        public static void VibrateLight()
+        {
+            if (!HapticEnabled) return;
+#if SANGUO_WX_RUNTIME
+            try { WX.VibrateShort(new VibrateShortOption { type = "light" }); } catch { }
+#endif
+        }
+
+        public static void VibrateMedium()
+        {
+            if (!HapticEnabled) return;
+#if SANGUO_WX_RUNTIME
+            try { WX.VibrateShort(new VibrateShortOption { type = "medium" }); } catch { }
+#endif
+        }
+
+        public static void ShareToFriend(string customTitle = null)
+        {
+#if SANGUO_WX_RUNTIME
+            try
+            {
+                WX.ShareAppMessage(new ShareAppMessageOption
+                {
+                    title = string.IsNullOrEmpty(customTitle) ? CloudConfig.ShareTitle : customTitle,
+                    imageUrl = CloudConfig.ShareImageUrl,
+                    query = "from=profile_share"
+                });
+            }
+            catch (Exception e) { Debug.LogWarning("[Platform] ShareAppMessage warning: " + e.Message); }
+#endif
+        }
+
+        public static void OpenPrivacyContract(Action onDone = null)
+        {
+#if SANGUO_WX_RUNTIME
+            try { WxPrivacyGate.EnsurePrivacy(null, true, _ => onDone?.Invoke()); return; } catch { }
+#endif
+            onDone?.Invoke();
+        }
+
         public static void ShowRewardedAd(string placement, Action onRewarded)
         {
             if (Initialized)

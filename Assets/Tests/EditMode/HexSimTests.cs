@@ -302,5 +302,56 @@ namespace SanGuo.Tests
             TestContext.Out.WriteLine($"[AntiGeyser] maxEnemySpawnIn2s={maxEnemySpawnIn2s}");
             Assert.LessOrEqual(maxEnemySpawnIn2s, 4, $"Enemy soldier geyser detected ({maxEnemySpawnIn2s} spawns in 2.0s)!");
         }
+
+        [Test]
+        public void BattleSim_v07_SyncedMeleeImpact_InFlightProjectiles_And_UnitDeathEvents()
+        {
+            var sim = new BattleSim(GameDefs.Stages[0], new PlayerProgress(), 707);
+            sim.Units.Clear();
+            // 1. 远程箭矢必须飞行后再结算命中（绝非第 0 帧凭空掉血！）
+            //    (0,-1) -> (0,0) 距离 = 1.732 格 < 诸葛连弩射程 2.75，首帧即发射物理飞行箭矢！
+            sim.SpawnUnitDirect(new HexCoord(0, -1), Faction.Player, UnitKind.ShuArcher, 1);
+            sim.SpawnUnitDirect(new HexCoord(0,  0), Faction.Enemy,  UnitKind.WeiSword, 1);
+            var wei = sim.Units.First(u => u.Faction == Faction.Enemy);
+            float hpStart = wei.Hp;
+
+            sim.Step(0.05f);
+            Assert.GreaterOrEqual(sim.Projectiles.Count, 1, "Archer must spawn physical in-flight projectile!");
+            Assert.AreEqual(hpStart, wei.Hp, 0.01f, "Enemy must NOT take damage before arrow physically arrives!");
+
+            bool sawProjHit = false;
+            for (int k = 0; k < 20; k++)
+            {
+                sim.Step(0.05f);
+                if (sim.Events.Any(e => e.Kind == SimEventKind.ProjectileHit)) sawProjHit = true;
+                sim.Events.Clear();
+            }
+            Assert.IsTrue(sawProjHit, "In-flight projectile must emit ProjectileHit upon landing!");
+            Assert.Less(wei.Hp, hpStart, "Enemy must take damage once projectile lands!");
+
+            // 2. 近战挥砍在第 3~4 帧高潮期结算打击并触发击退 + 死亡消散事件！
+            sim.Units.Clear();
+            sim.Projectiles.Clear();
+            sim.Events.Clear();
+            sim.SpawnUnitDirect(new HexCoord(0, 0), Faction.Player, UnitKind.ShuGuanYu, 2);
+            sim.SpawnUnitDirect(new HexCoord(0, 1), Faction.Enemy,  UnitKind.WeiSword, 1);
+            var victim = sim.Units.First(u => u.Faction == Faction.Enemy);
+            victim.Hp = 35f; // 一记关羽青龙重斩即破防击杀！
+            float hpBefore = victim.Hp;
+
+            sim.Step(0.05f); // 刚起手蓄力（HitDelayTimer = 0.16s），刀未落下不得提前掉血！
+            Assert.AreEqual(hpBefore, victim.Hp, 0.01f, "Melee windup frame 0 must NOT prematurely deal damage before blade lands!");
+
+            bool sawMeleeHit = false, sawUnitDied = false;
+            for (int k = 0; k < 12; k++)
+            {
+                sim.Step(0.05f);
+                if (sim.Events.Any(e => e.Kind == SimEventKind.UnitHit)) sawMeleeHit = true;
+                if (sim.Events.Any(e => e.Kind == SimEventKind.UnitDied)) sawUnitDied = true;
+                sim.Events.Clear();
+            }
+            Assert.IsTrue(sawMeleeHit, "Peak-frame melee hit must emit UnitHit right on blade contact!");
+            Assert.IsTrue(sawUnitDied, "Defeated unit must emit UnitDied for knockback death dissolve + soul orb!");
+        }
     }
 }

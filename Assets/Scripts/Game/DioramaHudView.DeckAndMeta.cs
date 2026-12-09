@@ -24,9 +24,10 @@ namespace SanGuo.Game
         readonly List<DeckGridCardUi> _deckCards = new List<DeckGridCardUi>();
 
         GameObject _cardDetailModal;
-        Image _cdFrameBg, _cdArtImg;
-        Text _cdNameTxt, _cdRarityTxt, _cdLvTxt, _cdDescTxt;
-        Text _cdStat1, _cdStat2, _cdStat3, _cdStat4, _cdStat5, _cdStat6;
+        Image _cdFrameBg, _cdArtImg, _cdLvFillImg;
+        Text _cdNameTxt, _cdRarityTxt, _cdLvTxt, _cdDescTxt, _cdPowerPreviewTxt;
+        Text _cdStatLbl1, _cdStatLbl2, _cdStatLbl3, _cdStatLbl4, _cdStatLbl5, _cdStatLbl6;
+        Text _cdStatVal1, _cdStatVal2, _cdStatVal3, _cdStatVal4, _cdStatVal5, _cdStatVal6;
         Button _cdUpgradeBtn;
         Text _cdUpgradeBtnTxt;
         int _detailCardIdx;
@@ -49,6 +50,7 @@ namespace SanGuo.Game
         {
             public Image Bg;
             public Image Portrait;
+            public Image LvFill;
             public Text NameTxt;
             public Text LvTxt;
             public Text CostTxt;
@@ -99,7 +101,9 @@ namespace SanGuo.Game
                 ui.Bg.sprite = GetUiSprite(RarityCardSkin(def.Rarity));
                 ui.Portrait.sprite = GetArtSprite(def.SpriteKey);
                 ui.NameTxt.text = def.Name;
-                ui.LvTxt.text = $"等级 {lv}";
+                ui.LvTxt.text = $"Lv.{lv} / 10";
+                if (ui.LvFill != null)
+                    ui.LvFill.fillAmount = Mathf.Clamp(lv / 10f, 0.18f, 1f);
                 ui.CostTxt.text = lv >= 10 ? "已满级" : (canUp ? $"↑ 可升 ({cost}币)" : $"需 {cost} 金币");
                 ui.CostTxt.color = canUp ? ColGoldTrim : new Color(0.84f, 0.88f, 0.86f, 0.92f);
                 if (ui.ReadyDot != null) ui.ReadyDot.SetActive(canUp);
@@ -128,29 +132,33 @@ namespace SanGuo.Game
             _cdNameTxt.text = def.Name;
             _cdRarityTxt.text = def.RoleTag;
             _cdRarityTxt.color = RarityTextColor(def.Rarity);
-            _cdLvTxt.text = $"当前等级 Lv.{lv} / 10";
+            _cdLvTxt.text = $"等级 Lv.{lv} / 10";
+            if (_cdLvFillImg != null)
+                _cdLvFillImg.fillAmount = Mathf.Clamp(lv / 10f, 0.18f, 1f);
             _cdDescTxt.text = def.Desc;
+            if (_cdPowerPreviewTxt != null)
+                _cdPowerPreviewTxt.text = lv >= 10 ? "★ 已修炼至满级巅峰" : $"★ 升级立涨全军战力  +65   (攻血同步提升)";
 
             if (def.IsGranary)
             {
                 int payout = GameDefs.GranaryBasePayout + (lv - 1) / 2;
-                int bldHp = Mathf.RoundToInt(1860f * (1f + (lv - 1) * 0.05f));
-                _cdStat1.text = $"建筑血量：{bldHp} (+93)";
-                _cdStat2.text = $"产金周期：{GameDefs.GranaryCycleSec:F1} 秒";
-                _cdStat3.text = $"每次产金：+{payout} 金";
-                _cdStat4.text = $"每秒增速：+{payout / GameDefs.GranaryCycleSec:F1}/秒";
-                _cdStat5.text = "定位：后排经济滚雪球";
-                _cdStat6.text = "城墙加成：减伤 32%";
+                int bldHp = Mathf.RoundToInt(2100f * (1f + (lv - 1) * 0.05f));
+                SetStatTile(_cdStatLbl1, _cdStatVal1, "建筑血量", $"{bldHp}  <color=#138A4B>+105</color>");
+                SetStatTile(_cdStatLbl2, _cdStatVal2, "产金周期", $"{GameDefs.GranaryCycleSec:F1} 秒");
+                SetStatTile(_cdStatLbl3, _cdStatVal3, "单次产金", $"+{payout} 金");
+                SetStatTile(_cdStatLbl4, _cdStatVal4, "每秒增速", $"+{payout / GameDefs.GranaryCycleSec:F1}/秒");
+                SetStatTile(_cdStatLbl5, _cdStatVal5, "战术定位", "后排滚雪球");
+                SetStatTile(_cdStatLbl6, _cdStatVal6, "连城护甲", "减伤 32%");
             }
             else if (def.IsTower)
             {
                 float m = 1f + (lv - 1) * 0.06f;
-                _cdStat1.text = $"箭塔血量：{Mathf.RoundToInt(1820f * m)} (+109)";
-                _cdStat2.text = $"射击间隔：1.55 秒";
-                _cdStat3.text = $"弩箭伤害：{Mathf.RoundToInt(30f * m)} (+2)";
-                _cdStat4.text = $"警戒射程：3.85 格";
-                _cdStat5.text = "定位：前线防守据点";
-                _cdStat6.text = "城墙加成：减伤 32%";
+                SetStatTile(_cdStatLbl1, _cdStatVal1, "箭塔血量", $"{Mathf.RoundToInt(2040f * m)}  <color=#138A4B>+122</color>");
+                SetStatTile(_cdStatLbl2, _cdStatVal2, "射击间隔", "1.55 秒");
+                SetStatTile(_cdStatLbl3, _cdStatVal3, "弩箭伤害", $"{Mathf.RoundToInt(30f * m)}  <color=#138A4B>+2</color>");
+                SetStatTile(_cdStatLbl4, _cdStatVal4, "警戒射程", "3.85 格");
+                SetStatTile(_cdStatLbl5, _cdStatVal5, "战术定位", "前线守备塔");
+                SetStatTile(_cdStatLbl6, _cdStatVal6, "连城护甲", "减伤 32%");
             }
             else
             {
@@ -159,16 +167,22 @@ namespace SanGuo.Game
                 int hp = Mathf.RoundToInt(u.MaxHp * m);
                 int atk = Mathf.RoundToInt(u.Attack * m);
                 int bhp = Mathf.RoundToInt(u.BuildingHp * m);
-                _cdStat1.text = $"兵营血量：{bhp} (+{Mathf.RoundToInt(u.BuildingHp * 0.05f)})";
-                _cdStat2.text = $"出兵间隔：{u.SpawnInterval:F1} 秒";
-                _cdStat3.text = $"单位攻击：{atk} (+{Mathf.Max(1, Mathf.RoundToInt(u.Attack * 0.05f))})";
-                _cdStat4.text = $"单位血量：{hp} (+{Mathf.RoundToInt(u.MaxHp * 0.05f)})";
-                _cdStat5.text = $"行军速度：{u.MoveSpeed:F2} 格/秒";
-                _cdStat6.text = $"攻击范围：{u.AttackRange:F2} 格";
+                SetStatTile(_cdStatLbl1, _cdStatVal1, "兵营血量", $"{bhp}  <color=#138A4B>+{Mathf.RoundToInt(u.BuildingHp * 0.05f)}</color>");
+                SetStatTile(_cdStatLbl2, _cdStatVal2, "出兵间隔", $"{u.SpawnInterval:F1} 秒");
+                SetStatTile(_cdStatLbl3, _cdStatVal3, "单位攻击", $"{atk}  <color=#138A4B>+{Mathf.Max(1, Mathf.RoundToInt(u.Attack * 0.05f))}</color>");
+                SetStatTile(_cdStatLbl4, _cdStatVal4, "单位血量", $"{hp}  <color=#138A4B>+{Mathf.RoundToInt(u.MaxHp * 0.05f)}</color>");
+                SetStatTile(_cdStatLbl5, _cdStatVal5, "行军速度", $"{u.MoveSpeed:F2} 格/秒");
+                SetStatTile(_cdStatLbl6, _cdStatVal6, "攻击范围", $"{u.AttackRange:F2} 格");
             }
 
             _cdUpgradeBtn.interactable = canUp;
-            _cdUpgradeBtnTxt.text = lv >= 10 ? "已达最高等级" : (canUp ? $"升级至 Lv.{lv + 1}（{cost} 金币）" : $"金币不足（需 {cost} 币）");
+            _cdUpgradeBtnTxt.text = lv >= 10 ? "已达最高等级" : (canUp ? $"    立即升级 Lv.{lv + 1}（{cost}币）" : $"    金币不足（需 {cost} 币）");
+        }
+
+        static void SetStatTile(Text lbl, Text val, string title, string value)
+        {
+            if (lbl != null) lbl.text = title;
+            if (val != null) val.text = value;
         }
 
         public void ShowTerritoryModal(PlayerProgress prog)
@@ -276,25 +290,35 @@ namespace SanGuo.Game
                 var portGo = new GameObject("Art");
                 portGo.transform.SetParent(card, false);
                 var prt = portGo.AddComponent<RectTransform>();
-                prt.anchoredPosition = new Vector2(0, 30);
-                prt.sizeDelta = new Vector2(178, 178);
+                prt.anchoredPosition = new Vector2(0, 38);
+                prt.sizeDelta = new Vector2(174, 174);
                 var pImg = portGo.AddComponent<Image>();
                 pImg.sprite = GetArtSprite(def.SpriteKey);
                 pImg.preserveAspect = true;
                 pImg.raycastTarget = false;
 
                 var nameTxt = MakeText("Name", card, def.Name, _heavyFont, 29, ColCreamText, TextAnchor.MiddleCenter);
-                nameTxt.rectTransform.anchoredPosition = new Vector2(0, -72);
-                nameTxt.rectTransform.sizeDelta = new Vector2(246, 38);
+                nameTxt.rectTransform.anchoredPosition = new Vector2(0, -54);
+                nameTxt.rectTransform.sizeDelta = new Vector2(246, 36);
                 AddShadowOutline(nameTxt.gameObject, new Color(0.05f, 0.04f, 0.03f, 0.95f));
 
-                var lvTxt = MakeText("Lv", card, "等级 1", _boldFont, 22, ColJadeBright, TextAnchor.MiddleCenter);
-                lvTxt.rectTransform.anchoredPosition = new Vector2(0, -104);
-                lvTxt.rectTransform.sizeDelta = new Vector2(236, 30);
+                var lvTxt = MakeText("Lv", card, "Lv.1 / 10", _boldFont, 20, ColJadeBright, TextAnchor.MiddleCenter);
+                lvTxt.rectTransform.anchoredPosition = new Vector2(0, -84);
+                lvTxt.rectTransform.sizeDelta = new Vector2(236, 26);
+
+                var lvTrack = MakeSlicedBox("LvTrack", card, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -106), new Vector2(198, 16), "ui_bar_track");
+                var lfGo = new GameObject("LvFill");
+                lfGo.transform.SetParent(lvTrack, false);
+                StretchFull(lfGo.AddComponent<RectTransform>(), 2f);
+                var lvFillImg = lfGo.AddComponent<Image>();
+                lvFillImg.sprite = GetUiSprite("ui_bar_fill_jade");
+                lvFillImg.type = Image.Type.Filled;
+                lvFillImg.fillMethod = Image.FillMethod.Horizontal;
+                lvFillImg.fillAmount = 0.18f;
 
                 var costTxt = MakeText("Cost", card, "↑ 可升 (80币)", _heavyFont, 21, ColGoldTrim, TextAnchor.MiddleCenter);
                 costTxt.rectTransform.anchoredPosition = new Vector2(0, -134);
-                costTxt.rectTransform.sizeDelta = new Vector2(246, 30);
+                costTxt.rectTransform.sizeDelta = new Vector2(246, 28);
                 AddShadowOutline(costTxt.gameObject, new Color(0.06f, 0.03f, 0.02f, 0.90f));
 
                 var dot = MakeSlicedBox("ReadyDot", card, new Vector2(1, 1), new Vector2(1, 1), new Vector2(0.5f, 0.5f), new Vector2(-22, -22), new Vector2(36, 36), "ui_btn_gold");
@@ -306,6 +330,7 @@ namespace SanGuo.Game
                 {
                     Bg = card.GetComponent<Image>(),
                     Portrait = pImg,
+                    LvFill = lvFillImg,
                     NameTxt = nameTxt,
                     LvTxt = lvTxt,
                     CostTxt = costTxt,
@@ -324,58 +349,87 @@ namespace SanGuo.Game
             var mrt = _cardDetailModal.GetComponent<RectTransform>();
             StretchModalBackdrop(mrt);
 
-            // 1:1 对标《占城大师》破框大武将立绘详情卡（340px 武将手办从卡顶光环跃出 + 6 项独立属性瓷砖 + 鎏金升级钮！）
-            var box = MakeSlicedBox("CdBox", mrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -76), new Vector2(908, 960), "ui_panel_modal");
+            // v0.7.0 顶级商业化卡牌详情窗（340px 破框名将 + 等级进度条 + 暖象牙内嵌展柜 + 6 枚定制发光属性图标 + 战力实时增幅预告！）
+            var box = MakeSlicedBox("CdBox", mrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -68), new Vector2(952, 1140), "ui_panel_modal");
             MakeCloseButton("CloseCdX", box, new Vector2(-18, -18), () => _cardDetailModal.SetActive(false));
 
-            var frame = MakeSlicedBox("ArtHalo", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), new Vector2(0, 74), new Vector2(300, 300), "ui_card_legend");
+            var frame = MakeSlicedBox("ArtHalo", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), new Vector2(0, 68), new Vector2(292, 292), "ui_card_legend");
             _cdFrameBg = frame.GetComponent<Image>();
             var artGo = new GameObject("Art");
             artGo.transform.SetParent(frame, false);
             var artRt = artGo.AddComponent<RectTransform>();
             artRt.anchoredPosition = new Vector2(0, 14);
-            artRt.sizeDelta = new Vector2(336, 336);
+            artRt.sizeDelta = new Vector2(334, 334);
             _cdArtImg = artGo.AddComponent<Image>();
             _cdArtImg.preserveAspect = true;
             _cdArtImg.raycastTarget = false;
 
             _cdNameTxt = MakeText("CdName", box, "武圣关羽", _brushFont, 72, ColGoldTrim, TextAnchor.MiddleCenter);
-            _cdNameTxt.rectTransform.anchoredPosition = new Vector2(0, 266);
+            _cdNameTxt.rectTransform.anchoredPosition = new Vector2(0, 356);
             _cdNameTxt.rectTransform.sizeDelta = new Vector2(680, 86);
             AddShadowOutline(_cdNameTxt.gameObject, new Color(0.06f, 0.03f, 0.02f, 0.96f));
 
-            _cdRarityTxt = MakeText("CdRar", box, "史诗·猛将", _heavyFont, 27, ColGoldTrim, TextAnchor.MiddleCenter);
-            _cdRarityTxt.rectTransform.anchoredPosition = new Vector2(-168, 200);
-            _cdRarityTxt.rectTransform.sizeDelta = new Vector2(300, 38);
+            _cdRarityTxt = MakeText("CdRar", box, "史诗·猛将", _heavyFont, 27, ColGoldTrim, TextAnchor.MiddleRight);
+            _cdRarityTxt.rectTransform.anchoredPosition = new Vector2(-232, 294);
+            _cdRarityTxt.rectTransform.sizeDelta = new Vector2(230, 36);
 
-            _cdLvTxt = MakeText("CdLv", box, "当前等级 Lv.1 / 10", _heavyFont, 27, ColJadeBright, TextAnchor.MiddleCenter);
-            _cdLvTxt.rectTransform.anchoredPosition = new Vector2(168, 200);
-            _cdLvTxt.rectTransform.sizeDelta = new Vector2(320, 38);
+            _cdLvTxt = MakeText("CdLv", box, "等级 Lv.1 / 10", _heavyFont, 27, ColJadeBright, TextAnchor.MiddleLeft);
+            _cdLvTxt.rectTransform.anchoredPosition = new Vector2(22, 294);
+            _cdLvTxt.rectTransform.sizeDelta = new Vector2(210, 36);
 
-            // 3 行 × 2 列 独立 6 维属性瓷砖（对标《占城大师》全部 6 项数据！）
-            Text MakeStatTile(string n, float x, float y, Color col)
+            var cdLvTrack = MakeSlicedBox("CdLvTrack", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(256, 294), new Vector2(214, 24), "ui_bar_track");
+            var cdLfGo = new GameObject("Fill");
+            cdLfGo.transform.SetParent(cdLvTrack, false);
+            StretchFull(cdLfGo.AddComponent<RectTransform>(), 3f);
+            _cdLvFillImg = cdLfGo.AddComponent<Image>();
+            _cdLvFillImg.sprite = GetUiSprite("ui_bar_fill_jade");
+            _cdLvFillImg.type = Image.Type.Filled;
+            _cdLvFillImg.fillMethod = Image.FillMethod.Horizontal;
+            _cdLvFillImg.fillAmount = 0.18f;
+
+            // 暖象牙羊皮纸高对比属性展柜（告别黑底压灰框！对标《永远的蔚蓝星球》《占城大师》亮色属性卡！）
+            var ivoryPanel = MakeSlicedBox("CdIvoryShowcase", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 38), new Vector2(868, 436), "ui_panel_parchment_inner");
+
+            void MakeIvoryStatTile(string n, float x, float y, string iconKey, out Text lblOut, out Text valOut)
             {
-                var tile = MakeSlicedBox(n, box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(x, y), new Vector2(392, 68), "ui_card_mahogany");
-                var t = MakeText("T", tile, "", _heavyFont, 23, col, TextAnchor.MiddleCenter);
-                StretchFull(t.rectTransform, 10f);
-                return t;
+                var tile = MakeSlicedBox(n, ivoryPanel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(x, y), new Vector2(394, 96), "ui_card_stat_ivory");
+                MakeIcon("Ico", tile, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(16, 2), new Vector2(62, 62), iconKey);
+                lblOut = MakeText("L", tile, "属性", _boldFont, 21, new Color(0.46f, 0.34f, 0.18f, 1f), TextAnchor.MiddleLeft);
+                lblOut.rectTransform.anchorMin = lblOut.rectTransform.anchorMax = lblOut.rectTransform.pivot = new Vector2(0, 0.5f);
+                lblOut.rectTransform.anchoredPosition = new Vector2(90, 20);
+                lblOut.rectTransform.sizeDelta = new Vector2(288, 28);
+                valOut = MakeText("V", tile, "0", _heavyFont, 27, ColDarkInk, TextAnchor.MiddleLeft);
+                valOut.supportRichText = true;
+                valOut.rectTransform.anchorMin = valOut.rectTransform.anchorMax = valOut.rectTransform.pivot = new Vector2(0, 0.5f);
+                valOut.rectTransform.anchoredPosition = new Vector2(90, -14);
+                valOut.rectTransform.sizeDelta = new Vector2(292, 36);
             }
-            _cdStat1 = MakeStatTile("ST1", -204,  112, ColCreamText);
-            _cdStat2 = MakeStatTile("ST2",  204,  112, ColCreamText);
-            _cdStat3 = MakeStatTile("ST3", -204,   34, ColGoldTrim);
-            _cdStat4 = MakeStatTile("ST4",  204,   34, ColJadeBright);
-            _cdStat5 = MakeStatTile("ST5", -204,  -44, new Color(0.76f, 0.92f, 1f, 1f));
-            _cdStat6 = MakeStatTile("ST6",  204,  -44, new Color(0.96f, 0.86f, 0.72f, 1f));
 
-            _cdDescTxt = MakeText("CdDesc", box, "", _boldFont, 24, new Color(0.94f, 0.96f, 0.90f, 0.96f), TextAnchor.MiddleCenter);
-            _cdDescTxt.rectTransform.anchoredPosition = new Vector2(0, -142);
-            _cdDescTxt.rectTransform.sizeDelta = new Vector2(784, 82);
+            MakeIvoryStatTile("ST1", -206,  140, "icon_stat_bld_hp",  out _cdStatLbl1, out _cdStatVal1);
+            MakeIvoryStatTile("ST2",  206,  140, "icon_stat_cd",      out _cdStatLbl2, out _cdStatVal2);
+            MakeIvoryStatTile("ST3", -206,   32, "icon_stat_atk",     out _cdStatLbl3, out _cdStatVal3);
+            MakeIvoryStatTile("ST4",  206,   32, "icon_stat_unit_hp", out _cdStatLbl4, out _cdStatVal4);
+            MakeIvoryStatTile("ST5", -206,  -76, "icon_stat_spd",     out _cdStatLbl5, out _cdStatVal5);
+            MakeIvoryStatTile("ST6",  206,  -76, "icon_stat_rng",     out _cdStatLbl6, out _cdStatVal6);
 
-            _cdUpgradeBtn = MakeArtButton("CdUpBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 128), new Vector2(680, 104), UiBtnStyle.Gold, "    升级至 Lv.2（80 金币）", 32, out _cdUpgradeBtnTxt);
-            MakeIcon("CdUpCoin", _cdUpgradeBtn.transform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(56, 3), new Vector2(56, 56), "icon_coin");
+            _cdDescTxt = MakeText("CdDesc", ivoryPanel, "", _boldFont, 23, new Color(0.28f, 0.20f, 0.12f, 1f), TextAnchor.MiddleCenter);
+            _cdDescTxt.rectTransform.anchorMin = _cdDescTxt.rectTransform.anchorMax = _cdDescTxt.rectTransform.pivot = new Vector2(0.5f, 0);
+            _cdDescTxt.rectTransform.anchoredPosition = new Vector2(0, 24);
+            _cdDescTxt.rectTransform.sizeDelta = new Vector2(800, 62);
+
+            // 战力实时增幅预告条（58px 宽敞居中胶囊，绝不挤底边！）
+            var powPrev = MakeSlicedBox("CdPowerPrev", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 248), new Vector2(704, 58), "ui_pill_tag");
+            _cdPowerPreviewTxt = MakeText("PowPrevTxt", powPrev, "★ 升级立涨全军战力  +65", _heavyFont, 24, ColGoldTrim, TextAnchor.MiddleCenter);
+            _cdPowerPreviewTxt.rectTransform.anchorMin = Vector2.zero;
+            _cdPowerPreviewTxt.rectTransform.anchorMax = Vector2.one;
+            _cdPowerPreviewTxt.rectTransform.offsetMin = new Vector2(14f, 6f);
+            _cdPowerPreviewTxt.rectTransform.offsetMax = new Vector2(-14f, 0f);
+
+            _cdUpgradeBtn = MakeArtButton("CdUpBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 128), new Vector2(700, 106), UiBtnStyle.Gold, "    立即升级 Lv.2（80币）", 34, out _cdUpgradeBtnTxt);
+            MakeIcon("CdUpCoin", _cdUpgradeBtn.transform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(46, 3), new Vector2(56, 56), "icon_coin");
             _cdUpgradeBtn.onClick.AddListener(() => OnUpgradeCard?.Invoke(_detailCardIdx));
 
-            var backBtn = MakeArtButton("CdBackBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 30), new Vector2(340, 74), UiBtnStyle.Slate, "返回牌库", 26, out _);
+            var backBtn = MakeArtButton("CdBackBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 32), new Vector2(360, 76), UiBtnStyle.Slate, "返回牌库", 27, out _);
             backBtn.onClick.AddListener(() => _cardDetailModal.SetActive(false));
             _cardDetailModal.SetActive(false);
         }

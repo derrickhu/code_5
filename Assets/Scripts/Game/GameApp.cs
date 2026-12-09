@@ -73,6 +73,7 @@ namespace SanGuo.Game
             }
 
             _net = gameObject.AddComponent<PvpNetworkClient>();
+            PlatformService.HapticEnabled = _progress.HapticEnabled;
             // v0.6.0 零裁切满屏视宽（6.42f > 6.5×13 最外格边界 6.062f）：保证 9:16 ~ 21:9 任意手机 100% 完整展示全部 ?25 问号与边格！
             Camera cam = PortraitViewport.Init(transform, 6.42f);
             _audio = AudioManager.Create(transform, _progress.BgmMuted, _progress.SfxMuted);
@@ -137,6 +138,56 @@ namespace SanGuo.Game
                 BeginOnlineMatchmake(idx, "quick", "");
             };
 
+            _hud.OnOpenProfile += () =>
+            {
+                _audio.Play("sfx_click", 0.7f);
+                PlatformService.VibrateLight();
+                _hud.ShowProfileHub(_progress);
+            };
+
+            _hud.OnToggleBgm += () =>
+            {
+                bool next = !_audio.BgmMuted;
+                _audio.SetBgmMuted(next);
+                _progress.BgmMuted = next;
+                PlatformService.SaveProgress(_progress);
+                _audio.Play("sfx_click", 0.65f);
+                _hud.RefreshProfileHub(_progress);
+            };
+
+            _hud.OnToggleSfx += () =>
+            {
+                bool next = !_audio.SfxMuted;
+                _audio.SetSfxMuted(next);
+                _progress.SfxMuted = next;
+                PlatformService.SaveProgress(_progress);
+                if (!next) _audio.Play("sfx_click", 0.75f);
+                _hud.RefreshProfileHub(_progress);
+            };
+
+            _hud.OnToggleHaptic += () =>
+            {
+                _progress.HapticEnabled = !_progress.HapticEnabled;
+                PlatformService.HapticEnabled = _progress.HapticEnabled;
+                PlatformService.SaveProgress(_progress);
+                _audio.Play("sfx_click", 0.7f);
+                if (_progress.HapticEnabled) PlatformService.VibrateLight();
+                _hud.RefreshProfileHub(_progress);
+            };
+
+            _hud.OnShareFriend += () =>
+            {
+                _audio.Play("sfx_click", 0.75f);
+                PlatformService.ShareToFriend();
+                _hud.ShowToastBanner("已呼出微信好友战帖分享！");
+            };
+
+            _hud.OnOpenPrivacy += () =>
+            {
+                _audio.Play("sfx_click", 0.65f);
+                PlatformService.OpenPrivacyContract(() => _hud.ShowToastBanner("隐私保护协议已确认生效！"));
+            };
+
             _hud.OnOpenLeaderboard += () =>
             {
                 _audio.Play("sfx_click", 0.7f);
@@ -172,11 +223,14 @@ namespace SanGuo.Game
                     _hud.ShowCardDetail(_progress, -idx - 1);
                     return;
                 }
+                int powerBefore = _progress.Power;
                 if (_progress.TryUpgradeCard(idx))
                 {
-                    _audio.Play("sfx_epic_pull", 0.90f);
+                    _audio.PlayUpgradeChime();
+                    PlatformService.VibrateMedium();
                     PlatformService.SaveProgress(_progress);
                     _hud.RefreshTitleState(_progress, _net.IsOnline);
+                    _hud.ShowPowerSurge(powerBefore, _progress.Power);
                     var def = GameDefs.DeckCards[idx];
                     _hud.ShowToastBanner($"★ 【{def.Name}】升至 Lv.{_progress.GetCardLevel(idx)}！全军战力 {_progress.Power}");
                 }
@@ -245,11 +299,14 @@ namespace SanGuo.Game
 
             _hud.OnUnlockTerritory += () =>
             {
+                int powerBefore = _progress.Power;
                 if (_progress.TryUnlockTerritoryTile())
                 {
-                    _audio.Play("sfx_epic_pull", 0.85f);
+                    _audio.PlayUpgradeChime();
+                    PlatformService.VibrateMedium();
                     PlatformService.SaveProgress(_progress);
                     _hud.RefreshTitleState(_progress, _net.IsOnline);
+                    _hud.ShowPowerSurge(powerBefore, _progress.Power);
                     _hud.ShowToastBanner($"领地拓土成功！全军攻血+{Mathf.RoundToInt((_progress.TerritoryAtkMultiplier - 1f) * 100f)}%");
                 }
                 else
@@ -605,11 +662,13 @@ namespace SanGuo.Game
                             {
                                 _audio.DuckBgm(0.8f, 0.35f);
                                 _audio.Play("sfx_epic_pull", 0.9f);
+                                PlatformService.VibrateMedium();
                                 _hud.ShowToastBanner($"★ 欧气爆棚！建出【{ev.Label}】！");
                             }
                             else
                             {
                                 _audio.Play("sfx_build_snap", 0.82f);
+                                PlatformService.VibrateLight();
                             }
                             if (ev.BuildingKind == BuildingKind.Barracks && ev.Rarity >= Rarity.Rare)
                                 _hud.SpawnCardRevealPopup(new Vector3(ev.X, 0.6f, ev.Z), ev.UnitKind, ev.Rarity, ev.StarLevel);
@@ -628,12 +687,14 @@ namespace SanGuo.Game
                         if (ev.Faction == Faction.Player)
                         {
                             _audio.Play("sfx_coin", 0.50f, 0.08f);
+                            _hud.SpawnFlyingCoinArc(new Vector3(ev.X, 0.5f, ev.Z), 3);
                             _hud.SpawnFloatText(new Vector3(ev.X, 1.15f, ev.Z), $"+{ev.Value}金", new Color(1f, 0.88f, 0.34f, 1f));
                         }
                         break;
                     case SimEventKind.Merged2Star:
                         if (ev.Faction == Faction.Player)
                         {
+                            PlatformService.VibrateMedium();
                             _hud.ShowToastBanner($"★ 合营升星！{ev.Label} 攻血+85% · 腾出1格！");
                             _hud.SpawnCardRevealPopup(new Vector3(ev.X, 0.7f, ev.Z), ev.UnitKind, Rarity.Legendary, 2);
                         }
@@ -641,6 +702,7 @@ namespace SanGuo.Game
                     case SimEventKind.LegendaryWaveArrived:
                         _audio.DuckBgm(1.6f, 0.28f);
                         _audio.Play("sfx_epic_pull", 0.96f);
+                        PlatformService.VibrateMedium();
                         _hud.ShowHeroCutIn("传奇名将 常山赵云", "神营传奇暴率28% · 前线空降神营250！", UnitKind.ShuZhaoYun, 2.6f);
                         break;
                     case SimEventKind.FeverClimaxStarted:
@@ -649,17 +711,30 @@ namespace SanGuo.Game
                         break;
                     case SimEventKind.ArrowFired:
                         _audio.PlayClashThrottled(true);
+                        break;
+                    case SimEventKind.ProjectileHit:
                         if (ev.Faction == Faction.Player && ev.Value >= 18)
                             _hud.SpawnFloatText(new Vector3(ev.TargetX, 1.05f, ev.TargetZ), $"-{ev.Value}", new Color(1f, 0.92f, 0.56f, 1f), 22);
                         break;
+                    case SimEventKind.UnitDied:
+                        if (ev.Faction == Faction.Enemy)
+                            _hud.SpawnFlyingSoulOrb(new Vector3(ev.X, 0.5f, ev.Z));
+                        break;
                     case SimEventKind.UnitHit:
-                        _audio.PlayClashThrottled(false);
+                        if (ev.UnitKind == UnitKind.ShuGuanYu || ev.UnitKind == UnitKind.ShuZhaoYun || ev.UnitKind == UnitKind.WeiBoss)
+                            _audio.PlayHeroStrike(ev.UnitKind);
+                        else
+                            _audio.PlayClashThrottled(false);
                         if (ev.Value >= 22)
                             _hud.SpawnFloatText(new Vector3(ev.TargetX, 1.05f, ev.TargetZ), $"-{ev.Value}",
                                 ev.Faction == Faction.Player ? new Color(1f, 0.86f, 0.34f, 1f) : new Color(1f, 0.44f, 0.36f, 1f), 23);
                         break;
                     case SimEventKind.UltimateCast:
-                        if (ev.Faction == Faction.Player) _hud.ClearCardReveals();
+                        if (ev.Faction == Faction.Player)
+                        {
+                            PlatformService.VibrateMedium();
+                            _hud.ClearCardReveals();
+                        }
                         _hud.ShowToastBanner(ev.Faction == Faction.Player ? "★ 主公大招【赤壁火船】烈焰焚江！" : $"⚠ {ev.Label}");
                         break;
                     case SimEventKind.StratagemOpened:
@@ -729,7 +804,23 @@ namespace SanGuo.Game
             _hud.ShowCardDetail(auditProg, 2);
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "11_card_detail.png"));
+
+            // 2C-2: v0.7.0 实拍升级关羽 Lv.1 -> Lv.2 瞬间的置顶战力飙升滚字横幅！
+            int pBefore = auditProg.Power;
+            auditProg.TryUpgradeCard(2);
+            _hud.RefreshTitleState(auditProg, true);
+            _hud.ShowPowerSurge(pBefore, auditProg.Power);
+            _hud.TickLobbyIdle(0.56f);
+            yield return null;
+            yield return CaptureFrame(Path.Combine(outDir, "18_card_upgrade_surge.png"));
+            _hud.HidePowerSurge();
             _hud.HideAllMetaModals();
+
+            // 2C-3: v0.7.0 实拍主公个人中心纯净枢纽（头像直达，零云同步/Debug按钮！）
+            _hud.ShowProfileHub(auditProg);
+            yield return null;
+            yield return CaptureFrame(Path.Combine(outDir, "17_profile_hub.png"));
+            _hud.HideProfileModal();
 
             var sampleLb = new List<PvpLeaderboardEntry>
             {
@@ -868,7 +959,7 @@ namespace SanGuo.Game
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "14_arena2_changban.png"));
 
-            // 11. v0.6.0 名将全向冲锋与 5 层光学特效验真（白马赵云 + 武圣关羽向上背身冲锋 & 青龙刀气/龙胆枪芒实机交锋！）
+            // 11. v0.7.0 名将全向冲锋、6 帧连拍动作实拍（验证向上背身冲锋丝滑步态 + 第 4 帧刀气/枪芒同步爆发 + 飞币入袋 + 敌兵击退消散聚魂！）
             var heroSim = new BattleSim(GameDefs.Stages[0], auditProg, 4242, false, false, auditOpp);
             heroSim.SpawnUnitDirect(new HexCoord(0, -2), Faction.Player, UnitKind.ShuZhaoYun, 1);  // 向上冲锋背身3/4白马赵云
             heroSim.SpawnUnitDirect(new HexCoord(1, -2), Faction.Player, UnitKind.ShuGuanYu, 1);   // 向上冲锋背身3/4武圣关羽
@@ -877,16 +968,29 @@ namespace SanGuo.Game
             heroSim.SpawnUnitDirect(new HexCoord(1, 0),  Faction.Player, UnitKind.ShuGuanYu, 2);   // 中线交锋关羽（激发青龙偃月刀气！）
             heroSim.SpawnUnitDirect(new HexCoord(1, 1),  Faction.Enemy,  UnitKind.WeiBoss, 1);
             heroSim.SpawnUnitDirect(new HexCoord(0, 2),  Faction.Enemy,  UnitKind.WeiCavalry, 1);  // 向下正身冲锋黑马虎豹骑
+            heroSim.SpawnUnitDirect(new HexCoord(-1, -2), Faction.Player, UnitKind.ShuArcher, 1);  // 远程诸葛连弩（验证物理箭矢飞行！）
             _sim = heroSim;
             _board.BindSim(_sim);
             _board.SetLobbyPresentation(false);
             _hud.ShowBattle(_sim, 46);
-            for (int k = 0; k < 3; k++) { _sim.Step(0.06f); FlushSimEvents(); _board.SyncVisuals(0.06f); }
-            _hud.SyncBattleHud(_sim, 1f, false, false);
-            yield return null;
-            yield return CaptureFrame(Path.Combine(outDir, "15_hero_combat_vfx.png"));
+            // 触发一次粮仓飞币弧线，让连拍一并验真飞币入袋动效！
+            _hud.SpawnFlyingCoinArc(new Vector3(0f, 0.5f, -5.8f), 3);
+            for (int f = 1; f <= 6; f++)
+            {
+                for (int s = 0; s < 2; s++)
+                {
+                    _sim.Step(0.055f);
+                    FlushSimEvents();
+                    _board.SyncVisuals(0.055f);
+                    _hud.SyncBattleHud(_sim, 1f, false, false);
+                }
+                yield return null;
+                yield return CaptureFrame(Path.Combine(outDir, $"16_motion_seq_0{f}.png"));
+                if (f == 3)
+                    yield return CaptureFrame(Path.Combine(outDir, "15_hero_combat_vfx.png"));
+            }
 
-            Debug.Log("[Audit] 17/17 Style A v0.6.0 full-coverage screenshots captured -> " + outDir);
+            Debug.Log("[Audit] 25/25 Style A v0.7.0 full-coverage + 6-frame live motion screenshots captured -> " + outDir);
             Application.Quit(0);
         }
 

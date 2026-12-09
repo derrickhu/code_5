@@ -37,9 +37,13 @@ namespace SanGuo.EditorTools
             { "ui_cutin_slash",      new Vector4(36, 22, 36, 22) },
             { "ui_pill_gold",        new Vector4(46, 42, 46, 38) },
             { "ui_pill_tag",         new Vector4(30, 22, 30, 22) },
-            { "ui_bar_track",        new Vector4(18, 10, 18, 10) },
-            { "ui_bar_fill_jade",    new Vector4(14, 8, 14, 8) },
-            { "ui_bar_fill_crimson", new Vector4(14, 8, 14, 8) },
+            { "ui_bar_track",             new Vector4(18, 10, 18, 10) },
+            { "ui_bar_fill_jade",         new Vector4(14, 8, 14, 8) },
+            { "ui_bar_fill_crimson",      new Vector4(14, 8, 14, 8) },
+            { "ui_panel_parchment_inner", new Vector4(56, 56, 56, 56) },
+            { "ui_card_stat_ivory",       new Vector4(36, 30, 36, 30) },
+            { "ui_btn_hud_circle",        new Vector4(34, 34, 34, 34) },
+            { "ui_banner_power_surge",    new Vector4(96, 16, 96, 16) },
         };
 
         void OnPreprocessAudio()
