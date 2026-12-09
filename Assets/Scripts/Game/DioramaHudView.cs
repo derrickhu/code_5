@@ -557,6 +557,8 @@ namespace SanGuo.Game
         {
             if (_cutInGo == null) return;
             ClearCardReveals();
+            _bannerTimer = 0f;
+            if (_bannerGo != null) _bannerGo.SetActive(false);
             _cutInHeroImg.sprite = GetUnitPortraitSprite(heroKind);
             _cutInTitleTxt.text = title;
             _cutInSubTxt.text = sub;
@@ -810,13 +812,15 @@ namespace SanGuo.Game
             foreach (var k in del) _costBadges.Remove(k);
         }
 
-        /// <summary>每座我方建筑：360° 圆形径向生产环（翡翠产兵/鎏金产粮）+ 兵营常驻武将头像稀有度圆徽与 ★★ 金冠！</summary>
+        /// <summary>每座建筑：我方翡翠/鎏金 360° 生产环 + 兵营常驻武将头像圆徽；敌方兵营同步展示赤红 360° 出兵进度环（让敌军增援节奏 100% 透明可见，杜绝黑箱泉涌感！）。</summary>
         void SyncBuildingOverlays(BattleSim sim)
         {
             var alive = new HashSet<int>();
             foreach (var b in sim.Buildings)
             {
-                if (b.Faction != Faction.Player) continue;
+                // 敌方只为兵营/主堡挂轻盈赤红 360° 产兵环，粮仓/塔不冗余占位
+                bool isEnemySpawner = b.Faction == Faction.Enemy && (b.Kind == BuildingKind.Barracks || b.Kind == BuildingKind.Citadel);
+                if (b.Faction != Faction.Player && !isEnemySpawner) continue;
                 alive.Add(b.Id);
 
                 if (!_bldOverlays.TryGetValue(b.Id, out var ov))
@@ -831,9 +835,9 @@ namespace SanGuo.Game
                 ov.RingRt.anchoredPosition = basePt;
                 ov.RingFill.fillAmount = Mathf.Clamp01(b.Progress01);
 
-                bool isBarracks = b.Kind == BuildingKind.Barracks;
-                ov.BadgeGo.SetActive(isBarracks);
-                if (isBarracks)
+                bool isPlayerBarracks = b.Faction == Faction.Player && b.Kind == BuildingKind.Barracks;
+                ov.BadgeGo.SetActive(isPlayerBarracks);
+                if (isPlayerBarracks)
                 {
                     Vector2 headPt = PortraitViewport.WorldToPhoneLocal(new Vector3(wx + 0.44f, 0.86f, wz + 0.24f));
                     headPt.x = Mathf.Clamp(headPt.x, -502f, 502f);
@@ -1022,9 +1026,11 @@ namespace SanGuo.Game
             fillImg.fillMethod = Image.FillMethod.Radial360;
             fillImg.fillOrigin = (int)Image.Origin360.Top;
             fillImg.fillClockwise = true;
-            fillImg.color = b.Kind == BuildingKind.Granary
-                ? new Color(1.00f, 0.82f, 0.22f, 0.98f)
-                : new Color(0.26f, 0.96f, 0.54f, 0.98f);
+            fillImg.color = b.Faction == Faction.Enemy
+                ? new Color(1.00f, 0.38f, 0.28f, 0.92f)
+                : (b.Kind == BuildingKind.Granary
+                    ? new Color(1.00f, 0.84f, 0.22f, 0.98f)
+                    : new Color(0.24f, 0.98f, 0.56f, 0.98f));
             fillImg.raycastTarget = false;
 
             // 2. 兵营右上角常驻武将头像稀有度圆徽 + ★★ 升星皇冠！

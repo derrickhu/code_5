@@ -375,85 +375,85 @@ def build_cutin_slash(name: str, w: int, h: int):
 def main():
     items = []
 
-    # 1. Modal & Dock Panels
+    # 1. v0.6.0 皇家翡翠描金琉璃窗格（告别沉闷深褐木板，通透琉璃青碧+亮金包边，对标头部国风商业手游！）
     items.append(("ui_panel_modal", build_panel_modal(
         "ui_panel_modal", 384, 448, 34,
-        outer_top=(82, 50, 32, 250), outer_bot=(48, 28, 18, 252),
-        inner_top=(60, 38, 26, 248), inner_bot=(38, 22, 16, 250),
-        gold_hi=(246, 212, 124, 255), gold_lo=(196, 152, 68, 255), draw_corners=True
+        outer_top=(36, 98, 92, 252), outer_bot=(18, 56, 58, 254),
+        inner_top=(24, 62, 66, 250), inner_bot=(14, 38, 44, 252),
+        gold_hi=(255, 224, 134, 255), gold_lo=(208, 158, 62, 255), draw_corners=True
     )))
     items.append(("ui_panel_lobby_dock", build_panel_modal(
         "ui_panel_lobby_dock", 448, 256, 30,
-        outer_top=(74, 46, 30, 248), outer_bot=(40, 24, 16, 252),
-        inner_top=(46, 32, 24, 244), inner_bot=(28, 20, 16, 248),
-        gold_hi=(244, 208, 118, 255), gold_lo=(184, 142, 62, 255), draw_corners=True
+        outer_top=(34, 88, 84, 250), outer_bot=(16, 48, 52, 254),
+        inner_top=(22, 56, 60, 246), inner_bot=(14, 34, 40, 250),
+        gold_hi=(255, 222, 130, 255), gold_lo=(196, 148, 58, 255), draw_corners=True
     )))
     items.append(("ui_hud_topbar", build_panel_modal(
         "ui_hud_topbar", 512, 128, 22,
-        outer_top=(78, 48, 30, 246), outer_bot=(46, 28, 18, 250),
-        inner_top=(52, 34, 24, 242), inner_bot=(34, 22, 16, 246),
-        gold_hi=(244, 210, 120, 255), gold_lo=(186, 144, 62, 255), draw_corners=False
+        outer_top=(32, 84, 82, 248), outer_bot=(16, 46, 50, 252),
+        inner_top=(20, 54, 58, 244), inner_bot=(12, 34, 40, 248),
+        gold_hi=(255, 224, 132, 255), gold_lo=(198, 150, 58, 255), draw_corners=False
     )))
     items.append(("ui_banner_ribbon", build_ribbon_banner("ui_banner_ribbon", 640, 144)))
 
-    # 2. 4 Tactile 3D Porcelain Glazed Buttons
+    # 2. 4 Tactile 3D Jewel Porcelain Glazed Buttons (brighter specular glass sheen & jewel saturation!)
     items.append(("ui_btn_jade", build_bevel_button(
         "ui_btn_jade", 280, 116, 24,
-        outline_col=(14, 48, 36, 255), lip_top=(24, 108, 74, 255), lip_bot=(16, 76, 52, 255),
-        face_stops=[(0.0, (72, 208, 146, 255)), (0.48, (40, 166, 112, 255)), (1.0, (28, 128, 86, 255))],
-        inner_rim_col=(198, 250, 224, 185), gloss_alpha=76
+        outline_col=(10, 52, 38, 255), lip_top=(22, 128, 86, 255), lip_bot=(14, 88, 58, 255),
+        face_stops=[(0.0, (82, 234, 162, 255)), (0.48, (42, 186, 124, 255)), (1.0, (24, 142, 94, 255))],
+        inner_rim_col=(214, 255, 236, 215), gloss_alpha=102
     )))
     items.append(("ui_btn_gold", build_bevel_button(
         "ui_btn_gold", 280, 116, 24,
-        outline_col=(62, 34, 10, 255), lip_top=(176, 108, 22, 255), lip_bot=(126, 72, 12, 255),
-        face_stops=[(0.0, (254, 218, 104, 255)), (0.50, (232, 168, 44, 255)), (1.0, (194, 126, 24, 255))],
-        inner_rim_col=(255, 244, 190, 205), gloss_alpha=86
+        outline_col=(68, 34, 8, 255), lip_top=(196, 118, 20, 255), lip_bot=(138, 76, 10, 255),
+        face_stops=[(0.0, (255, 230, 112, 255)), (0.50, (246, 178, 42, 255)), (1.0, (206, 132, 22, 255))],
+        inner_rim_col=(255, 250, 208, 230), gloss_alpha=110
     )))
     items.append(("ui_btn_slate", build_bevel_button(
         "ui_btn_slate", 240, 104, 20,
-        outline_col=(16, 36, 34, 255), lip_top=(26, 64, 58, 255), lip_bot=(18, 44, 40, 255),
-        face_stops=[(0.0, (64, 126, 114, 255)), (0.52, (42, 92, 84, 255)), (1.0, (30, 70, 64, 255))],
-        inner_rim_col=(172, 222, 208, 160), gloss_alpha=56
+        outline_col=(12, 38, 42, 255), lip_top=(24, 78, 84, 255), lip_bot=(14, 52, 58, 255),
+        face_stops=[(0.0, (66, 148, 152, 255)), (0.52, (42, 108, 114, 255)), (1.0, (26, 76, 84, 255))],
+        inner_rim_col=(186, 242, 240, 185), gloss_alpha=78
     )))
     items.append(("ui_btn_crimson", build_bevel_button(
         "ui_btn_crimson", 240, 104, 20,
-        outline_col=(54, 14, 12, 255), lip_top=(132, 36, 26, 255), lip_bot=(92, 22, 16, 255),
-        face_stops=[(0.0, (226, 86, 62, 255)), (0.52, (186, 54, 38, 255)), (1.0, (144, 36, 26, 255))],
-        inner_rim_col=(252, 198, 174, 175), gloss_alpha=68
+        outline_col=(58, 12, 14, 255), lip_top=(154, 36, 28, 255), lip_bot=(104, 22, 18, 255),
+        face_stops=[(0.0, (244, 96, 68, 255)), (0.52, (206, 58, 40, 255)), (1.0, (158, 36, 26, 255))],
+        inner_rim_col=(255, 210, 188, 200), gloss_alpha=92
     )))
 
-    # 3. 4 Tactile Cards (Arena, Stratagem, VS Duel, Leaderboard)
+    # 3. 4 Tactile Cards (Luminous Jade / Royal Teal / Radiant Gold / Crimson)
     items.append(("ui_card_jade", build_bevel_button(
         "ui_card_jade", 288, 168, 22,
-        outline_col=(16, 46, 38, 255), lip_top=(24, 72, 58, 255), lip_bot=(16, 52, 42, 255),
-        face_stops=[(0.0, (54, 116, 98, 248)), (0.55, (38, 88, 74, 248)), (1.0, (28, 68, 58, 250))],
-        inner_rim_col=(146, 232, 194, 195), gloss_alpha=38
+        outline_col=(12, 52, 42, 255), lip_top=(22, 86, 70, 255), lip_bot=(14, 60, 48, 255),
+        face_stops=[(0.0, (54, 142, 118, 250)), (0.55, (36, 104, 88, 250)), (1.0, (24, 76, 66, 252))],
+        inner_rim_col=(166, 248, 212, 220), gloss_alpha=56
     )))
     items.append(("ui_card_mahogany", build_bevel_button(
         "ui_card_mahogany", 288, 168, 22,
-        outline_col=(28, 16, 12, 255), lip_top=(46, 28, 18, 255), lip_bot=(30, 18, 12, 255),
-        face_stops=[(0.0, (86, 54, 38, 248)), (0.55, (64, 40, 28, 248)), (1.0, (48, 30, 20, 250))],
-        inner_rim_col=(196, 156, 98, 155), gloss_alpha=32
+        outline_col=(14, 34, 40, 255), lip_top=(26, 58, 66, 255), lip_bot=(18, 40, 46, 255),
+        face_stops=[(0.0, (44, 88, 96, 250)), (0.55, (30, 64, 72, 250)), (1.0, (20, 46, 54, 252))],
+        inner_rim_col=(172, 226, 224, 185), gloss_alpha=46
     )))
     items.append(("ui_card_gold", build_bevel_button(
         "ui_card_gold", 288, 168, 22,
-        outline_col=(52, 28, 10, 255), lip_top=(110, 68, 22, 255), lip_bot=(76, 44, 14, 255),
-        face_stops=[(0.0, (124, 78, 32, 250)), (0.55, (92, 56, 22, 250)), (1.0, (68, 40, 16, 252))],
-        inner_rim_col=(250, 214, 116, 220), gloss_alpha=46
+        outline_col=(56, 30, 8, 255), lip_top=(128, 78, 22, 255), lip_bot=(88, 50, 14, 255),
+        face_stops=[(0.0, (152, 98, 34, 252)), (0.55, (112, 68, 22, 252)), (1.0, (80, 48, 16, 254))],
+        inner_rim_col=(255, 228, 132, 240), gloss_alpha=64
     )))
     items.append(("ui_card_crimson", build_bevel_button(
         "ui_card_crimson", 288, 168, 22,
-        outline_col=(48, 14, 12, 255), lip_top=(74, 24, 18, 255), lip_bot=(52, 16, 12, 255),
-        face_stops=[(0.0, (118, 44, 34, 250)), (0.55, (90, 32, 24, 250)), (1.0, (68, 22, 18, 252))],
-        inner_rim_col=(236, 124, 96, 200), gloss_alpha=38
+        outline_col=(54, 14, 14, 255), lip_top=(92, 26, 22, 255), lip_bot=(62, 16, 14, 255),
+        face_stops=[(0.0, (142, 48, 38, 252)), (0.55, (106, 34, 28, 252)), (1.0, (76, 24, 20, 254))],
+        inner_rim_col=(252, 148, 122, 220), gloss_alpha=54
     )))
 
     # 4. Gold Purse Pill, Status Tag Pill & Recessed Progress Bars
     items.append(("ui_pill_gold", build_bevel_button(
         "ui_pill_gold", 280, 108, 22,
-        outline_col=(36, 20, 10, 255), lip_top=(94, 62, 24, 255), lip_bot=(60, 38, 14, 255),
-        face_stops=[(0.0, (82, 52, 32, 250)), (0.55, (58, 36, 22, 250)), (1.0, (42, 26, 16, 252))],
-        inner_rim_col=(244, 206, 108, 225), gloss_alpha=42
+        outline_col=(16, 42, 42, 255), lip_top=(34, 86, 84, 255), lip_bot=(20, 56, 58, 255),
+        face_stops=[(0.0, (44, 96, 94, 252)), (0.55, (28, 66, 68, 252)), (1.0, (18, 46, 50, 254))],
+        inner_rim_col=(255, 224, 124, 245), gloss_alpha=62
     )))
     items.append(("ui_pill_tag", build_bevel_button(
         "ui_pill_tag", 220, 68, 28,
@@ -507,9 +507,9 @@ def main():
     )))
     items.append(("ui_tab_bar", build_panel_modal(
         "ui_tab_bar", 512, 144, 20,
-        outer_top=(74, 44, 28, 252), outer_bot=(38, 22, 14, 255),
-        inner_top=(46, 28, 18, 250), inner_bot=(26, 16, 12, 254),
-        gold_hi=(246, 212, 120, 255), gold_lo=(182, 138, 56, 255), draw_corners=False
+        outer_top=(32, 82, 82, 252), outer_bot=(16, 44, 48, 255),
+        inner_top=(20, 52, 56, 250), inner_bot=(12, 32, 38, 254),
+        gold_hi=(255, 224, 130, 255), gold_lo=(196, 148, 58, 255), draw_corners=False
     )))
     items.append(("ui_tab_active", build_bevel_button(
         "ui_tab_active", 220, 148, 24,

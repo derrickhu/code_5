@@ -138,6 +138,7 @@ namespace SanGuo.Game
             public float Aspect;
             public bool HasAnimSheet;
             public bool Is8x2Sheet;
+            public bool Is8x4MultiDir;
         }
 
         sealed class TokenVisual
@@ -286,6 +287,10 @@ namespace SanGuo.Game
                 "Art/Vfx/fx_merge_dragon",
                 "Art/Vfx/fx_chibi_fire",
                 "Art/Vfx/vfx_fireship_warship",
+                "Art/Vfx/fx_guanyu_cleave",
+                "Art/Vfx/fx_zhaoyun_dragon",
+                "Art/Vfx/fx_steel_slash",
+                "Art/Vfx/fx_hero_impact",
             };
             foreach (string p in paths)
             {
@@ -485,12 +490,47 @@ namespace SanGuo.Game
                     break;
                 case SimEventKind.ArrowFired:
                     SpawnVfx("fx_arrow_bolt", new Vector3(ev.X, 0.85f, ev.Z), new Vector3(ev.TargetX, 0.65f, ev.TargetZ),
-                        0.26f, 0.85f, 0.85f, 0f, true, Color.white);
+                        0.28f, 0.92f, 0.92f, 0f, true, ev.Faction == Faction.Player ? new Color(0.75f, 1f, 0.85f, 1f) : new Color(1f, 0.68f, 0.56f, 1f));
                     break;
                 case SimEventKind.UnitHit:
-                    SpawnVfx("fx_clash_burst", new Vector3(ev.TargetX, 0.62f, ev.TargetZ), new Vector3(ev.TargetX, 0.74f, ev.TargetZ),
-                        0.24f, 0.35f, 0.92f, 210f, false, new Color(1f, 0.88f, 0.45f, 0.95f));
+                {
+                    Vector3 fromPos = new Vector3(ev.X, 0.90f, ev.Z);
+                    Vector3 hitPos  = new Vector3(ev.TargetX, 0.88f, ev.TargetZ);
+                    if (ev.UnitKind == UnitKind.ShuGuanYu)
+                    {
+                        AddTrauma(0.10f);
+                        // 武圣关羽：亮底双通（AlphaBlend 高饱和主层 + Additive 辉光层）巨幅翠金青龙偃月刀气 + 爆裂星芒！
+                        SpawnDualPassVfx("fx_guanyu_cleave", Vector3.Lerp(fromPos, hitPos, 0.50f), hitPos + new Vector3(0f, 0.12f, 0f),
+                            0.44f, 1.15f, 2.65f, 40f, true, Color.white);
+                        SpawnDualPassVfx("fx_hero_impact", hitPos, hitPos + new Vector3(0f, 0.14f, 0f),
+                            0.36f, 0.65f, 1.75f, 140f, false, new Color(0.84f, 1f, 0.86f, 1f));
+                    }
+                    else if (ev.UnitKind == UnitKind.ShuZhaoYun)
+                    {
+                        AddTrauma(0.12f);
+                        // 常山赵云：亮底双通冰蓝银龙螺旋穿刺枪芒 + 龙胆星爆！
+                        SpawnDualPassVfx("fx_zhaoyun_dragon", fromPos, hitPos + new Vector3(0f, 0.08f, 0f),
+                            0.42f, 1.15f, 2.55f, 0f, true, Color.white);
+                        SpawnDualPassVfx("fx_hero_impact", hitPos, hitPos + new Vector3(0f, 0.16f, 0f),
+                            0.36f, 0.65f, 1.80f, -150f, false, new Color(0.82f, 0.97f, 1f, 1f));
+                    }
+                    else if (ev.UnitKind == UnitKind.WeiBoss)
+                    {
+                        AddTrauma(0.09f);
+                        SpawnDualPassVfx("fx_steel_slash", Vector3.Lerp(fromPos, hitPos, 0.5f), hitPos + new Vector3(0f, 0.10f, 0f),
+                            0.38f, 0.85f, 2.10f, -55f, true, new Color(1f, 0.52f, 0.36f, 1f));
+                        SpawnDualPassVfx("fx_hero_impact", hitPos, hitPos + new Vector3(0f, 0.12f, 0f),
+                            0.32f, 0.50f, 1.45f, 160f, false, new Color(1f, 0.60f, 0.38f, 1f));
+                    }
+                    else
+                    {
+                        SpawnDualPassVfx("fx_steel_slash", Vector3.Lerp(fromPos, hitPos, 0.62f), hitPos,
+                            0.28f, 0.55f, 1.25f, 35f, true, ev.Faction == Faction.Player ? new Color(1f, 0.96f, 0.72f, 0.96f) : new Color(1f, 0.70f, 0.54f, 0.96f));
+                        SpawnVfx("fx_hero_impact", hitPos, hitPos + new Vector3(0f, 0.10f, 0f),
+                            0.24f, 0.36f, 1.00f, 190f, false, new Color(1f, 0.88f, 0.48f, 0.90f));
+                    }
                     break;
+                }
                 case SimEventKind.UltimateCast:
                     AddTrauma(0.78f);
                     bool pCast = ev.Faction == Faction.Player;
@@ -511,11 +551,64 @@ namespace SanGuo.Game
                     }
                     break;
                 case SimEventKind.BuildingDestroyed:
-                    AddTrauma(0.35f);
+                    AddTrauma(0.38f);
+                    SpawnVfx("fx_hero_impact", new Vector3(ev.X, 0.72f, ev.Z), new Vector3(ev.X, 1.05f, ev.Z),
+                        0.48f, 0.65f, 2.35f, 110f, false, new Color(1f, 0.84f, 0.38f, 1f));
                     SpawnVfx("fx_chibi_fire", new Vector3(ev.X, 0.65f, ev.Z), new Vector3(ev.X, 0.95f, ev.Z),
                         0.55f, 0.6f, 2.1f, 120f, false, new Color(1f, 0.65f, 0.25f, 1f));
                     break;
             }
+        }
+
+        /// <summary>game-vfx-pipeline 亮底双通渲染：AlphaBlend 反预乘主层保 100% 浓烈色彩 + Additive 辉光辅层给流光余韵！</summary>
+        void SpawnDualPassVfx(string texKey, Vector3 startPos, Vector3 endPos, float dur, float s0, float s1, float spin, bool isProj, Color col)
+        {
+            if (!_textures.TryGetValue(texKey, out var tex) || _vfxList.Count > 52) return;
+            Quaternion baseRot = _cam.transform.rotation;
+            if (isProj)
+            {
+                Vector3 dir = endPos - startPos;
+                float ang = Mathf.Atan2(dir.z, dir.x) * Mathf.Rad2Deg;
+                baseRot = _cam.transform.rotation * Quaternion.Euler(0f, 0f, ang * 0.65f);
+            }
+            // Pass 1: AlphaBlend 高饱和核心层（日光青瓷六边形地板上 100% 锐利不发白！）
+            var coreGo = new GameObject("VfxCore_" + texKey);
+            coreGo.transform.SetParent(_vfxRoot, false);
+            coreGo.transform.position = startPos;
+            coreGo.transform.rotation = baseRot;
+            coreGo.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+            var coreMr = coreGo.AddComponent<MeshRenderer>();
+            var coreMat = new Material(_baseSpriteMat) { mainTexture = tex };
+            coreMat.SetColor("_Color", col);
+            coreMat.SetFloat("_GoldRim", 0.22f);
+            coreMat.renderQueue = 3160;
+            coreMr.sharedMaterial = coreMat;
+            _vfxList.Add(new VfxInstance
+            {
+                Go = coreGo, Rend = coreMr, Mat = coreMat,
+                StartPos = startPos, EndPos = endPos,
+                Age = 0f, Duration = dur, StartScale = s0, EndScale = s1,
+                SpinSpeed = spin, IsProjectile = isProj, IsWarship = true, BaseColor = col
+            });
+            // Pass 2: Additive 辉光流光外晕层
+            Color glowCol = new Color(col.r, col.g, col.b, 0.46f);
+            var glowGo = new GameObject("VfxGlow_" + texKey);
+            glowGo.transform.SetParent(_vfxRoot, false);
+            glowGo.transform.position = startPos + new Vector3(0f, 0.04f, 0f);
+            glowGo.transform.rotation = baseRot;
+            glowGo.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+            var glowMr = glowGo.AddComponent<MeshRenderer>();
+            var glowMat = new Material(_baseVfxAddMat) { mainTexture = tex };
+            glowMat.SetColor("_Color", glowCol);
+            glowMat.renderQueue = 3165;
+            glowMr.sharedMaterial = glowMat;
+            _vfxList.Add(new VfxInstance
+            {
+                Go = glowGo, Rend = glowMr, Mat = glowMat,
+                StartPos = startPos + new Vector3(0f, 0.04f, 0f), EndPos = endPos + new Vector3(0f, 0.04f, 0f),
+                Age = 0f, Duration = dur, StartScale = s0 * 1.18f, EndScale = s1 * 1.18f,
+                SpinSpeed = spin, IsProjectile = isProj, IsWarship = false, BaseColor = glowCol
+            });
         }
 
         void SpawnVfx(string texKey, Vector3 startPos, Vector3 endPos, float dur, float s0, float s1, float spin, bool isProj, Color col)
@@ -827,9 +920,9 @@ namespace SanGuo.Game
                 // 弹性出生动效 + 微微呼吸（v0.3.0 严守单格比例：每座建筑 100% 端坐于自身六边形城墙内，绝不压盖邻格！）
                 float pop = b.SpawnAnim > 0f ? (1f + Mathf.Sin(b.SpawnAnim * Mathf.PI) * 0.24f) : 1f;
                 float breath = 1f + Mathf.Sin(Time.time * 2.2f + b.Id) * 0.015f;
-                float baseScale = b.Kind == BuildingKind.Citadel ? 1.48f
-                                : b.StarLevel >= 2 ? 1.42f
-                                : b.Kind == BuildingKind.Tower ? 1.32f : 1.24f;
+                float baseScale = b.Kind == BuildingKind.Citadel ? 1.50f
+                                : b.StarLevel >= 2 ? 1.44f
+                                : b.Kind == BuildingKind.Tower ? 1.62f : 1.26f;
                 bv.SpriteTf.localScale = new Vector3(baseScale * bv.Aspect * pop, baseScale * pop * breath, 1f);
 
                 bv.SpriteMat.SetFloat("_Flash", Mathf.Min(0.42f, b.HitFlash * 0.42f));
@@ -942,45 +1035,66 @@ namespace SanGuo.Game
                     _units[u.Id] = uv;
                 }
 
-                // 真实多帧步态动画（支持 2048x512 8×2 Veo 8 帧丝滑走路 + 4 帧高冲击攻击循环，彻底告别生硬纸片弹跳！）
+                // v0.6.0 业界顶级 8 方向多视角 Veo 3.1 丝滑步态 + 8 帧高冲击连贯攻击状态机！
                 bool attacking = u.AttackAnim > 0.01f;
-                float lungeX = attacking ? u.FacingX * Mathf.Sin(u.AttackAnim * Mathf.PI) * 0.14f : 0f;
-                float hop = (!attacking && u.IsMoving) ? Mathf.Abs(Mathf.Sin(u.WalkPhase * Mathf.PI * 0.25f)) * (uv.Is8x2Sheet ? 0.020f : (uv.HasAnimSheet ? 0.036f : 0.11f)) : 0f;
-                float atkPunch = attacking ? (1f + Mathf.Sin(u.AttackAnim * Mathf.PI) * (uv.HasAnimSheet ? 0.08f : 0.20f)) : 1f;
-                uv.Root.transform.position = new Vector3(u.X + lungeX, 0.24f + hop, u.Z);
+                float lungeAmt = attacking ? Mathf.Sin(u.AttackAnim * Mathf.PI) * 0.20f : 0f;
+                float lungeX = u.FacingX * lungeAmt;
+                float lungeZ = u.FacingZ * lungeAmt * 0.72f;
+                float hop = (!attacking && u.IsMoving) ? Mathf.Abs(Mathf.Sin(u.WalkPhase * Mathf.PI * 0.25f)) * (uv.Is8x4MultiDir ? 0.022f : (uv.Is8x2Sheet ? 0.020f : 0.06f)) : 0f;
+                float atkPunch = attacking ? (1f + Mathf.Sin(u.AttackAnim * Mathf.PI) * (uv.Is8x4MultiDir ? 0.11f : 0.09f)) : 1f;
+                uv.Root.transform.position = new Vector3(u.X + lungeX, 0.24f + hop, u.Z + lungeZ);
 
                 if (uv.HasAnimSheet)
                 {
-                    int cols = uv.Is8x2Sheet ? 8 : 4;
-                    float uStep = 1f / cols;
-                    float ix = 2f / (uv.Is8x2Sheet ? 2048f : 1024f);
-                    const float iy = 2f / 512f;
-                    int col;
-                    float rowY;
-                    if (attacking)
+                    if (uv.Is8x4MultiDir)
                     {
-                        col = Mathf.Clamp(Mathf.FloorToInt((1f - u.AttackAnim) * 4f), 0, 3);
-                        rowY = 0f;
+                        const float uStep = 0.125f;
+                        const float vStep = 0.25f;
+                        const float ix = 2f / 2048f;
+                        const float iy = 2f / 1024f;
+                        int col;
+                        float rowY;
+                        if (attacking)
+                        {
+                            // Row 3 (底部 y=0.00..0.25): 完整 8 帧 Veo 3.1 爆发攻击弧线（蓄力->劈斩/刺枪->余韵->收势）！
+                            col = Mathf.Clamp(Mathf.FloorToInt((1f - u.AttackAnim) * 8f), 0, 7);
+                            rowY = 0.0f;
+                        }
+                        else
+                        {
+                            col = u.IsMoving ? (Mathf.FloorToInt(u.WalkPhase) & 7) : 0;
+                            float elevDeg = Mathf.Atan2(u.FacingZ, Mathf.Max(0.08f, Mathf.Abs(u.FacingX))) * Mathf.Rad2Deg;
+                            // Row 0 (顶部 y=0.75): 向上背身3/4冲锋 | Row 1 (y=0.50): 向下正身3/4冲锋 | Row 2 (y=0.25): 横向侧身突进
+                            rowY = elevDeg > 30f ? 0.75f : (elevDeg < -30f ? 0.50f : 0.25f);
+                        }
+                        uv.SpriteMat.SetVector("_UvRect", new Vector4(col * uStep + ix, rowY + iy, uStep - 2f * ix, vStep - 2f * iy));
                     }
                     else
                     {
-                        col = u.IsMoving ? (Mathf.FloorToInt(u.WalkPhase) & (cols - 1)) : 0;
-                        rowY = 0.5f;
+                        int cols = uv.Is8x2Sheet ? 8 : 4;
+                        float uStep = 1f / cols;
+                        float ix = 2f / (uv.Is8x2Sheet ? 2048f : 1024f);
+                        const float iy = 2f / 512f;
+                        int col = attacking ? Mathf.Clamp(Mathf.FloorToInt((1f - u.AttackAnim) * 4f), 0, 3) : (u.IsMoving ? (Mathf.FloorToInt(u.WalkPhase) & (cols - 1)) : 0);
+                        float rowY = attacking ? 0f : 0.5f;
+                        uv.SpriteMat.SetVector("_UvRect", new Vector4(col * uStep + ix, rowY + iy, uStep - 2f * ix, 0.5f - 2f * iy));
                     }
-                    uv.SpriteMat.SetVector("_UvRect", new Vector4(col * uStep + ix, rowY + iy, uStep - 2f * ix, 0.5f - 2f * iy));
                 }
 
-                float baseSz = (u.Kind == UnitKind.ShuGuanYu || u.Kind == UnitKind.ShuZhaoYun || u.Kind == UnitKind.WeiBoss)
-                    ? 1.28f : (u.Kind == UnitKind.WeiCavalry ? 1.22f : 1.06f);
-                if (u.StarLevel >= 2) baseSz *= 1.16f;
+                // 英雄与骑兵宏伟体格分层：白马赵云(1.62) / 黑马虎豹骑(1.52) / 无双虎将(1.48) / 武圣关羽(1.44) > 精锐步弓(1.16)
+                float baseSz = u.Kind == UnitKind.ShuZhaoYun ? 1.62f
+                             : u.Kind == UnitKind.WeiCavalry ? 1.52f
+                             : u.Kind == UnitKind.WeiBoss    ? 1.48f
+                             : u.Kind == UnitKind.ShuGuanYu  ? 1.44f
+                             : 1.16f;
+                if (u.StarLevel >= 2) baseSz *= 1.15f;
 
-                // 所有 4x2 动画图集均为标准朝右绘制，直接用 FacingX 精准镜像朝向！
                 float flipX = uv.HasAnimSheet
-                    ? (u.FacingX >= 0f ? 1f : -1f)
+                    ? (u.FacingX >= -0.02f ? 1f : -1f)
                     : (u.Faction == Faction.Player ? (u.FacingX >= 0 ? 1f : -1f) : (u.FacingX <= 0 ? 1f : -1f));
                 uv.SpriteTf.localScale = new Vector3(baseSz * uv.Aspect * flipX * atkPunch, baseSz * atkPunch, 1f);
                 uv.SpriteMat.SetFloat("_Flash", u.HitFlash * 0.36f);
-                uv.SpriteMat.SetFloat("_GoldRim", u.StarLevel >= 2 ? 0.72f : 0f);
+                uv.SpriteMat.SetFloat("_GoldRim", u.StarLevel >= 2 ? 0.72f : (u.Kind == UnitKind.ShuZhaoYun || u.Kind == UnitKind.ShuGuanYu ? 0.28f : 0f));
 
                 float hpRatio = Mathf.Clamp01(u.Hp / Mathf.Max(1f, u.MaxHp));
                 bool showHp = hpRatio < 0.98f;
@@ -1024,13 +1138,16 @@ namespace SanGuo.Game
             float aspect = 1f;
             bool hasAnim = false;
             bool is8x2 = false;
+            bool is8x4 = false;
             string key = GameDefs.Units[u.Kind].SpriteKey;
             if (_textures.TryGetValue(key + "_anim", out var animTex))
             {
                 mat.mainTexture = animTex;
-                is8x2 = animTex.width >= animTex.height * 3;
-                mat.SetVector("_UvRect", new Vector4(0f, 0.5f, is8x2 ? 0.125f : 0.25f, 0.5f));
-                aspect = 1f; // 每帧均为脚底+质心双锁的 256x256 正方格
+                // 2048x1024 (2:1) = 8x4 全向多视角图集; 2048x512 (4:1) = 旧 8x2 图集
+                is8x4 = animTex.width >= 1536 && animTex.height >= 768;
+                is8x2 = !is8x4 && animTex.width >= animTex.height * 3;
+                mat.SetVector("_UvRect", is8x4 ? new Vector4(0f, 0.75f, 0.125f, 0.25f) : new Vector4(0f, 0.5f, is8x2 ? 0.125f : 0.25f, 0.5f));
+                aspect = 1f;
                 hasAnim = true;
             }
             else if (_textures.TryGetValue(key, out var tex))
@@ -1041,13 +1158,15 @@ namespace SanGuo.Game
             }
             mr.sharedMaterial = mat;
 
-            var hpBar = MakeWorldBar(root.transform, new Vector3(0f, 1.14f, 0.06f), 0.78f, 0.14f,
+            float hpY = (u.Kind == UnitKind.ShuZhaoYun || u.Kind == UnitKind.WeiCavalry) ? 1.54f
+                      : (u.Kind == UnitKind.ShuGuanYu || u.Kind == UnitKind.WeiBoss ? 1.44f : 1.18f);
+            var hpBar = MakeWorldBar(root.transform, new Vector3(0f, hpY, 0.06f), 0.78f, 0.14f,
                 new Color(0.06f, 0.06f, 0.08f, 0.92f),
                 u.Faction == Faction.Player ? new Color(0.28f, 0.96f, 0.52f, 1f) : new Color(0.98f, 0.28f, 0.24f, 1f),
                 out var hpFill);
             hpBar.SetActive(false);
 
-            return new UnitVisual { Id = u.Id, Root = root, SpriteRend = mr, SpriteMat = mat, SpriteTf = spr.transform, HpBarGo = hpBar, HpFill = hpFill, Aspect = aspect, HasAnimSheet = hasAnim, Is8x2Sheet = is8x2 };
+            return new UnitVisual { Id = u.Id, Root = root, SpriteRend = mr, SpriteMat = mat, SpriteTf = spr.transform, HpBarGo = hpBar, HpFill = hpFill, Aspect = aspect, HasAnimSheet = hasAnim, Is8x2Sheet = is8x2, Is8x4MultiDir = is8x4 };
         }
 
         void UpdateVfx(float dt)
@@ -1078,7 +1197,7 @@ namespace SanGuo.Game
                     ? (t < 0.12f ? t / 0.12f : (t > 0.82f ? Mathf.Clamp01((1f - t) / 0.18f) : 1f))
                     : (v.IsProjectile ? (1f - t * 0.25f) : (t < 0.2f ? t / 0.2f : 1f - (t - 0.2f) / 0.8f));
                 var c = v.BaseColor;
-                c.a = Mathf.Clamp01(alpha);
+                c.a = Mathf.Clamp01(alpha * v.BaseColor.a);
                 v.Mat.SetColor("_Color", c);
             }
         }

@@ -48,6 +48,7 @@ namespace SanGuo.Sim
         public float X;
         public float Z;
         public float FacingX;
+        public float FacingZ;   // v0.6.0 真全向移动/朝向分量（+Z 向上背身冲锋 / -Z 向下正身冲锋 / 侧向横移）
         public float Hp;
         public float MaxHp;
         public float Attack;
@@ -58,7 +59,7 @@ namespace SanGuo.Sim
         public bool IsRanged;
         public float HitFlash;
         public float WalkPhase;
-        public float AttackAnim; // 1.0 -> 0.0 over 0.42s (驱动 4 帧真实攻击动作)
+        public float AttackAnim; // 1.0 -> 0.0 over 0.48s (驱动 8 帧高张力连贯攻击动作)
         public bool IsMoving;
     }
 
@@ -184,6 +185,8 @@ namespace SanGuo.Sim
         int _outboundSeq;
         float _passiveGoldAccum;
         float _enemyAiTimer;
+        float _enemySpawnPaceGuard; // 防同帧泉涌保护：限制敌军兵营出兵自然错峰（>=0.48s 间隔）
+        float _enemyUltTelegraph;   // 敌方大招 1.2s 预警读条（绝不无征兆瞬间秒兵！）
         int _stratagemWavesTriggered;
         int _offerSeqPlayer;
         int _offerSeqEnemy;
@@ -224,7 +227,9 @@ namespace SanGuo.Sim
             EnemyGold = Stage.StartGold;
             UltimateCharge = revengeBoost ? 100f : 12f;
             EnemyUltimateCharge = 12f;
-            _enemyAiTimer = 7.4f;
+            _enemyAiTimer = 5.4f;
+            _enemySpawnPaceGuard = 0f;
+            _enemyUltTelegraph = 0f;
 
             BuildMap(Stage.MapVariant);
             PlaceStartingBases();
@@ -236,8 +241,8 @@ namespace SanGuo.Sim
 
         void BuildMap(int variant)
         {
-            // v0.5.0 1:1 复刻《占城大师》/ Hex Warriors 满屏 7.5×13 铺满六边形大陆（97 格无缝贴边满屏！）：
-            // 配合 5.95 镜宽令每格面积较 v0.4 暴增 +88%，士兵与建筑大块立体、手指点按极爽且仍可畅建 20+ 座连城！
+            // v0.6.0 零裁切 6.5×13 满屏精致大陆（85 格）：
+            // |xCenter| <= 3.05f -> 最外格边缘 |wx| <= 6.062 < 镜宽 6.42，在 9:16 ~ 21:9 任意手机上 100% 完整显示所有 ?25 问号与边格，绝不截半屏！
             Grid.Clear();
             _bridges.Clear();
 
@@ -246,21 +251,20 @@ namespace SanGuo.Sim
                 for (int q = -8; q <= 8; q++)
                 {
                     float xCenter = q + r * 0.5f;
-                    if (Math.Abs(xCenter) > 3.55f) continue;
+                    if (Math.Abs(xCenter) > 3.05f) continue;
 
                     var coord = new HexCoord(q, r);
                     TileKind kind = TileKind.Land;
-                    // 严格对称归属：r < 0 蜀汉领地，r > 0 敌方领地，r == 0 中线争夺带（踩即翻色！）
                     Faction owner = r < 0 ? Faction.Player : (r > 0 ? Faction.Enemy : Faction.None);
 
                     if (variant == 0)
                     {
-                        // 竞技场一·中原逐鹿：全 97 格满屏无缝中原平川！双方首波大军直冲正中零偏折硬碰硬！
+                        // 竞技场一·中原逐鹿：全 85 格无缝满屏平川，零裁切！
                     }
                     else if (variant == 1)
                     {
-                        // 竞技场二·长坂双丘：左右外沿 2 格峭壁景观，中央保留超宽 5 格正面绞杀大道！
-                        if (Math.Abs(r) <= 1 && Math.Abs(xCenter) >= 2.55f)
+                        // 竞技场二·长坂双丘：左右外沿 1 格险崖水景（83 格），中路超宽正面会战！
+                        if (r == 0 && Math.Abs(xCenter) >= 2.95f)
                         {
                             kind = TileKind.Water;
                             owner = Faction.None;
@@ -268,8 +272,8 @@ namespace SanGuo.Sim
                     }
                     else
                     {
-                        // 竞技场三·赤壁浅滩：东侧外沿碧水江湾，中左 6 格宽阔陆地决战！
-                        if (Math.Abs(r) <= 2 && xCenter >= 2.45f)
+                        // 竞技场三·赤壁浅滩：东侧外沿碧水江湾（82 格），中左阔土对决！
+                        if (Math.Abs(r) <= 1 && xCenter >= 2.45f)
                         {
                             kind = TileKind.Water;
                             owner = Faction.None;
@@ -291,7 +295,7 @@ namespace SanGuo.Sim
             if (!Grid.ContainsKey(pGranary)) pGranary = pBarracks.Neighbor(4);
 
             var pStartBar = SpawnBuildingInternal(pBarracks, Faction.Player, BuildingKind.Barracks, UnitKind.ShuSpear, 1, false);
-            pStartBar.MaxHp = 5600f * Progress.TerritoryHpMultiplier;
+            pStartBar.MaxHp = 7000f * Progress.TerritoryHpMultiplier;
             pStartBar.Hp = pStartBar.MaxHp;
             if (Grid.ContainsKey(pGranary))
                 SpawnBuildingInternal(pGranary, Faction.Player, BuildingKind.Granary, UnitKind.ShuSpear, 1, false);
@@ -346,6 +350,16 @@ namespace SanGuo.Sim
 
             if (DoubleSpawnTimer > 0f) DoubleSpawnTimer = Math.Max(0f, DoubleSpawnTimer - dt);
             if (EnemyDoubleSpawnTimer > 0f) EnemyDoubleSpawnTimer = Math.Max(0f, EnemyDoubleSpawnTimer - dt);
+            if (_enemySpawnPaceGuard > 0f) _enemySpawnPaceGuard = Math.Max(0f, _enemySpawnPaceGuard - dt);
+            if (_enemyUltTelegraph > 0f)
+            {
+                _enemyUltTelegraph -= dt;
+                if (_enemyUltTelegraph <= 0f)
+                {
+                    _enemyUltTelegraph = 0f;
+                    ExecuteEnemyUltimateImpact();
+                }
+            }
 
             // 2. 前·中·后期三段节奏拐点：
             //    - 2:00 军师急报（三选一锦囊）
@@ -556,6 +570,7 @@ namespace SanGuo.Sim
             {
                 EnemyMergeCount++;
                 EnemyUltimateCharge = Math.Min(100f, EnemyUltimateCharge + 14f);
+                _enemySpawnPaceGuard = Math.Max(_enemySpawnPaceGuard, 0.58f);
             }
 
             primary.ToWorldXZ(out float px, out float pz);
@@ -637,9 +652,24 @@ namespace SanGuo.Sim
 
         bool TryCastEnemyUltimate()
         {
-            if (IsFinished || EnemyUltimateCharge < 100f) return false;
+            if (IsFinished || EnemyUltimateCharge < 100f || _enemyUltTelegraph > 0f) return false;
             EnemyUltimateCharge = 0f;
-            float dmg = 165f * Stage.EnemyStatMult * EnemyDmgBuff;
+            // 1.2s 清晰预警读条（绝不无征兆瞬间秒杀玩家攻城部队！）
+            _enemyUltTelegraph = 1.2f;
+            Events.Add(new SimEvent
+            {
+                Kind = SimEventKind.StratagemApplied,
+                Faction = Faction.Enemy,
+                X = 0f, Z = 1.5f,
+                Label = $"⚠ {Opponent.nickName} 正在蓄力【铁骑火矢】…"
+            });
+            return true;
+        }
+
+        void ExecuteEnemyUltimateImpact()
+        {
+            if (IsFinished) return;
+            float dmg = 115f * Stage.EnemyStatMult * EnemyDmgBuff;
             for (int i = Units.Count - 1; i >= 0; i--)
             {
                 var u = Units[i];
@@ -652,7 +682,7 @@ namespace SanGuo.Sim
             {
                 if (b.Faction == Faction.Player)
                 {
-                    b.Hp -= dmg * 0.45f;
+                    b.Hp -= dmg * 0.35f;
                     b.HitFlash = 1f;
                 }
             }
@@ -679,7 +709,6 @@ namespace SanGuo.Sim
             });
             RecountTerritory();
             CheckVictory();
-            return true;
         }
 
         void TriggerStratagemChoice()
@@ -695,21 +724,22 @@ namespace SanGuo.Sim
             }
             Events.Add(new SimEvent { Kind = SimEventKind.StratagemOpened, Faction = Faction.Player, Label = "军师急报" });
 
-            // 公平天梯 PvP 对称原则：在 2:00 与 1:00 军师急报节点，天梯对手也同步获得 1 项对等军略（不白送玩家单边碾压）
+            // v0.6.0 彻底根治「2:00 敌兵突然泉涌」Bug：
+            // 严禁偷偷给敌方加 11s 翻倍出兵或 +95/+110 暴金！仅对等轻幅补防并明文告知玩家！
             if (!IsLivePeerPvp && _ghostQueue.Count == 0)
             {
                 if (_stratagemWavesTriggered == 1)
                 {
-                    EnemyGold += 95f;
-                    EnemyDoubleSpawnTimer = Math.Max(EnemyDoubleSpawnTimer, 11f);
+                    EnemyGold += 75f;
+                    Events.Add(new SimEvent { Kind = SimEventKind.StratagemApplied, Faction = Faction.Enemy, Label = $"{Opponent.nickName} 启用锦囊：借粮补饷 +75" });
                 }
                 else
                 {
-                    EnemyDmgBuff += 0.14f;
-                    EnemyGold += 110f;
+                    EnemyDmgBuff += 0.12f;
                     foreach (var b in Buildings)
                         if (b.Faction == Faction.Enemy)
-                            b.Hp = Math.Min(b.MaxHp, b.Hp + b.MaxHp * 0.25f);
+                            b.Hp = Math.Min(b.MaxHp, b.Hp + b.MaxHp * 0.20f);
+                    Events.Add(new SimEvent { Kind = SimEventKind.StratagemApplied, Faction = Faction.Enemy, Label = $"{Opponent.nickName} 启用锦囊：固守修城" });
                 }
             }
         }
@@ -879,7 +909,7 @@ namespace SanGuo.Sim
                   : Progress.GetUnitLevelMult(unitKind))
                 : 1f;
             float hpMult = (faction == Faction.Player ? Progress.TerritoryHpMultiplier : Stage.EnemyStatMult) * cardHpMult;
-            float baseHp = kind == BuildingKind.Citadel ? 5600f
+            float baseHp = kind == BuildingKind.Citadel ? 7000f
                          : kind == BuildingKind.Granary ? 2100f
                          : kind == BuildingKind.Tower ? 2040f
                          : udef.BuildingHp;
@@ -899,7 +929,8 @@ namespace SanGuo.Sim
                 MaxHp = baseHp * hpMult,
                 Hp = baseHp * hpMult,
                 ActionInterval = interval,
-                ActionTimer = interval * 0.45f,
+                // 自然错峰起跑（0.12~0.32），杜绝新造多营同帧齐喷造成「泉涌」假象！
+                ActionTimer = interval * (0.12f + (float)_rng.NextDouble() * 0.20f),
                 SpawnAnim = 1.0f,
             };
             cell.Building = b;
@@ -1027,11 +1058,46 @@ namespace SanGuo.Sim
                 }
                 else if (b.Kind == BuildingKind.Barracks || b.Kind == BuildingKind.Citadel)
                 {
+                    // 敌军自然错峰防泉涌阀：若 0.58s 内刚出过敌兵，则本营顺延半秒，绝不出现多营同帧井喷！
+                    if (b.Faction == Faction.Enemy && _enemySpawnPaceGuard > 0f)
+                    {
+                        b.ActionTimer = b.ActionInterval;
+                        continue;
+                    }
                     b.ActionTimer -= b.ActionInterval;
                     if (Units.Count < 140)
+                    {
                         SpawnUnitFromBuilding(b);
+                        if (b.Faction == Faction.Enemy) _enemySpawnPaceGuard = 0.58f;
+                    }
                 }
             }
+        }
+
+        public void SpawnUnitDirect(HexCoord coord, Faction faction, UnitKind kind, int star = 1)
+        {
+            var def = GameDefs.Units[kind];
+            coord.ToWorldXZ(out float bx, out float bz);
+            Units.Add(new UnitState
+            {
+                Id = _nextId++,
+                Faction = faction,
+                Kind = kind,
+                StarLevel = star,
+                X = bx, Z = bz,
+                FacingX = faction == Faction.Player ? 0.35f : -0.35f,
+                FacingZ = faction == Faction.Player ? 0.94f : -0.94f,
+                MaxHp = def.MaxHp * (star >= 2 ? 1.85f : 1f),
+                Hp = def.MaxHp * (star >= 2 ? 1.85f : 1f),
+                Attack = def.Attack * (star >= 2 ? 1.85f : 1f),
+                AttackCd = def.AttackCooldown,
+                AttackTimer = 0f,
+                Range = def.AttackRange,
+                MoveSpeed = def.MoveSpeed,
+                IsRanged = def.IsRanged,
+                WalkPhase = 2f,
+                IsMoving = true,
+            });
         }
 
         void SpawnUnitFromBuilding(BuildingState b)
@@ -1053,7 +1119,8 @@ namespace SanGuo.Sim
                 StarLevel = b.StarLevel,
                 X = bx + jx,
                 Z = bz + jz,
-                FacingX = b.Faction == Faction.Player ? 1f : -1f,
+                FacingX = b.Faction == Faction.Player ? 0.25f : -0.25f,
+                FacingZ = b.Faction == Faction.Player ? 1f : -1f,
                 MaxHp = def.MaxHp * starMult * metaHp,
                 Hp = def.MaxHp * starMult * metaHp,
                 Attack = def.Attack * starMult * metaAtk,
@@ -1086,9 +1153,9 @@ namespace SanGuo.Sim
         {
             _enemyAiTimer -= dt;
             if (_enemyAiTimer > 0f) return;
-            // 前期 0..60s 从容落子（不给新手高压快点压迫感），2:00 军师急报后随金币滚雪球提速对决
-            _enemyAiTimer = ElapsedTime < 60f ? Stage.EnemyDecisionInterval
-                          : (EnemyGold >= 100f ? 2.2f : (ElapsedTime < 115f ? Stage.EnemyDecisionInterval * 0.52f : Stage.EnemyDecisionInterval * 0.42f));
+            // v0.6.0 平滑人类落子节奏（4.9s -> 3.8s -> 3.3s），彻底消除 60s 节点突然 2.2s 连拍暴兵的「泉涌」割裂感！
+            _enemyAiTimer = ElapsedTime < 55f ? Stage.EnemyDecisionInterval
+                          : (ElapsedTime < 115f ? Stage.EnemyDecisionInterval * 0.78f : Stage.EnemyDecisionInterval * 0.68f);
 
             // 1. 优先检查敌方满怒反击大招（当玩家兵团压入北岸或中盘团战胶着时释放）
             if (EnemyUltimateCharge >= 100f)
@@ -1234,7 +1301,7 @@ namespace SanGuo.Sim
                 }
 
                 if (u.HitFlash > 0f) u.HitFlash = Math.Max(0f, u.HitFlash - dt * 4.5f);
-                if (u.AttackAnim > 0f) u.AttackAnim = Math.Max(0f, u.AttackAnim - dt / 0.42f);
+                if (u.AttackAnim > 0f) u.AttackAnim = Math.Max(0f, u.AttackAnim - dt / 0.48f);
                 if (u.AttackTimer > 0f) u.AttackTimer = Math.Max(0f, u.AttackTimer - dt);
 
                 UnitState enemyUnit = FindNearestEnemyUnit(u.X, u.Z, u.Faction, u.Range + 0.35f);
@@ -1243,7 +1310,9 @@ namespace SanGuo.Sim
                 if (enemyUnit != null)
                 {
                     u.IsMoving = false;
-                    u.FacingX = enemyUnit.X >= u.X ? 1f : -1f;
+                    float adx = enemyUnit.X - u.X, adz = enemyUnit.Z - u.Z;
+                    float alen = (float)Math.Sqrt(adx * adx + adz * adz);
+                    if (alen > 0.01f) { u.FacingX = adx / alen; u.FacingZ = adz / alen; }
                     if (u.AttackTimer <= 0f)
                     {
                         u.AttackTimer = u.AttackCd;
@@ -1254,6 +1323,8 @@ namespace SanGuo.Sim
                         {
                             Kind = u.IsRanged ? SimEventKind.ArrowFired : SimEventKind.UnitHit,
                             Faction = u.Faction,
+                            UnitKind = u.Kind,
+                            StarLevel = u.StarLevel,
                             X = u.X, Z = u.Z,
                             TargetX = enemyUnit.X, TargetZ = enemyUnit.Z,
                             Value = (int)u.Attack
@@ -1266,7 +1337,9 @@ namespace SanGuo.Sim
                 {
                     u.IsMoving = false;
                     enemyBld.Coord.ToWorldXZ(out float bx, out float bz);
-                    u.FacingX = bx >= u.X ? 1f : -1f;
+                    float adx = bx - u.X, adz = bz - u.Z;
+                    float alen = (float)Math.Sqrt(adx * adx + adz * adz);
+                    if (alen > 0.01f) { u.FacingX = adx / alen; u.FacingZ = adz / alen; }
                     if (u.AttackTimer <= 0f)
                     {
                         u.AttackTimer = u.AttackCd;
@@ -1279,6 +1352,8 @@ namespace SanGuo.Sim
                         {
                             Kind = u.IsRanged ? SimEventKind.ArrowFired : SimEventKind.UnitHit,
                             Faction = u.Faction,
+                            UnitKind = u.Kind,
+                            StarLevel = u.StarLevel,
                             X = u.X, Z = u.Z,
                             TargetX = bx, TargetZ = bz,
                             Value = (int)dmg
@@ -1324,7 +1399,15 @@ namespace SanGuo.Sim
                     }
                     float moved = (float)Math.Sqrt((u.X - oldX) * (u.X - oldX) + (u.Z - oldZ) * (u.Z - oldZ));
                     u.IsMoving = moved > 0.0005f;
-                    u.FacingX = Math.Abs(dx) > 0.06f ? (dx >= 0f ? 1f : -1f) : u.FacingX;
+                    if (moved > 0.0005f)
+                    {
+                        float vx = (u.X - oldX) / moved;
+                        float vz = (u.Z - oldZ) / moved;
+                        // 平滑插值全向朝向（防止微抖导致上下/左右贴图闪烁！）
+                        float blend = Math.Min(1f, dt * 11f);
+                        u.FacingX = u.FacingX + (vx - u.FacingX) * blend;
+                        u.FacingZ = u.FacingZ + (vz - u.FacingZ) * blend;
+                    }
                     // 每走 1.0 世界格推进 7.8 帧（完美匹配 8 帧 Veo 丝滑步态循环，彻底告别滑步与顿挫！）
                     u.WalkPhase += moved * 7.8f;
                 }

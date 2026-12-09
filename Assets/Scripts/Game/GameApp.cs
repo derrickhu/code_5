@@ -73,8 +73,8 @@ namespace SanGuo.Game
             }
 
             _net = gameObject.AddComponent<PvpNetworkClient>();
-            // v0.5.0 1:1 对标《占城大师》满屏贴边大格视角（halfWidth=5.95 令 7.5×13 战场 100% 铺满屏幕宽度，单格面积暴增 +88%！）
-            Camera cam = PortraitViewport.Init(transform, 5.95f);
+            // v0.6.0 零裁切满屏视宽（6.42f > 6.5×13 最外格边界 6.062f）：保证 9:16 ~ 21:9 任意手机 100% 完整展示全部 ?25 问号与边格！
+            Camera cam = PortraitViewport.Init(transform, 6.42f);
             _audio = AudioManager.Create(transform, _progress.BgmMuted, _progress.SfxMuted);
 
             var boardGo = new GameObject("DioramaBoardView");
@@ -667,7 +667,7 @@ namespace SanGuo.Game
                         _hud.ShowStratagemModal(_sim.PendingStratagems);
                         break;
                     case SimEventKind.StratagemApplied:
-                        _hud.ShowToastBanner($"锦囊生效：【{ev.Label}】");
+                        _hud.ShowToastBanner(ev.Faction == Faction.Enemy ? ev.Label : $"锦囊生效：【{ev.Label}】");
                         break;
                     case SimEventKind.MatchEnded:
                         PlatformService.SaveProgress(_progress);
@@ -868,7 +868,25 @@ namespace SanGuo.Game
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "14_arena2_changban.png"));
 
-            Debug.Log("[Audit] 16/16 Style A v0.5.0 full-coverage screenshots captured -> " + outDir);
+            // 11. v0.6.0 名将全向冲锋与 5 层光学特效验真（白马赵云 + 武圣关羽向上背身冲锋 & 青龙刀气/龙胆枪芒实机交锋！）
+            var heroSim = new BattleSim(GameDefs.Stages[0], auditProg, 4242, false, false, auditOpp);
+            heroSim.SpawnUnitDirect(new HexCoord(0, -2), Faction.Player, UnitKind.ShuZhaoYun, 1);  // 向上冲锋背身3/4白马赵云
+            heroSim.SpawnUnitDirect(new HexCoord(1, -2), Faction.Player, UnitKind.ShuGuanYu, 1);   // 向上冲锋背身3/4武圣关羽
+            heroSim.SpawnUnitDirect(new HexCoord(-1, 0), Faction.Player, UnitKind.ShuZhaoYun, 2);  // 中线交锋赵云（激发龙胆枪芒！）
+            heroSim.SpawnUnitDirect(new HexCoord(-1, 1), Faction.Enemy,  UnitKind.WeiCavalry, 1);
+            heroSim.SpawnUnitDirect(new HexCoord(1, 0),  Faction.Player, UnitKind.ShuGuanYu, 2);   // 中线交锋关羽（激发青龙偃月刀气！）
+            heroSim.SpawnUnitDirect(new HexCoord(1, 1),  Faction.Enemy,  UnitKind.WeiBoss, 1);
+            heroSim.SpawnUnitDirect(new HexCoord(0, 2),  Faction.Enemy,  UnitKind.WeiCavalry, 1);  // 向下正身冲锋黑马虎豹骑
+            _sim = heroSim;
+            _board.BindSim(_sim);
+            _board.SetLobbyPresentation(false);
+            _hud.ShowBattle(_sim, 46);
+            for (int k = 0; k < 3; k++) { _sim.Step(0.06f); FlushSimEvents(); _board.SyncVisuals(0.06f); }
+            _hud.SyncBattleHud(_sim, 1f, false, false);
+            yield return null;
+            yield return CaptureFrame(Path.Combine(outDir, "15_hero_combat_vfx.png"));
+
+            Debug.Log("[Audit] 17/17 Style A v0.6.0 full-coverage screenshots captured -> " + outDir);
             Application.Quit(0);
         }
 

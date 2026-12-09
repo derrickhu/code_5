@@ -264,5 +264,43 @@ namespace SanGuo.Tests
             Assert.IsTrue(prog.AwardVictoryChest(2), "Victory must fill empty chest slot with Gold Chest");
             Assert.AreEqual(3, prog.ChestSlots[0]);
         }
+
+        [Test]
+        public void BattleSim_NoEnemyGeyserSpike_And_ZeroViewportClipping()
+        {
+            // 1. 零截半屏门禁：3 张竞技场所有六边形外顶点 |wx|+0.866 必须严格落入设计半宽 6.42f 内（留 >=0.35 碧水安全边，绝不截半个 ?25！）
+            foreach (var stage in GameDefs.Stages)
+            {
+                var sim = new BattleSim(stage, new PlayerProgress(), 2026);
+                foreach (var c in sim.Grid.Keys)
+                {
+                    c.ToWorldXZ(out float wx, out float wz);
+                    Assert.LessOrEqual(System.Math.Abs(wx) + 0.866f, 6.12f,
+                        $"{stage.Title} hex {c} outer edge {System.Math.Abs(wx) + 0.866f:F2} exceeds safe margin inside 6.42f viewport!");
+                }
+            }
+
+            // 2. 防「2:00 敌兵突然泉涌」回归门禁：全 180s 战局严禁偷开 EnemyDoubleSpawnTimer，且任意 2s 窗口敌军出兵数 <= 4！
+            var duel = new BattleSim(GameDefs.Stages[0], new PlayerProgress(), 4242);
+            int maxEnemySpawnIn2s = 0;
+            var recentSpawns = new System.Collections.Generic.Queue<float>();
+            var knownEnemyIds = new System.Collections.Generic.HashSet<int>();
+            for (int t = 0; t < 1600 && !duel.IsFinished; t++)
+            {
+                if (duel.IsPausedForStratagem) duel.ChooseStratagem(0, false);
+                duel.Step(0.1f);
+                Assert.AreEqual(0f, duel.EnemyDoubleSpawnTimer, 0.001f, "AI opponent must NEVER secretly activate hidden DoubleSpawn geyser!");
+                foreach (var u in duel.Units)
+                {
+                    if (u.Faction == Faction.Enemy && knownEnemyIds.Add(u.Id))
+                        recentSpawns.Enqueue(duel.ElapsedTime);
+                }
+                while (recentSpawns.Count > 0 && duel.ElapsedTime - recentSpawns.Peek() > 2.0f)
+                    recentSpawns.Dequeue();
+                if (recentSpawns.Count > maxEnemySpawnIn2s) maxEnemySpawnIn2s = recentSpawns.Count;
+            }
+            TestContext.Out.WriteLine($"[AntiGeyser] maxEnemySpawnIn2s={maxEnemySpawnIn2s}");
+            Assert.LessOrEqual(maxEnemySpawnIn2s, 4, $"Enemy soldier geyser detected ({maxEnemySpawnIn2s} spawns in 2.0s)!");
+        }
     }
 }
