@@ -30,6 +30,9 @@ namespace SanGuo.Sim
         public float TowerDoubleSpeedTimer { get; private set; }
         public float MoveHasteTimer { get; private set; }
         public float PlayerSiegeBonus { get; private set; }
+        public bool EmergencyAirdropOffered { get; private set; }
+        public bool EmergencyAirdropClaimed { get; private set; }
+        public int WinStreakGoldBonus { get; private set; }
         public readonly List<StratagemDefV10> PendingStratagemsV10 = new List<StratagemDefV10>(3);
 
         int _playerMysteryEmptyStreak;
@@ -48,7 +51,7 @@ namespace SanGuo.Sim
                 $"第{c.StageNumber}关",
                 c.Title,
                 c.Subtitle,
-                180f, 75,
+                180f, 100,
                 c.AiDecisionInterval,
                 c.EnemyStatMult,
                 (int)Math.Round(95f * EconomyService.GetStageEconomyScale(c.StageNumber)),
@@ -68,6 +71,11 @@ namespace SanGuo.Sim
             sim.ActiveBossMechanic = c.BossMechanic;
             sim.IsFairArenaMode = false;
             if (c.StageNumber <= 2) sim._enemyAiTimer = 9.5f;
+            if (progress != null && progress.WinStreak >= 2)
+            {
+                sim.WinStreakGoldBonus = Math.Min(3, progress.WinStreak) * 10;
+                sim.PlayerGold += sim.WinStreakGoldBonus;
+            }
             return sim;
         }
 
@@ -103,6 +111,171 @@ namespace SanGuo.Sim
                 && (offer == SlotOfferKind.Barracks100 || offer == SlotOfferKind.Barracks250))
                 return raw / 2;
             return raw;
+        }
+
+        int GetEquippedTowerCardIdV10()
+        {
+            var deck = Progress.ActiveDeck;
+            int id = deck != null && deck.CardIds != null && deck.CardIds.Length > 1 ? deck.CardIds[1] : 16;
+            var def = MasterCatalog.GetCard(id);
+            return def.IsTower ? id : 16;
+        }
+
+        int GetStartingPlayerUnitCardIdV10()
+        {
+            var deck = Progress.ActiveDeck;
+            int bestId = 0;
+            int bestRarity = int.MaxValue;
+            for (int i = 2; i < 8 && deck != null && i < deck.CardIds.Length; i++)
+            {
+                int cid = deck.CardIds[i];
+                var def = MasterCatalog.GetCard(cid);
+                if (def.IsGranary || def.IsTower) continue;
+                if ((int)def.Rarity < bestRarity)
+                {
+                    bestRarity = (int)def.Rarity;
+                    bestId = cid;
+                }
+            }
+            return bestId;
+        }
+
+        int RollPlayerDeckCardForOfferV10(SlotOfferKind offer, HexCoord coord)
+        {
+            double r = _rng.NextDouble();
+            Rarity tier;
+            if (offer == SlotOfferKind.Barracks250)
+            {
+                double epicCut = IsLegendaryWaveActive ? 0.72 : 0.90;
+                tier = r < epicCut ? Rarity.Epic : Rarity.Legendary;
+            }
+            else if (offer == SlotOfferKind.Barracks100)
+            {
+                double legProb = IsLegendaryWaveActive ? 0.10 : 0.02;
+                tier = r < 0.48 ? Rarity.Common : (r < 0.86 ? Rarity.Rare : (r < 1.0 - legProb ? Rarity.Epic : Rarity.Legendary));
+            }
+            else
+            {
+                double legProb = IsLegendaryWaveActive ? 0.04 : 0.01;
+                tier = r < 0.72 ? Rarity.Common : (r < 0.92 ? Rarity.Rare : (r < 1.0 - legProb ? Rarity.Epic : Rarity.Legendary));
+            }
+            return RollPlayerDeckCardByTierV10(tier, coord, allowAdjAffinity: offer != SlotOfferKind.Barracks250, allowEpicAdj: offer == SlotOfferKind.Barracks100);
+        }
+
+        int RollPlayerDeckCardByTierV10(Rarity targetTier, HexCoord coord, bool allowAdjAffinity, bool allowEpicAdj = false)
+        {
+            // 自然合营亲和（与敌方完全对称：50金仅亲和普通/稀有，100金可亲和史诗，绝不靠50金白嫖史诗营破坏公平！）
+            if (allowAdjAffinity && _rng.NextDouble() < 0.18)
+            {
+                for (int d = 0; d < 6; d++)
+                {
+                    if (Grid.TryGetValue(coord.Neighbor(d), out var nb) && nb.Building != null &&
+                        nb.Building.Faction == Faction.Player && nb.Building.Kind == BuildingKind.Barracks &&
+                        nb.Building.StarLevel == 1 && nb.Building.CardId >= 0)
+                    {
+                        var adjDef = MasterCatalog.GetCard(nb.Building.CardId);
+                        if (adjDef.Rarity <= Rarity.Rare || (allowEpicAdj && adjDef.Rarity == Rarity.Epic))
+                            return nb.Building.CardId;
+                    }
+                }
+            }
+
+            var deck = Progress.ActiveDeck;
+            var exact = new List<int>(6);
+            var closest = new List<int>(6);
+            int bestDist = int.MaxValue;
+            for (int i = 2; i < 8 && deck != null && i < deck.CardIds.Length; i++)
+            {
+                int cid = deck.CardIds[i];
+                var def = MasterCatalog.GetCard(cid);
+                if (def.IsGranary || def.IsTower) continue;
+                int dist = Math.Abs((int)def.Rarity - (int)targetTier);
+                if (dist == 0) exact.Add(cid);
+                if (dist < bestDist)
+                {
+                    bestDist = dist;
+                    closest.Clear();
+                    closest.Add(cid);
+                }
+                else if (dist == bestDist)
+                {
+                    closest.Add(cid);
+                }
+            }
+            if (exact.Count > 0) return exact[_rng.Next(exact.Count)];
+            if (closest.Count > 0) return closest[_rng.Next(closest.Count)];
+            return targetTier == Rarity.Legendary ? 5 : targetTier == Rarity.Epic ? 4 : targetTier == Rarity.Rare ? 2 : 0;
+        }
+
+        /// <summary>3 种防御塔真实差异化攻击：连弩箭塔(高速点射) / 投石霹雳台(火焰范围溅射+灼烧) / 八卦雷塔(3连环闪电链+减速)！</summary>
+        void FireTowerAttackV10(BuildingState b, float bx, float bz, UnitState target)
+        {
+            float lvlMult = b.Faction == Faction.Player
+                ? (b.CardId >= 0 ? (1f + (Progress.GetOwnedCard(b.CardId).Level - 1) * 0.045f) : Progress.GetTowerLevelMult())
+                : 1f;
+            float baseAtk = (b.Faction == Faction.Player && b.CardId >= 0) ? MasterCatalog.GetCard(b.CardId).BaseAtk : 30f;
+            float dmg = baseAtk * (b.Faction == Faction.Player ? Progress.TerritoryAtkMultiplier * lvlMult * PlayerDmgBuff : Stage.EnemyStatMult * EnemyDmgBuff);
+
+            if (b.Faction == Faction.Player && b.CardId == 17)
+            {
+                // 投石霹雳台：火焰轰击主目标 + 半径 1.45 格内全敌军 65% AoE 溅射 + 灼烧真伤！
+                SpawnProjectile(b.Faction, UnitKind.ShuArcher, 2, bx, bz, target.X, target.Z, target.Id, 0, dmg);
+                for (int i = 0; i < Units.Count; i++)
+                {
+                    var u = Units[i];
+                    if (u.Faction == b.Faction || u.Hp <= 0f) continue;
+                    float dx = u.X - target.X, dz = u.Z - target.Z;
+                    if (dx * dx + dz * dz <= 1.45f * 1.45f)
+                    {
+                        if (u.Id != target.Id) u.Hp -= dmg * 0.65f;
+                        u.BurnDps = Math.Max(u.BurnDps, 14f);
+                        u.BurnTimer = 2.5f;
+                        u.HitFlash = 0.8f;
+                    }
+                }
+            }
+            else if (b.Faction == Faction.Player && b.CardId == 23)
+            {
+                // 八卦雷塔：3 连环闪电链同时电击最多 3 名敌军并施加 18% 减速！
+                int chains = 0;
+                for (int i = 0; i < Units.Count && chains < 3; i++)
+                {
+                    var u = Units[i];
+                    if (u.Faction == b.Faction || u.Hp <= 0f) continue;
+                    float dx = u.X - bx, dz = u.Z - bz;
+                    if (dx * dx + dz * dz <= 4.3f * 4.3f)
+                    {
+                        float chainDmg = dmg * (chains == 0 ? 1.0f : 0.72f);
+                        SpawnProjectile(b.Faction, UnitKind.ShuArcher, 2, bx, bz, u.X, u.Z, u.Id, 0, chainDmg);
+                        u.MoveSpeed = Math.Max(0.45f, u.MoveSpeed * 0.86f);
+                        chains++;
+                    }
+                }
+                if (chains > 0) UltimateCharge = Math.Min(100f, UltimateCharge + chains * 1.8f);
+            }
+            else
+            {
+                SpawnProjectile(b.Faction, b.Faction == Faction.Player ? UnitKind.ShuArcher : UnitKind.WeiArcher, 1, bx, bz, target.X, target.Z, target.Id, 0, dmg);
+            }
+        }
+
+        /// <summary>局内可选 IAA 紧急军饷空投（每局限 1 次，永不弹窗打断玩家，纯可选点击：+120 军饷 + 12 秒全营倍兵！）。</summary>
+        public bool TryClaimEmergencyAirdropViaAd()
+        {
+            if (IsFinished || EmergencyAirdropClaimed) return false;
+            EmergencyAirdropClaimed = true;
+            EmergencyAirdropOffered = true;
+            PlayerGold += 120f;
+            DoubleSpawnTimer = Math.Max(DoubleSpawnTimer, 12f);
+            Events.Add(new SimEvent
+            {
+                Kind = SimEventKind.StratagemApplied,
+                Faction = Faction.Player,
+                X = 0f, Z = -1.2f,
+                Value = 120,
+                Label = "紧急军饷空投 +120金 · 倍兵12s！"
+            });
+            return true;
         }
 
         /// <summary>拆迁己方低阶兵营或粮仓，返还 50% 军饷并立即腾出前线战略格（根治原版 P3 痛点！）。</summary>
@@ -186,15 +359,41 @@ namespace SanGuo.Sim
                 }
             }
 
-            // 4. 中立战略据点（(0,0) 中心夺格实时生效！）
-            if (ActiveLandmark != LandmarkKind.None && ActiveLandmark != LandmarkKind.LotusPond)
+            // 4. 中立战略据点（(0,0) 中心夺格实时生效 + 占领易主震撼事件！全 6 章均激活战略争夺）
+            if (ActiveLandmark != LandmarkKind.None)
             {
-                if (Grid.TryGetValue(LandmarkCoord, out var lc))
+                if (Grid.TryGetValue(LandmarkCoord, out var lc) && lc.Owner != LandmarkOwner)
+                {
                     LandmarkOwner = lc.Owner;
+                    if (LandmarkOwner != Faction.None)
+                    {
+                        LandmarkCoord.ToWorldXZ(out float lx, out float lz);
+                        Events.Add(new SimEvent
+                        {
+                            Kind = SimEventKind.LandmarkCaptured,
+                            Faction = LandmarkOwner,
+                            X = lx, Z = lz,
+                            Label = LandmarkOwner == Faction.Player ? "★ 我军占领中立战略据点！" : "⚠ 敌军抢占中立战略据点！"
+                        });
+                    }
+                }
 
                 if (LandmarkOwner != Faction.None)
                 {
-                    if (ActiveLandmark == LandmarkKind.WuchaoGranary)
+                    if (ActiveLandmark == LandmarkKind.LotusPond)
+                    {
+                        _landmarkGoldAccum += dt * 1.8f;
+                        if (_landmarkGoldAccum >= 1f)
+                        {
+                            float g = (float)Math.Floor(_landmarkGoldAccum);
+                            _landmarkGoldAccum -= g;
+                            if (LandmarkOwner == Faction.Player) PlayerGold += g;
+                            else EnemyGold += g;
+                        }
+                        if (LandmarkOwner == Faction.Player) UltimateCharge = Math.Min(100f, UltimateCharge + dt * 0.8f);
+                        else EnemyUltimateCharge = Math.Min(100f, EnemyUltimateCharge + dt * 0.8f);
+                    }
+                    else if (ActiveLandmark == LandmarkKind.WuchaoGranary)
                     {
                         _landmarkGoldAccum += dt * 4.0f;
                         if (_landmarkGoldAccum >= 1f)
@@ -275,6 +474,21 @@ namespace SanGuo.Sim
                     }
                 }
             }
+
+            // 6. 局内高意图 IAA 紧急空投提示（仅当 42s 后且处于劣势或军饷见底，绝不暂停、纯可选！）
+            if (!EmergencyAirdropOffered && !EmergencyAirdropClaimed && !IsLivePeerPvp && ElapsedTime >= 42f && RemainingTime >= 35f)
+            {
+                if (EnemyTileCount >= PlayerTileCount + 5 || (PlayerGold < 28f && ElapsedTime >= 65f))
+                {
+                    EmergencyAirdropOffered = true;
+                    Events.Add(new SimEvent
+                    {
+                        Kind = SimEventKind.EmergencyAirdropReady,
+                        Faction = Faction.Player,
+                        Label = "紧急军饷空投已就绪！"
+                    });
+                }
+            }
         }
 
         /// <summary>执行非火船的 5 件主公宝物差异化主动大招（火船沿用原版 5 船 V 字编队）。</summary>
@@ -338,6 +552,7 @@ namespace SanGuo.Sim
                 Kind = SimEventKind.UltimateCast,
                 Faction = Faction.Player,
                 X = 0f, Z = 1.2f,
+                ArtifactId = aid,
                 Label = $"{adef.Name}·{adef.ActiveTitle}!"
             });
             RecountTerritory();

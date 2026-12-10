@@ -113,7 +113,7 @@ namespace SanGuo.Sim
 
                 new CardDefV10(1, "白毦亲卫", CampKind.Shu, UnitClassKind.Melee, Rarity.Rare, "蜀·稀有盾枪",
                     "Art/Units/unit_shu_baiers", UnitKind.ShuSpear, false, false,
-                    310f, 18f, 1.22f, 0.90f, 1.10f, 6.8f, 1740f, 1, "进场护盾",
+                    245f, 17f, 1.22f, 0.90f, 1.10f, 6.8f, 1680f, 1, "进场护盾",
                     "刘备亲军精锐，进场自带 20% 护盾，专顶敌方箭塔与强弓集火。",
                     MakeRunes("玉盾固守", "进场护盾增强", RuneEffectKind.ShieldOnSpawnPct, 0.12f, 0.03f,
                               "盾墙反震", "反弹近战伤害", RuneEffectKind.ReflectDmgPct, 0.10f, 0.025f,
@@ -424,22 +424,31 @@ namespace SanGuo.Sim
 
         static TerritoryTileDef[] BuildTerritoryTiles()
         {
-            // 按由内向外的螺旋六边形坐标生成 60 块真实九州岛屿地块，视觉上呈完整六边形青玉岛
+            // 按严格无重叠的连续螺旋六边形坐标生成 60 块真实九州岛屿地块（每步相邻距离=1，59条道路首尾无缝衔接！）
             var coords = new (int q, int r)[60];
             int cursor = 0;
-            coords[cursor++] = (0, 0);
-            int[] dq = { 1, 0, -1, -1, 0, 1 };
-            int[] dr = { 0, 1, 1, 0, -1, -1 };
+            int q = 0, r = 0;
+            coords[cursor++] = (q, r);
+            int[] dq = { 1, 1, 0, -1, -1 };
+            int[] dr = { -1, 0, 1, 1, 0 };
             for (int ring = 1; ring <= 4 && cursor < 60; ring++)
             {
-                int q = -ring, r = 0;
-                for (int side = 0; side < 6 && cursor < 60; side++)
+                // 从上一圈终点 (-ring+1, ring-1) 向西步入新圈 (-ring, ring-1)，再沿 (-q) 边北上 (ring-1) 步至 (-ring, 0)
+                q -= 1;
+                coords[cursor++] = (q, r);
+                for (int up = 0; up < ring - 1 && cursor < 60; up++)
+                {
+                    r -= 1;
+                    coords[cursor++] = (q, r);
+                }
+                // 沿六边形其余 5 条外边顺时针各行 ring 步，最终精准落于 (-ring, +ring)
+                for (int side = 0; side < 5 && cursor < 60; side++)
                 {
                     for (int step = 0; step < ring && cursor < 60; step++)
                     {
-                        coords[cursor++] = (q, r);
                         q += dq[side];
                         r += dr[side];
+                        coords[cursor++] = (q, r);
                     }
                 }
             }

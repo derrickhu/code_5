@@ -657,6 +657,8 @@ namespace SanGuo.Sim
             if (won)
             {
                 Progress.MatchesWon++;
+                Progress.WinStreak++;
+                if (Progress.WinStreak > Progress.BestWinStreak) Progress.BestWinStreak = Progress.WinStreak;
                 BumpDailyQuest(QuestGoalType.WinBattle, 1);
                 if (isArena)
                 {
@@ -688,6 +690,7 @@ namespace SanGuo.Sim
             }
             else
             {
+                Progress.WinStreak = 0;
                 if (isArena) Progress.Trophies = Math.Max(800, Progress.Trophies - 14);
                 float scale = EconomyService.GetStageEconomyScale(Math.Max(1, stageNum1Based));
                 reward = new RewardBundle

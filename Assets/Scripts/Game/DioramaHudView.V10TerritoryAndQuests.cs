@@ -28,6 +28,8 @@ namespace SanGuo.Game
         Text _tv10IdleTxt, _tv10NextTileNameTxt, _tv10NextTileDescTxt, _tv10UnlockBtnTxt;
         Button _tv10Idle1xBtn, _tv10Idle2xBtn, _tv10UnlockBtn;
         readonly List<HexTileNodeUi> _tv10HexNodes = new List<HexTileNodeUi>();
+        readonly List<Image> _tv10RoadLines = new List<Image>();
+        int _tv10NextPulseIdx = -1;
         GameSession _tv10LastSession;
 
         sealed class HexTileNodeUi
@@ -120,37 +122,50 @@ namespace SanGuo.Game
             if (_tv10Idle1xBtn != null) _tv10Idle1xBtn.interactable = !idle.IsEmpty;
             if (_tv10Idle2xBtn != null) _tv10Idle2xBtn.interactable = !idle.IsEmpty && p.DailyOffline2xCount < 2;
 
-            // 60 格真实螺旋六边形节点着色
+            // 60 格真实螺旋六边形节点着色 + 黄金征服连线 + 第 36 格传国玉玺标记
+            _tv10NextPulseIdx = unlocked < 60 ? unlocked : -1;
+            for (int i = 0; i < _tv10RoadLines.Count; i++)
+            {
+                bool lit = i + 1 < unlocked;
+                bool next = i + 1 == unlocked;
+                _tv10RoadLines[i].color = lit ? new Color(0.96f, 0.80f, 0.34f, 0.88f)
+                                       : next ? new Color(1.00f, 0.88f, 0.42f, 0.65f)
+                                       : new Color(0.32f, 0.42f, 0.44f, 0.38f);
+            }
             for (int i = 0; i < _tv10HexNodes.Count && i < MasterCatalog.TerritoryTiles.Length; i++)
             {
                 var ui = _tv10HexNodes[i];
                 var tile = MasterCatalog.TerritoryTiles[i];
                 bool isOpen = i < unlocked;
                 bool isNext = i == unlocked && unlocked < 60;
+                bool isSealTile = i == 35;
+                ui.Bg.rectTransform.localScale = Vector3.one;
                 if (isOpen)
                 {
-                    ui.Bg.color = tile.Kind == TerritoryTileKind.MysteryVault ? new Color(0.95f, 0.72f, 0.24f, 1f)
+                    ui.Bg.color = isSealTile ? new Color(1.00f, 0.80f, 0.22f, 1f)
+                                : tile.Kind == TerritoryTileKind.MysteryVault ? new Color(0.95f, 0.72f, 0.24f, 1f)
                                 : tile.Kind == TerritoryTileKind.GoldVein     ? new Color(0.26f, 0.78f, 0.56f, 1f)
                                 : tile.Kind == TerritoryTileKind.RunePavilion ? new Color(0.28f, 0.64f, 0.90f, 1f)
                                 : new Color(0.20f, 0.68f, 0.48f, 1f);
-                    ui.Label.text = tile.Kind == TerritoryTileKind.MysteryVault ? "秘"
+                    ui.Label.text = isSealTile ? "玺"
+                                  : tile.Kind == TerritoryTileKind.MysteryVault ? "秘"
                                   : tile.Kind == TerritoryTileKind.GoldVein     ? "矿"
                                   : tile.Kind == TerritoryTileKind.RunePavilion ? "攻" : "守";
-                    ui.Label.color = ColCreamText;
+                    ui.Label.color = isSealTile ? ColDarkInk : ColCreamText;
                     ui.Btn.interactable = false;
                 }
                 else if (isNext)
                 {
-                    ui.Bg.color = new Color(1.00f, 0.84f, 0.26f, 1f);
+                    ui.Bg.color = new Color(1.00f, 0.86f, 0.30f, 1f);
                     ui.Label.text = "拓";
-                    ui.Label.color = ColDarkInk;
+                    ui.Label.color = ColGoldTrim;
                     ui.Btn.interactable = true;
                 }
                 else
                 {
-                    ui.Bg.color = new Color(0.18f, 0.24f, 0.26f, 0.84f);
-                    ui.Label.text = (i + 1).ToString();
-                    ui.Label.color = new Color(0.62f, 0.70f, 0.72f, 0.80f);
+                    ui.Bg.color = isSealTile ? new Color(0.58f, 0.42f, 0.18f, 0.92f) : new Color(0.18f, 0.24f, 0.26f, 0.84f);
+                    ui.Label.text = isSealTile ? "玉玺" : (i + 1).ToString();
+                    ui.Label.color = isSealTile ? ColGoldTrim : new Color(0.62f, 0.70f, 0.72f, 0.80f);
                     ui.Btn.interactable = false;
                 }
             }
@@ -330,27 +345,56 @@ namespace SanGuo.Game
             _tv10Idle2xBtn = MakeArtButton("Idle2xBtn", idleBar, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(216, 18), new Vector2(400, 66), UiBtnStyle.Gold, "★ 观礼双倍征收 (2×)", 24, out _);
             _tv10Idle2xBtn.onClick.AddListener(() => OnClaimIdleTerritory?.Invoke(true));
 
-            // 60 格交互式螺旋六边形沙盘视口（内置 RectMask2D 防溢出，精确居中容纳全部 60 格！）
+            // 60 格交互式螺旋六边形沙盘视口（自动几何居正 + 黄金拓土路线连线 + RectMask2D 防溢出！）
             var mapPanel = MakeSlicedBox("Hex60Canvas", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 new Vector2(0, -14), new Vector2(912, 868), "ui_card_mahogany");
             mapPanel.gameObject.AddComponent<RectMask2D>();
 
-            var legend = MakeText("Legend", mapPanel, "图例：矿=金矿产金  攻=兵法全军攻  守=烽火全军血  秘=奇遇爆玉璧  拓=点击拓土", _boldFont, 19, new Color(0.90f, 0.94f, 0.88f, 0.92f), TextAnchor.MiddleCenter);
+            var legend = MakeText("Legend", mapPanel, "图例：矿=金矿  攻=兵法  守=烽火  秘=奇遇  玉玺=36格送传奇宝物  拓=点击拓土", _boldFont, 18, new Color(0.92f, 0.95f, 0.88f, 0.94f), TextAnchor.MiddleCenter);
             legend.rectTransform.anchorMin = new Vector2(0, 1); legend.rectTransform.anchorMax = new Vector2(1, 1); legend.rectTransform.pivot = new Vector2(0.5f, 1);
             legend.rectTransform.anchoredPosition = new Vector2(0, -18); legend.rectTransform.sizeDelta = new Vector2(-24, 30);
 
             _tv10HexNodes.Clear();
-            float hexSize = 37.5f;
+            _tv10RoadLines.Clear();
+            float hexSize = 46.5f;
             float sqrt3 = Mathf.Sqrt(3f);
+            var rawPts = new Vector2[MasterCatalog.TerritoryTiles.Length];
+            float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
             for (int i = 0; i < MasterCatalog.TerritoryTiles.Length; i++)
             {
                 var tile = MasterCatalog.TerritoryTiles[i];
-                int idx = i;
                 float px = hexSize * (sqrt3 * tile.Q + sqrt3 * 0.5f * tile.R);
-                float py = hexSize * (1.5f * tile.R) - 16f;
+                float py = hexSize * (1.5f * tile.R);
+                rawPts[i] = new Vector2(px, py);
+                if (px < minX) minX = px; if (px > maxX) maxX = px;
+                if (py < minY) minY = py; if (py > maxY) maxY = py;
+            }
+            Vector2 centerShift = new Vector2((minX + maxX) * 0.5f, (minY + maxY) * 0.5f + 16f);
 
+            // 先铺 59 段拓土路线连线（位于节点下方）
+            for (int i = 0; i < rawPts.Length - 1; i++)
+            {
+                Vector2 a = rawPts[i] - centerShift;
+                Vector2 b = rawPts[i + 1] - centerShift;
+                Vector2 mid = (a + b) * 0.5f;
+                Vector2 diff = b - a;
+                float len = diff.magnitude;
+                float ang = Mathf.Atan2(diff.y, diff.x) * Mathf.Rad2Deg;
+                var lineRt = MakeBox($"Road_{i}", mapPanel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                    mid, new Vector2(len, 6f), new Color(0.32f, 0.42f, 0.44f, 0.42f));
+                lineRt.localRotation = Quaternion.Euler(0f, 0f, ang);
+                var img = lineRt.GetComponent<Image>();
+                img.raycastTarget = false;
+                _tv10RoadLines.Add(img);
+            }
+
+            // 再铺 60 枚精确居正的六边形领地节点
+            for (int i = 0; i < MasterCatalog.TerritoryTiles.Length; i++)
+            {
+                int idx = i;
+                Vector2 pt = rawPts[i] - centerShift;
                 var nodeRt = MakeSlicedBox($"HexTile_{i}", mapPanel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                    new Vector2(px, py), new Vector2(60, 60), "ui_badge_ring");
+                    pt, new Vector2(64, 64), "ui_badge_ring");
                 var img = nodeRt.GetComponent<Image>();
                 img.type = Image.Type.Simple;
                 var btn = nodeRt.gameObject.AddComponent<Button>();

@@ -16,6 +16,7 @@ namespace SanGuo.Game
         public event Action OnRefreshShopAd;
         public event Action<bool, int> OnGachaPull; // (isArtifactBanner, count 1 or 10)
         public event Action<int> OnClaimAdMilestone;
+        public event Action OnDoubleLastChestAd;
 
         GameObject _shopModal;
         Text _shopResCoinsTxt, _shopResJadeTxt, _shopResScrollsTxt, _shopPityTxt, _shopAdCountTxt;
@@ -24,12 +25,35 @@ namespace SanGuo.Game
         readonly List<ShopSlotUi> _shopSlotUis = new List<ShopSlotUi>();
         readonly List<AdMilestoneUi> _adMilestoneUis = new List<AdMilestoneUi>();
 
-        // 5 幕招贤抽卡仪式弹窗
+        // 5 幕动画招贤抽卡仪式弹窗（错峰弹卡 + 紫光假翻抖动爆裂变赤金反转 + 一键全翻！）
         GameObject _gachaModal;
-        Text _gachaBannerTxt, _gachaSubTxt;
+        Text _gachaBannerTxt, _gachaSubTxt, _gachaCloseBtnTxt;
         RectTransform _gachaGridRoot;
         Button _gachaCloseBtn;
-        readonly List<GameObject> _gachaCardGos = new List<GameObject>();
+        readonly List<GachaCardAnimUi> _gachaCards = new List<GachaCardAnimUi>();
+        float _gachaElapsed;
+        bool _gachaFullyRevealed;
+
+        // 旗舰 4 槽军匣开箱庆贺弹窗（展示武将立绘+碎片+铜钱+木材+残卷 + 观礼双倍 2× 按钮！）
+        GameObject _chestUnboxV10Modal;
+        Image _cu10ChestIcon, _cu10HeroIcon, _cu10HeroFrame;
+        Text _cu10TitleTxt, _cu10HeroNameTxt, _cu10RewardsTxt;
+        Button _cu10DoubleBtn;
+        bool _cu10Doubled;
+
+        sealed class GachaCardAnimUi
+        {
+            public GameObject Go;
+            public RectTransform Rt;
+            public Image FrameBg;
+            public Text TagTxt;
+            public GachaPullItem Item;
+            public float RevealAt;
+            public float FakeFlipAt;
+            public bool Popped;
+            public bool FlippedGold;
+            public Vector2 BasePos;
+        }
 
         sealed class ShopSlotUi
         {
@@ -50,12 +74,14 @@ namespace SanGuo.Game
         {
             BuildShopModal(root);
             BuildGachaCeremonyModal(root);
+            BuildTimedChestUnboxV10Modal(root);
         }
 
         public void HideV10ShopModals()
         {
             if (_shopModal != null) _shopModal.SetActive(false);
             if (_gachaModal != null) _gachaModal.SetActive(false);
+            if (_chestUnboxV10Modal != null) _chestUnboxV10Modal.SetActive(false);
         }
 
         public void ShowShopModal(GameSession session)
@@ -140,11 +166,13 @@ namespace SanGuo.Game
             }
         }
 
-        public void ShowGachaCeremony(List<GachaPullItem> items, bool isArtifactBanner)
+        public void ShowGachaCeremony(List<GachaPullItem> items, bool isArtifactBanner, bool instantReveal = false)
         {
             if (_gachaModal == null || items == null || items.Count == 0) return;
             _gachaModal.SetActive(true);
             _gachaModal.transform.SetAsLastSibling();
+            _gachaElapsed = 0f;
+            _gachaFullyRevealed = instantReveal;
 
             bool hasLegend = false;
             bool hasFakeOut = false;
@@ -161,10 +189,12 @@ namespace SanGuo.Game
             _gachaSubTxt.text = hasFakeOut
                 ? "紫光骤裂化赤金！恭喜主公触发高光天命反转！"
                 : $"本次共获 {items.Count} 项战利品，碎片已自动汇入牌库！";
+            if (_gachaCloseBtnTxt != null)
+                _gachaCloseBtnTxt.text = instantReveal ? "全部收入麾下" : "一键全翻";
 
-            for (int i = 0; i < _gachaCardGos.Count; i++)
-                if (_gachaCardGos[i] != null) Destroy(_gachaCardGos[i]);
-            _gachaCardGos.Clear();
+            for (int i = 0; i < _gachaCards.Count; i++)
+                if (_gachaCards[i].Go != null) Destroy(_gachaCards[i].Go);
+            _gachaCards.Clear();
 
             int cols = items.Count == 1 ? 1 : 5;
             float cw = items.Count == 1 ? 320f : 162f;
@@ -180,9 +210,10 @@ namespace SanGuo.Game
                 float x = (c - (rowCount - 1) * 0.5f) * (cw + gapX);
                 float y = items.Count == 1 ? 20f : (130f - r * (ch + gapY));
 
+                string initSkin = (!instantReveal && it.FakeOutReversal) ? "ui_card_epic"
+                                : (it.FakeOutReversal ? "ui_card_legend" : RarityCardSkin(it.Rarity));
                 var card = MakeSlicedBox($"GItem_{i}", _gachaGridRoot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                    new Vector2(x, y), new Vector2(cw, ch), RarityCardSkin(it.Rarity));
-                _gachaCardGos.Add(card.gameObject);
+                    new Vector2(x, y), new Vector2(cw, ch), initSkin);
 
                 string spKey = it.CardId >= 0
                     ? MasterCatalog.GetCard(it.CardId).SpriteKey
@@ -191,27 +222,154 @@ namespace SanGuo.Game
                 artGo.transform.SetParent(card, false);
                 var artRt = artGo.AddComponent<RectTransform>();
                 artRt.anchorMin = artRt.anchorMax = artRt.pivot = new Vector2(0.5f, 1f);
-                artRt.anchoredPosition = new Vector2(0, items.Count == 1 ? -34f : -16f);
-                artRt.sizeDelta = items.Count == 1 ? new Vector2(210, 210) : new Vector2(112, 112);
+                artRt.anchoredPosition = new Vector2(0, items.Count == 1 ? -30f : -14f);
+                artRt.sizeDelta = items.Count == 1 ? new Vector2(210, 210) : new Vector2(106, 106);
                 var artImg = artGo.AddComponent<Image>();
                 artImg.sprite = GetArtSprite(spKey);
                 artImg.preserveAspect = true;
                 artImg.raycastTarget = false;
 
-                var nTxt = MakeText("N", card, it.DisplayName, _heavyFont, items.Count == 1 ? 30 : 19, ColCreamText, TextAnchor.MiddleCenter);
+                var nTxt = MakeText("N", card, it.DisplayName, _heavyFont, items.Count == 1 ? 30 : 18, ColCreamText, TextAnchor.MiddleCenter);
                 nTxt.rectTransform.anchorMin = new Vector2(0, 0); nTxt.rectTransform.anchorMax = new Vector2(1, 0);
                 nTxt.rectTransform.pivot = new Vector2(0.5f, 0);
-                nTxt.rectTransform.anchoredPosition = new Vector2(0, items.Count == 1 ? 56 : 36);
-                nTxt.rectTransform.sizeDelta = new Vector2(-12, 46);
+                nTxt.rectTransform.anchoredPosition = new Vector2(0, items.Count == 1 ? 62 : 44);
+                nTxt.rectTransform.sizeDelta = new Vector2(-14, 46);
                 AddShadowOutline(nTxt.gameObject, new Color(0.04f, 0.04f, 0.03f, 0.94f));
 
-                string tagStr = it.FakeOutReversal ? "★逆转金" : (it.IsNewUnlock ? "★新解锁" : GameDefs.RarityName(it.Rarity));
-                var tTxt = MakeText("T", card, tagStr, _heavyFont, items.Count == 1 ? 24 : 17, RarityTextColor(it.Rarity), TextAnchor.MiddleCenter);
+                string tagStr = (!instantReveal && it.FakeOutReversal) ? "史诗?"
+                              : (it.FakeOutReversal ? "★逆转金" : (it.IsNewUnlock ? "★新解锁" : GameDefs.RarityName(it.Rarity)));
+                Color tagCol = (!instantReveal && it.FakeOutReversal) ? RarityTextColor(Rarity.Epic)
+                             : (it.FakeOutReversal ? ColGoldTrim : RarityTextColor(it.Rarity));
+                var tTxt = MakeText("T", card, tagStr, _heavyFont, items.Count == 1 ? 24 : 17, tagCol, TextAnchor.MiddleCenter);
                 tTxt.rectTransform.anchorMin = new Vector2(0, 0); tTxt.rectTransform.anchorMax = new Vector2(1, 0);
                 tTxt.rectTransform.pivot = new Vector2(0.5f, 0);
-                tTxt.rectTransform.anchoredPosition = new Vector2(0, 10);
-                tTxt.rectTransform.sizeDelta = new Vector2(-10, 28);
+                tTxt.rectTransform.anchoredPosition = new Vector2(0, 18);
+                tTxt.rectTransform.sizeDelta = new Vector2(-14, 26);
+
+                float revealAt = instantReveal ? 0f : (0.10f + i * 0.085f);
+                if (!instantReveal) card.localScale = Vector3.zero;
+                _gachaCards.Add(new GachaCardAnimUi
+                {
+                    Go = card.gameObject,
+                    Rt = card,
+                    FrameBg = card.GetComponent<Image>(),
+                    TagTxt = tTxt,
+                    Item = it,
+                    RevealAt = revealAt,
+                    FakeFlipAt = revealAt + 0.42f,
+                    Popped = instantReveal,
+                    FlippedGold = instantReveal || !it.FakeOutReversal,
+                    BasePos = new Vector2(x, y),
+                });
             }
+        }
+
+        public void RevealAllGachaInstant()
+        {
+            _gachaFullyRevealed = true;
+            for (int i = 0; i < _gachaCards.Count; i++)
+            {
+                var c = _gachaCards[i];
+                c.Popped = true;
+                c.FlippedGold = true;
+                if (c.Rt != null)
+                {
+                    c.Rt.localScale = Vector3.one;
+                    c.Rt.anchoredPosition = c.BasePos;
+                }
+                if (c.FrameBg != null) c.FrameBg.sprite = GetUiSprite(RarityCardSkin(c.Item.Rarity));
+                if (c.TagTxt != null)
+                {
+                    c.TagTxt.text = c.Item.FakeOutReversal ? "★逆转金" : (c.Item.IsNewUnlock ? "★新解锁" : GameDefs.RarityName(c.Item.Rarity));
+                    c.TagTxt.color = RarityTextColor(c.Item.Rarity);
+                }
+            }
+            if (_gachaCloseBtnTxt != null) _gachaCloseBtnTxt.text = "全部收入麾下";
+        }
+
+        void TickGachaCeremony(float dt)
+        {
+            if (_gachaModal == null || !_gachaModal.activeSelf || _gachaFullyRevealed) return;
+            _gachaElapsed += dt;
+            bool allDone = true;
+            for (int i = 0; i < _gachaCards.Count; i++)
+            {
+                var c = _gachaCards[i];
+                if (_gachaElapsed < c.RevealAt) { allDone = false; continue; }
+                if (!c.Popped)
+                {
+                    c.Popped = true;
+                    AudioManager.Instance?.PlayGachaRevealStep(i, c.Item.FakeOutReversal ? Rarity.Epic : c.Item.Rarity, false);
+                }
+                float age = _gachaElapsed - c.RevealAt;
+                if (age < 0.22f)
+                {
+                    allDone = false;
+                    float t = age / 0.22f;
+                    float sc = t < 0.65f ? Mathf.Lerp(0.25f, 1.16f, t / 0.65f) : Mathf.Lerp(1.16f, 1.0f, (t - 0.65f) / 0.35f);
+                    c.Rt.localScale = new Vector3(sc, sc, 1f);
+                }
+                else
+                {
+                    c.Rt.localScale = Vector3.one;
+                }
+
+                // 紫变金假翻震颤反转演出！
+                if (!c.FlippedGold && c.Item.FakeOutReversal)
+                {
+                    allDone = false;
+                    if (_gachaElapsed < c.FakeFlipAt)
+                    {
+                        float jx = Mathf.Sin(_gachaElapsed * 68f) * 6f;
+                        c.Rt.anchoredPosition = c.BasePos + new Vector2(jx, 0f);
+                    }
+                    else
+                    {
+                        c.FlippedGold = true;
+                        c.Rt.anchoredPosition = c.BasePos;
+                        c.Rt.localScale = new Vector3(1.24f, 1.24f, 1f);
+                        c.FrameBg.sprite = GetUiSprite("ui_card_legend");
+                        c.TagTxt.text = "★逆转金";
+                        c.TagTxt.color = ColGoldTrim;
+                        AudioManager.Instance?.PlayGachaRevealStep(i, Rarity.Legendary, true);
+                    }
+                }
+            }
+            if (allDone)
+            {
+                _gachaFullyRevealed = true;
+                if (_gachaCloseBtnTxt != null) _gachaCloseBtnTxt.text = "全部收入麾下";
+            }
+        }
+
+        public void ShowTimedChestUnboxV10(RewardBundle rew, int tier, bool canDoubleAd)
+        {
+            if (_chestUnboxV10Modal == null || rew == null) return;
+            _cu10Doubled = false;
+            _chestUnboxV10Modal.SetActive(true);
+            _chestUnboxV10Modal.transform.SetAsLastSibling();
+            if (_cu10ChestIcon != null) _cu10ChestIcon.sprite = GetUiSprite(tier >= 2 ? "icon_chest_gold" : "icon_chest_wood");
+            if (_cu10TitleTxt != null) _cu10TitleTxt.text = $"开启 {EconomyService.ChestTierName(tier)}";
+
+            var cardDef = MasterCatalog.GetCard(rew.CardId >= 0 ? rew.CardId : 0);
+            if (_cu10HeroFrame != null) _cu10HeroFrame.sprite = GetUiSprite(RarityCardSkin(cardDef.Rarity));
+            if (_cu10HeroIcon != null) _cu10HeroIcon.sprite = GetArtSprite(cardDef.SpriteKey);
+            if (_cu10HeroNameTxt != null) _cu10HeroNameTxt.text = $"★ 必出名将：【{cardDef.Name}】碎片 ×{Math.Max(1, rew.CardFragments)}";
+            if (_cu10RewardsTxt != null)
+                _cu10RewardsTxt.text = $"铜钱 +{rew.Coins:N0}   ·   木材 +{rew.Wood:N0}   ·   兵法残卷 +{rew.Scrolls:N0}";
+            if (_cu10DoubleBtn != null)
+            {
+                _cu10DoubleBtn.gameObject.SetActive(canDoubleAd);
+                _cu10DoubleBtn.interactable = canDoubleAd;
+            }
+        }
+
+        public void MarkTimedChestDoubledV10(RewardBundle extra)
+        {
+            _cu10Doubled = true;
+            if (_cu10DoubleBtn != null) _cu10DoubleBtn.interactable = false;
+            if (_cu10RewardsTxt != null && extra != null)
+                _cu10RewardsTxt.text = $"★ 已双倍翻倍！总计 铜钱 +{extra.Coins * 2:N0} · 木材 +{extra.Wood * 2:N0} · 残卷 +{extra.Scrolls * 2:N0}";
         }
 
         void BuildShopModal(RectTransform root)
@@ -381,9 +539,53 @@ namespace SanGuo.Game
             _gachaGridRoot.anchoredPosition = new Vector2(0, -18); _gachaGridRoot.sizeDelta = new Vector2(900, 560);
 
             _gachaCloseBtn = MakeArtButton("GachaOkBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
-                new Vector2(0, 42), new Vector2(460, 92), UiBtnStyle.Gold, "全部收入麾下", 32, out _);
-            _gachaCloseBtn.onClick.AddListener(() => _gachaModal.SetActive(false));
+                new Vector2(0, 42), new Vector2(460, 92), UiBtnStyle.Gold, "全部收入麾下", 32, out _gachaCloseBtnTxt);
+            _gachaCloseBtn.onClick.AddListener(() =>
+            {
+                if (!_gachaFullyRevealed) RevealAllGachaInstant();
+                else _gachaModal.SetActive(false);
+            });
             _gachaModal.SetActive(false);
+        }
+
+        void BuildTimedChestUnboxV10Modal(RectTransform root)
+        {
+            _chestUnboxV10Modal = MakePanel("TimedChestUnboxV10Modal", root, new Color(0.02f, 0.05f, 0.05f, 0.90f));
+            StretchModalBackdrop(_chestUnboxV10Modal.GetComponent<RectTransform>());
+
+            var box = MakeSlicedBox("CU10Box", _chestUnboxV10Modal.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(880, 960), "ui_panel_modal");
+
+            var rib = MakeSlicedBox("CU10Rib", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, 32), new Vector2(720, 120), "ui_banner_ribbon");
+            _cu10TitleTxt = MakeText("T", rib, "开启鎏金军匣", _brushFont, 54, ColGoldTrim, TextAnchor.MiddleCenter);
+            _cu10TitleTxt.rectTransform.anchoredPosition = new Vector2(0, 8); _cu10TitleTxt.rectTransform.sizeDelta = new Vector2(560, 76);
+            AddShadowOutline(_cu10TitleTxt.gameObject, new Color(0.08f, 0.03f, 0.02f, 0.96f));
+
+            _cu10ChestIcon = MakeIcon("ChestIco", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -110), new Vector2(148, 148), "icon_chest_gold");
+
+            var heroZone = MakeSlicedBox("HeroRewZone", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                new Vector2(0, 62), new Vector2(760, 290), "ui_panel_parchment_inner");
+            var hFrame = MakeSlicedBox("HFrame", heroZone, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -24), new Vector2(176, 176), "ui_card_epic");
+            _cu10HeroFrame = hFrame.GetComponent<Image>();
+            var hArtGo = new GameObject("HArt"); hArtGo.transform.SetParent(hFrame, false); StretchFull(hArtGo.AddComponent<RectTransform>(), 14f);
+            _cu10HeroIcon = hArtGo.AddComponent<Image>(); _cu10HeroIcon.preserveAspect = true; _cu10HeroIcon.raycastTarget = false;
+            _cu10HeroNameTxt = MakeText("HName", heroZone, "★ 必出名将碎片", _heavyFont, 27, ColDarkInk, TextAnchor.MiddleCenter);
+            _cu10HeroNameTxt.rectTransform.anchorMin = new Vector2(0, 0); _cu10HeroNameTxt.rectTransform.anchorMax = new Vector2(1, 0); _cu10HeroNameTxt.rectTransform.pivot = new Vector2(0.5f, 0);
+            _cu10HeroNameTxt.rectTransform.anchoredPosition = new Vector2(0, 22); _cu10HeroNameTxt.rectTransform.sizeDelta = new Vector2(-32, 42);
+
+            var resBar = MakeSlicedBox("CU10ResBar", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                new Vector2(0, -138), new Vector2(760, 82), "ui_card_jade");
+            _cu10RewardsTxt = MakeText("R", resBar, "铜钱 +500 · 木材 +200 · 残卷 +30", _heavyFont, 25, ColGoldTrim, TextAnchor.MiddleCenter);
+            StretchFull(_cu10RewardsTxt.rectTransform, 14f);
+
+            _cu10DoubleBtn = MakeArtButton("CU10DoubleBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
+                new Vector2(0, 148), new Vector2(720, 96), UiBtnStyle.Gold, "★ 观礼双倍全部战利品 (2×) ★", 30, out _);
+            _cu10DoubleBtn.onClick.AddListener(() => { if (!_cu10Doubled) OnDoubleLastChestAd?.Invoke(); });
+
+            var okBtn = MakeArtButton("CU10OkBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
+                new Vector2(0, 42), new Vector2(420, 84), UiBtnStyle.Jade, "收入军库", 28, out _);
+            okBtn.onClick.AddListener(() => _chestUnboxV10Modal.SetActive(false));
+            _chestUnboxV10Modal.SetActive(false);
         }
     }
 }

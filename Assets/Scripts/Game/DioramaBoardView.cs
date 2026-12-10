@@ -61,6 +61,14 @@ namespace SanGuo.Game
         Material _heroRingWeiMat;
         Material _dustPuffMat;
 
+        // v1.1.0 3D 中立战略据点光环与灯塔视觉
+        GameObject _landmarkBeaconRoot;
+        Transform _landmarkRingTf;
+        Transform _landmarkCrestTf;
+        Material _landmarkRingMat;
+        Material _landmarkPillarMat;
+        Material _landmarkCrestMat;
+
         MaterialPropertyBlock _mpb;
         Vector3 _camBasePos;
         float _camBaseOrthoSize = 8.15f;
@@ -290,6 +298,8 @@ namespace SanGuo.Game
                 "Art/Buildings/bld_barracks_elite",
                 "Art/Buildings/bld_barracks_heavy",
                 "Art/Buildings/bld_tower_pagoda",
+                "Art/Buildings/bld_tower_catapult",
+                "Art/Buildings/bld_tower_lightning",
                 "Art/Buildings/bld_enemy_citadel",
                 "Art/Buildings/bld_enemy_barracks",
                 "Art/Buildings/bld_enemy_mine",
@@ -297,10 +307,29 @@ namespace SanGuo.Game
                 "Art/Units/unit_shu_archer",
                 "Art/Units/unit_shu_guanyu",
                 "Art/Units/unit_shu_zhaoyun",
+                "Art/Units/unit_shu_baiers",
+                "Art/Units/unit_shu_zhangfei",
                 "Art/Units/unit_wei_soldier",
                 "Art/Units/unit_wei_archer",
                 "Art/Units/unit_wei_cavalry",
                 "Art/Units/unit_wei_boss",
+                "Art/Units/unit_wei_dianwei",
+                "Art/Units/unit_wei_simayi",
+                "Art/Units/unit_wu_marine",
+                "Art/Units/unit_wu_firearcher",
+                "Art/Units/unit_wu_ganning",
+                "Art/Units/unit_wu_zhouyu",
+                "Art/Units/unit_qun_turban",
+                "Art/Units/unit_qun_xiliang",
+                "Art/Units/unit_qun_diaochan",
+                "Art/Units/unit_qun_zhangjiao",
+                "Art/Units/unit_qun_lvbu",
+                "Art/UI/Icons/icon_fireship",
+                "Art/UI/Icons/icon_artifact_wood",
+                "Art/UI/Icons/icon_artifact_qimen",
+                "Art/UI/Icons/icon_artifact_charm",
+                "Art/UI/Icons/icon_artifact_drum",
+                "Art/UI/Icons/icon_artifact_seal",
                 "Art/Units/unit_shu_spear_anim",
                 "Art/Units/unit_shu_archer_anim",
                 "Art/Units/unit_shu_guanyu_anim",
@@ -352,9 +381,136 @@ namespace SanGuo.Game
         {
             _sim = sim;
             ClearDynamicObjects();
+            ApplyChapterAtmosphere();
             BuildTilesFromSim();
+            BuildLandmarkBeaconIfNeeded();
             RebuildWalls();
             SyncVisuals(0f);
+        }
+
+        /// <summary>6 大战役章节专属青瓷江水情绪调色（严格遵循冷地暖景原则，保证前景建筑兵团 100% 高对比可读！）。</summary>
+        void ApplyChapterAtmosphere()
+        {
+            if (_waterMat == null) return;
+            int ch = _sim != null && _sim.CampaignStage != null
+                ? Mathf.Clamp(_sim.CampaignStage.ChapterIndex, 0, 5)
+                : (_sim != null ? (_sim.Stage.MapVariant % 3) : 0);
+
+            switch (ch)
+            {
+                case 1: // 长坂双丘：清翠山涧青瓷
+                    _waterMat.SetColor("_DeepColor",    new Color(0.14f, 0.34f, 0.35f, 1f));
+                    _waterMat.SetColor("_MidColor",     new Color(0.22f, 0.48f, 0.46f, 1f));
+                    _waterMat.SetColor("_ShallowColor", new Color(0.36f, 0.64f, 0.58f, 1f));
+                    _waterMat.SetColor("_SunColor",     new Color(0.92f, 0.96f, 0.88f, 1f));
+                    break;
+                case 2: // 赤壁东风：夕照暖金赤江（冷蓝青深底 + 琥珀高光波纹，绝不染脏前排！）
+                    _waterMat.SetColor("_DeepColor",    new Color(0.18f, 0.28f, 0.34f, 1f));
+                    _waterMat.SetColor("_MidColor",     new Color(0.30f, 0.40f, 0.44f, 1f));
+                    _waterMat.SetColor("_ShallowColor", new Color(0.46f, 0.54f, 0.50f, 1f));
+                    _waterMat.SetColor("_SunColor",     new Color(1.00f, 0.82f, 0.56f, 1f));
+                    break;
+                case 3: // 官渡粮道：秋水鎏金青黛
+                    _waterMat.SetColor("_DeepColor",    new Color(0.18f, 0.33f, 0.32f, 1f));
+                    _waterMat.SetColor("_MidColor",     new Color(0.30f, 0.47f, 0.43f, 1f));
+                    _waterMat.SetColor("_ShallowColor", new Color(0.45f, 0.62f, 0.54f, 1f));
+                    _waterMat.SetColor("_SunColor",     new Color(0.98f, 0.90f, 0.70f, 1f));
+                    break;
+                case 4: // 虎牢雄关：玄铁冷靛雄关
+                    _waterMat.SetColor("_DeepColor",    new Color(0.14f, 0.24f, 0.32f, 1f));
+                    _waterMat.SetColor("_MidColor",     new Color(0.22f, 0.35f, 0.44f, 1f));
+                    _waterMat.SetColor("_ShallowColor", new Color(0.34f, 0.48f, 0.56f, 1f));
+                    _waterMat.SetColor("_SunColor",     new Color(0.92f, 0.86f, 0.78f, 1f));
+                    break;
+                case 5: // 五丈星原：星夜碧玉幽岚
+                    _waterMat.SetColor("_DeepColor",    new Color(0.11f, 0.22f, 0.32f, 1f));
+                    _waterMat.SetColor("_MidColor",     new Color(0.18f, 0.34f, 0.46f, 1f));
+                    _waterMat.SetColor("_ShallowColor", new Color(0.30f, 0.50f, 0.60f, 1f));
+                    _waterMat.SetColor("_SunColor",     new Color(0.84f, 0.94f, 1.00f, 1f));
+                    break;
+                default: // 中原逐鹿：宋代天青标准明媚青瓷
+                    _waterMat.SetColor("_DeepColor",    new Color(0.19f, 0.37f, 0.36f, 1f));
+                    _waterMat.SetColor("_MidColor",     new Color(0.28f, 0.50f, 0.47f, 1f));
+                    _waterMat.SetColor("_ShallowColor", new Color(0.40f, 0.65f, 0.60f, 1f));
+                    _waterMat.SetColor("_SunColor",     new Color(0.94f, 0.92f, 0.82f, 1f));
+                    break;
+            }
+        }
+
+        void BuildLandmarkBeaconIfNeeded()
+        {
+            if (_landmarkBeaconRoot != null) { Destroy(_landmarkBeaconRoot); _landmarkBeaconRoot = null; }
+            if (_sim == null || _sim.ActiveLandmark == LandmarkKind.None) return;
+
+            _sim.LandmarkCoord.ToWorldXZ(out float lx, out float lz);
+            _landmarkBeaconRoot = new GameObject("StrategicLandmarkBeacon");
+            _landmarkBeaconRoot.transform.SetParent(_boardRoot, false);
+            _landmarkBeaconRoot.transform.position = new Vector3(lx, 0.26f, lz);
+
+            var ringTex = Resources.Load<Texture2D>("Art/UI/ui_radial_ring");
+            _landmarkRingMat = new Material(_baseVfxAddMat) { mainTexture = ringTex != null ? ringTex : _lanternMat.mainTexture };
+            _landmarkRingMat.SetColor("_Color", new Color(0.98f, 0.82f, 0.28f, 0.44f));
+            _landmarkRingMat.SetFloat("_Boost", 0.82f);
+
+            var ringGo = new GameObject("LandmarkHexRing");
+            ringGo.transform.SetParent(_landmarkBeaconRoot.transform, false);
+            ringGo.transform.localPosition = new Vector3(0f, 0.03f, 0f);
+            ringGo.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            ringGo.transform.localScale = new Vector3(1.38f, 1.38f, 1f);
+            ringGo.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+            ringGo.AddComponent<MeshRenderer>().sharedMaterial = _landmarkRingMat;
+            _landmarkRingTf = ringGo.transform;
+
+            _landmarkPillarMat = new Material(_baseVfxAddMat) { mainTexture = _lanternMat.mainTexture };
+            _landmarkPillarMat.SetColor("_Color", new Color(1.0f, 0.86f, 0.32f, 0.42f));
+            _landmarkPillarMat.SetFloat("_Boost", 1.35f);
+
+            var pillarGo = new GameObject("LandmarkPillar");
+            pillarGo.transform.SetParent(_landmarkBeaconRoot.transform, false);
+            pillarGo.transform.localPosition = new Vector3(0f, 0.72f, 0f);
+            pillarGo.transform.rotation = _cam.transform.rotation;
+            pillarGo.transform.localScale = new Vector3(0.76f, 1.75f, 1f);
+            pillarGo.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+            pillarGo.AddComponent<MeshRenderer>().sharedMaterial = _landmarkPillarMat;
+
+            string crestKey = _sim.ActiveLandmark == LandmarkKind.WarDrum ? "icon_artifact_drum"
+                            : _sim.ActiveLandmark == LandmarkKind.EastWindAltar ? "icon_fireship"
+                            : _sim.ActiveLandmark == LandmarkKind.WuchaoGranary ? "bld_granary"
+                            : _sim.ActiveLandmark == LandmarkKind.HulaoBeacon ? "icon_artifact_seal"
+                            : "icon_artifact_qimen";
+            _landmarkCrestMat = new Material(_baseSpriteMat);
+            if (_textures.TryGetValue(crestKey, out var cTex)) _landmarkCrestMat.mainTexture = cTex;
+            _landmarkCrestMat.SetFloat("_GoldRim", 0.55f);
+
+            var crestGo = new GameObject("LandmarkCrest");
+            crestGo.transform.SetParent(_landmarkBeaconRoot.transform, false);
+            crestGo.transform.localPosition = new Vector3(0f, 1.02f, 0f);
+            crestGo.transform.rotation = _cam.transform.rotation;
+            crestGo.transform.localScale = new Vector3(0.84f, 0.84f, 1f);
+            crestGo.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+            crestGo.AddComponent<MeshRenderer>().sharedMaterial = _landmarkCrestMat;
+            _landmarkCrestTf = crestGo.transform;
+        }
+
+        void SyncLandmarkBeacon()
+        {
+            if (_landmarkBeaconRoot == null || _sim == null) return;
+            float pulse = 1f + 0.09f * Mathf.Sin(Time.time * 4.2f);
+            if (_landmarkRingTf != null)
+            {
+                _landmarkRingTf.localScale = new Vector3(1.38f * pulse, 1.38f * pulse, 1f);
+                _landmarkRingTf.Rotate(0f, 0f, 24f * Time.deltaTime, Space.Self);
+            }
+            if (_landmarkCrestTf != null)
+            {
+                float bob = Mathf.Sin(Time.time * 3.0f) * 0.10f;
+                _landmarkCrestTf.localPosition = new Vector3(0f, 0.96f + bob, 0f);
+            }
+            Color col = _sim.LandmarkOwner == Faction.Player ? new Color(0.24f, 0.96f, 0.60f, 0.46f)
+                      : _sim.LandmarkOwner == Faction.Enemy  ? new Color(1.00f, 0.34f, 0.26f, 0.48f)
+                      : new Color(0.98f, 0.82f, 0.28f, 0.44f);
+            if (_landmarkRingMat != null) _landmarkRingMat.SetColor("_Color", col);
+            if (_landmarkPillarMat != null) _landmarkPillarMat.SetColor("_Color", new Color(col.r, col.g, col.b, 0.26f));
         }
 
         void ClearDynamicObjects()
@@ -377,6 +533,7 @@ namespace SanGuo.Game
             _vfxList.Clear();
             foreach (var d in _dyingUnits) if (d.Root != null) Destroy(d.Root);
             _dyingUnits.Clear();
+            if (_landmarkBeaconRoot != null) { Destroy(_landmarkBeaconRoot); _landmarkBeaconRoot = null; }
             _lastWallCount = -1;
         }
 
@@ -588,9 +745,22 @@ namespace SanGuo.Game
                     }
                     break;
                 }
+                case SimEventKind.LandmarkCaptured:
+                    AddTrauma(0.36f);
+                    Color lCol = ev.Faction == Faction.Player ? new Color(0.28f, 1.0f, 0.64f, 1f) : new Color(1.0f, 0.36f, 0.24f, 1f);
+                    SpawnVfx("fx_merge_dragon", new Vector3(ev.X, 0.45f, ev.Z), new Vector3(ev.X, 0.65f, ev.Z),
+                        0.85f, 0.6f, 3.1f, 80f, false, lCol);
+                    SpawnVfx("fx_hero_impact", new Vector3(ev.X, 0.95f, ev.Z), new Vector3(ev.X, 1.35f, ev.Z),
+                        0.50f, 0.5f, 2.2f, -120f, false, new Color(1f, 0.92f, 0.45f, 1f));
+                    break;
                 case SimEventKind.UltimateCast:
                     AddTrauma(0.78f);
                     bool pCast = ev.Faction == Faction.Player;
+                    if (pCast && ev.ArtifactId != ArtifactId.ChibiFireship)
+                    {
+                        SpawnArtifactUltimateVfx(ev.ArtifactId);
+                        break;
+                    }
                     // 真·赤壁火船 5 艘 V 字烈焰战船编队冲锋前线（彻底告别旋转橙圆，呈现史诗级火攻压迫感！）
                     for (int k = -2; k <= 2; k++)
                     {
@@ -726,6 +896,69 @@ namespace SanGuo.Game
             });
         }
 
+        /// <summary>6 件主公宝物各自专属全场华丽 3D 光学特效（告别千篇一律，每件宝物都有标志性视觉奇观！）。</summary>
+        void SpawnArtifactUltimateVfx(ArtifactId aid)
+        {
+            if (_sim == null) return;
+            switch (aid)
+            {
+                case ArtifactId.QingnangWood:
+                    // 青囊灵木：全军友方建筑与前排齐放翡翠回春光柱 + 莲华扩散波！
+                    for (int i = 0; i < _sim.Buildings.Count; i++)
+                    {
+                        var b = _sim.Buildings[i];
+                        if (b.Faction != Faction.Player) continue;
+                        b.Coord.ToWorldXZ(out float bx, out float bz);
+                        SpawnVfx("fx_merge_dragon", new Vector3(bx, 0.42f, bz), new Vector3(bx, 0.92f, bz),
+                            1.10f, 0.6f, 2.4f, 65f, false, new Color(0.28f, 1.0f, 0.64f, 0.96f));
+                    }
+                    SpawnDualPassVfx("icon_artifact_wood", new Vector3(0f, 1.8f, -0.5f), new Vector3(0f, 2.3f, -0.5f),
+                        1.20f, 1.2f, 2.8f, 0f, false, new Color(0.88f, 1f, 0.92f, 1f));
+                    break;
+                case ArtifactId.QimenTeleport:
+                    // 奇门遁甲：敌方前线绽放青金八卦星门空降 2★ 奇兵！
+                    for (int k = -1; k <= 1; k++)
+                    {
+                        float x = k * 1.65f;
+                        SpawnVfx("fx_merge_dragon", new Vector3(x, 0.45f, 2.2f), new Vector3(x, 0.65f, 2.2f),
+                            1.15f, 0.5f, 2.8f, -140f, false, new Color(0.35f, 0.92f, 1.0f, 1f));
+                    }
+                    SpawnDualPassVfx("icon_artifact_qimen", new Vector3(0f, 1.8f, 1.6f), new Vector3(0f, 2.1f, 1.6f),
+                        1.15f, 1.1f, 2.7f, 90f, false, Color.white);
+                    break;
+                case ArtifactId.CharmScheme:
+                    // 连环美人计：绯红金扇魅惑涟漪席卷敌军阵地，策反倒戈！
+                    for (int k = -1; k <= 1; k++)
+                    {
+                        SpawnVfx("fx_hero_impact", new Vector3(k * 1.5f, 0.9f, 1.2f), new Vector3(k * 1.5f, 1.5f, 1.2f),
+                            1.0f, 0.7f, 2.6f, 120f, false, new Color(1.0f, 0.42f, 0.68f, 0.95f));
+                    }
+                    SpawnDualPassVfx("icon_artifact_charm", new Vector3(0f, 1.7f, 0.8f), new Vector3(0f, 2.2f, 0.8f),
+                        1.20f, 1.1f, 2.8f, -12f, false, Color.white);
+                    break;
+                case ArtifactId.ZhugeThunderDrum:
+                    // 诸葛雷鼓：全场我方兵营轰出雷霆金波，攻速暴击瞬间拉满！
+                    for (int i = 0; i < _sim.Buildings.Count; i++)
+                    {
+                        var b = _sim.Buildings[i];
+                        if (b.Faction != Faction.Player || b.Kind != BuildingKind.Barracks) continue;
+                        b.Coord.ToWorldXZ(out float bx, out float bz);
+                        SpawnVfx("fx_clash_burst", new Vector3(bx, 0.65f, bz), new Vector3(bx, 1.05f, bz),
+                            0.95f, 0.6f, 2.5f, 160f, false, new Color(1.0f, 0.86f, 0.28f, 1f));
+                    }
+                    SpawnDualPassVfx("icon_artifact_drum", new Vector3(0f, 1.7f, -0.8f), new Vector3(0f, 2.1f, -0.8f),
+                        1.15f, 1.2f, 2.8f, 0f, false, Color.white);
+                    break;
+                case ArtifactId.ImperialSeal:
+                    // 传国玉玺：受命于天巨玺镇压中线，赤金龙气震荡全屏！
+                    SpawnVfx("fx_merge_dragon", new Vector3(0f, 0.5f, 0.4f), new Vector3(0f, 0.8f, 0.4f),
+                        1.30f, 1.0f, 5.2f, 70f, false, new Color(1.0f, 0.88f, 0.28f, 1f));
+                    SpawnDualPassVfx("icon_artifact_seal", new Vector3(0f, 2.6f, 0.4f), new Vector3(0f, 1.2f, 0.4f),
+                        1.25f, 2.6f, 2.2f, 0f, false, Color.white);
+                    break;
+            }
+        }
+
         public void SyncVisuals(float dt)
         {
             if (_sim == null) return;
@@ -733,6 +966,7 @@ namespace SanGuo.Game
 
             UpdateCameraShake(dt);
             SyncTiles(dt);
+            SyncLandmarkBeacon();
             SyncTokens(dt);
             SyncEnemyMarkers();
             SyncMergeLinks();
@@ -1004,13 +1238,14 @@ namespace SanGuo.Game
                 }
                 float breath = 1f + Mathf.Sin(Time.time * 2.2f + b.Id) * 0.015f;
                 float baseScale = b.Kind == BuildingKind.Citadel ? 1.50f
+                                : b.StarLevel >= 3 ? 1.56f
                                 : b.StarLevel >= 2 ? 1.44f
                                 : b.Kind == BuildingKind.Tower ? 1.62f : 1.26f;
                 bv.SpriteTf.localPosition = new Vector3(0f, 0.08f + dropY, -0.14f);
                 bv.SpriteTf.localScale = new Vector3(baseScale * bv.Aspect * sx, baseScale * sy * breath, 1f);
 
                 bv.SpriteMat.SetFloat("_Flash", Mathf.Min(0.42f, b.HitFlash * 0.42f));
-                bv.SpriteMat.SetFloat("_GoldRim", b.StarLevel >= 2 ? 0.85f : 0f);
+                bv.SpriteMat.SetFloat("_GoldRim", b.StarLevel >= 3 ? 1.00f : (b.StarLevel >= 2 ? 0.85f : 0f));
 
                 // 血条（满血隐藏保持沙盘纯净，掉血立即显露）
                 float hpRatio = Mathf.Clamp01(b.Hp / Mathf.Max(1f, b.MaxHp));
@@ -1100,8 +1335,15 @@ namespace SanGuo.Game
                 return "bld_enemy_barracks";
             }
             if (b.Kind == BuildingKind.Granary) return "bld_granary";
-            if (b.Kind == BuildingKind.Tower)   return "bld_tower_pagoda";
-            if (b.StarLevel >= 2)               return "bld_barracks_elite";
+            if (b.Kind == BuildingKind.Tower)
+            {
+                if (b.CardId == 17 && _textures.ContainsKey("bld_tower_catapult")) return "bld_tower_catapult";
+                if (b.CardId == 23 && _textures.ContainsKey("bld_tower_lightning")) return "bld_tower_lightning";
+                return "bld_tower_pagoda";
+            }
+            if (b.StarLevel >= 2) return "bld_barracks_elite";
+            if (b.CardId >= 0 && MasterCatalog.GetCard(b.CardId).Rarity >= Rarity.Epic)
+                return "bld_barracks_heavy";
             if (b.SpawnUnit == UnitKind.ShuGuanYu || b.SpawnUnit == UnitKind.ShuZhaoYun)
                 return "bld_barracks_heavy";
             return "bld_barracks_shu";
@@ -1230,21 +1472,23 @@ namespace SanGuo.Game
                     }
                 }
 
-                // 英雄与骑兵宏伟体格分层：白马赵云(1.62) / 黑马虎豹骑(1.52) / 无双虎将(1.48) / 武圣关羽(1.44) > 精锐步弓(1.16)
-                float baseSz = u.Kind == UnitKind.ShuZhaoYun ? 1.62f
-                             : u.Kind == UnitKind.WeiCavalry ? 1.52f
-                             : u.Kind == UnitKind.WeiBoss    ? 1.48f
-                             : u.Kind == UnitKind.ShuGuanYu  ? 1.44f
-                             : 1.16f;
-                if (u.StarLevel >= 2) baseSz *= 1.15f;
+                // 英雄与骑兵宏伟体格分层：全部 24 卡按稀有度与骑将体格分级（吕布/赵云/周瑜/关羽气场全开，3★无双更显雄壮！）
+                Rarity cardRar = (u.Faction == Faction.Player && u.CardId >= 0) ? MasterCatalog.GetCard(u.CardId).Rarity : GameDefs.Units[u.Kind].Rarity;
+                float baseSz = (u.Kind == UnitKind.ShuZhaoYun || u.CardId == 22 || u.CardId == 5) ? 1.62f
+                             : (u.Kind == UnitKind.WeiCavalry || u.CardId == 19 || u.CardId == 15) ? 1.52f
+                             : (cardRar >= Rarity.Epic || u.Kind == UnitKind.WeiBoss || u.Kind == UnitKind.ShuGuanYu) ? 1.46f
+                             : (cardRar == Rarity.Rare ? 1.26f : 1.18f);
+                if (u.StarLevel >= 3) baseSz *= 1.24f;
+                else if (u.StarLevel >= 2) baseSz *= 1.15f;
 
                 float flipX = uv.HasAnimSheet
                     ? uv.CommittedFlipX
                     : (u.Faction == Faction.Player ? uv.CommittedFlipX : -uv.CommittedFlipX);
+                float marchTilt = (!attacking && !uv.HasAnimSheet && u.IsMoving) ? Mathf.Sin(u.WalkPhase * Mathf.PI * 0.5f) * 5.2f : 0f;
                 uv.SpriteTf.localScale = new Vector3(baseSz * uv.Aspect * flipX * atkScaleX, baseSz * atkScaleY, 1f);
-                uv.SpriteTf.rotation = _cam.transform.rotation * Quaternion.Euler(0f, 0f, atkLeanDeg * flipX);
+                uv.SpriteTf.rotation = _cam.transform.rotation * Quaternion.Euler(0f, 0f, (atkLeanDeg + marchTilt) * flipX);
                 uv.SpriteMat.SetFloat("_Flash", u.HitFlash * 0.36f);
-                uv.SpriteMat.SetFloat("_GoldRim", u.StarLevel >= 2 ? 0.72f : (u.Kind == UnitKind.ShuZhaoYun || u.Kind == UnitKind.ShuGuanYu ? 0.28f : 0f));
+                uv.SpriteMat.SetFloat("_GoldRim", u.StarLevel >= 3 ? 0.96f : (u.StarLevel >= 2 ? 0.72f : (cardRar >= Rarity.Epic ? 0.34f : 0f)));
 
                 float hpRatio = Mathf.Clamp01(u.Hp / Mathf.Max(1f, u.MaxHp));
                 bool showHp = hpRatio < 0.98f;
@@ -1278,8 +1522,10 @@ namespace SanGuo.Game
             sh.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
             sh.AddComponent<MeshRenderer>().sharedMaterial = _shadowMat;
 
-            // 仅真正史诗/传奇名将脚底铺柔和紧致阵营环（绝不刷屏 2★ 步卒造成后期白环过曝！）
-            bool isChamp = u.Kind == UnitKind.ShuGuanYu || u.Kind == UnitKind.ShuZhaoYun
+            // 仅真正史诗/传奇名将脚底铺柔和紧致阵营环（支持全部 24 卡史诗/传奇如吕布、周瑜、貂蝉、司马懿、张飞！）
+            Rarity uRar = (u.Faction == Faction.Player && u.CardId >= 0) ? MasterCatalog.GetCard(u.CardId).Rarity : GameDefs.Units[u.Kind].Rarity;
+            bool isChamp = uRar >= Rarity.Epic || u.StarLevel >= 3
+                        || u.Kind == UnitKind.ShuGuanYu || u.Kind == UnitKind.ShuZhaoYun
                         || u.Kind == UnitKind.WeiBoss || u.Kind == UnitKind.WeiCavalry;
             if (isChamp)
             {
@@ -1287,7 +1533,7 @@ namespace SanGuo.Game
                 ring.transform.SetParent(root.transform, false);
                 ring.transform.localPosition = new Vector3(0f, 0.025f, 0f);
                 ring.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-                float rSz = (u.Kind == UnitKind.ShuZhaoYun || u.Kind == UnitKind.WeiCavalry) ? 0.80f : 0.66f;
+                float rSz = (uRar >= Rarity.Legendary || u.StarLevel >= 3 || u.Kind == UnitKind.ShuZhaoYun || u.Kind == UnitKind.WeiCavalry) ? 0.84f : 0.68f;
                 ring.transform.localScale = new Vector3(rSz, rSz * 0.80f, 1f);
                 ring.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
                 ring.AddComponent<MeshRenderer>().sharedMaterial = u.Faction == Faction.Player ? _heroRingShuMat : _heroRingWeiMat;
@@ -1305,6 +1551,17 @@ namespace SanGuo.Game
             bool is8x2 = false;
             bool is8x4 = false;
             string key = GameDefs.Units[u.Kind].SpriteKey;
+            if (u.Faction == Faction.Player && u.CardId >= 0)
+            {
+                string cardPath = MasterCatalog.GetCard(u.CardId).SpriteKey;
+                if (!string.IsNullOrEmpty(cardPath))
+                {
+                    int slash = cardPath.LastIndexOf('/');
+                    string cardKey = slash >= 0 ? cardPath.Substring(slash + 1) : cardPath;
+                    if (_textures.ContainsKey(cardKey + "_anim") || _textures.ContainsKey(cardKey))
+                        key = cardKey;
+                }
+            }
             if (_textures.TryGetValue(key + "_anim", out var animTex))
             {
                 mat.mainTexture = animTex;

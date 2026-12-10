@@ -19,10 +19,12 @@ namespace SanGuo.Game
         public static AudioManager Instance { get; private set; }
 
         AudioSource _bgm;
+        AudioSource _bgmFadeOut;
         AudioSource _sfx;
         readonly Dictionary<string, AudioClip> _clips = new Dictionary<string, AudioClip>();
 
         float _bgmBaseVol = 0.42f;
+        float _bgmCrossfadeT = 1f;
         float _duckTimer;
         float _duckFactor = 1f;
         float _lastFlipTime;
@@ -56,6 +58,11 @@ namespace SanGuo.Game
             _bgm = gameObject.AddComponent<AudioSource>();
             _bgm.loop = true;
             _bgm.playOnAwake = false;
+
+            _bgmFadeOut = gameObject.AddComponent<AudioSource>();
+            _bgmFadeOut.loop = true;
+            _bgmFadeOut.playOnAwake = false;
+            _bgmFadeOut.volume = 0f;
 
             _sfx = gameObject.AddComponent<AudioSource>();
             _sfx.loop = false;
@@ -104,6 +111,7 @@ namespace SanGuo.Game
         {
             _pausedByLifecycle = true;
             if (_bgm != null && _bgm.isPlaying) _bgm.Pause();
+            if (_bgmFadeOut != null && _bgmFadeOut.isPlaying) _bgmFadeOut.Pause();
         }
 
         void OnResumeAudio()
@@ -125,8 +133,21 @@ namespace SanGuo.Game
             if (clip == null || _bgm == null) return;
             if (_bgm.clip == clip && _bgm.isPlaying) return;
 
+            // 双轨 0.65s 丝滑交错淡入淡出（Lobby -> Battle -> Fever 无缝衔接，彻底消除切歌咔哒声！）
+            if (_bgm.clip != null && _bgm.isPlaying && _bgmFadeOut != null)
+            {
+                var tmp = _bgmFadeOut;
+                _bgmFadeOut = _bgm;
+                _bgm = tmp;
+                _bgmCrossfadeT = 0f;
+            }
+            else
+            {
+                _bgmCrossfadeT = 1f;
+            }
+
             _bgm.clip = clip;
-            _bgm.volume = _bgmMuted ? 0f : _bgmBaseVol * _duckFactor;
+            _bgm.volume = (_bgmMuted || _bgmCrossfadeT < 1f) ? 0f : _bgmBaseVol * _duckFactor;
             if (!_pausedByLifecycle && !RewardGate.IsAdShowing)
                 _bgm.Play();
         }
@@ -196,17 +217,94 @@ namespace SanGuo.Game
             _sfx.PlayOneShot(clip, 0.88f);
         }
 
+        /// <summary>6 件主公宝物各自专属分层大招音效（含 BGM 自动闪避 Ducking）！</summary>
+        public void PlayArtifactUltimate(ArtifactId aid)
+        {
+            DuckBgm(1.5f, 0.24f);
+            switch (aid)
+            {
+                case ArtifactId.QingnangWood:
+                    Play("sfx_unlock_ceremony", 0.92f, 0.02f);
+                    Play("sfx_epic_pull", 0.65f, 0.03f);
+                    break;
+                case ArtifactId.QimenTeleport:
+                    Play("sfx_gacha_charge", 0.90f, 0.02f);
+                    Play("sfx_stratagem", 0.80f, 0.03f);
+                    break;
+                case ArtifactId.CharmScheme:
+                    Play("sfx_epic_pull", 0.95f, 0.02f);
+                    Play("sfx_unlock_ceremony", 0.65f, 0.03f);
+                    break;
+                case ArtifactId.ZhugeThunderDrum:
+                    Play("sfx_boss_horn", 0.88f, 0.02f);
+                    Play("sfx_merge_star", 0.85f, 0.02f);
+                    break;
+                case ArtifactId.ImperialSeal:
+                    Play("sfx_gacha_gold_flip", 0.95f, 0.01f);
+                    Play("sfx_ultimate_fire", 0.85f, 0.02f);
+                    break;
+                default:
+                    Play("sfx_ultimate_fire", 0.95f, 0.02f);
+                    break;
+            }
+        }
+
+        public void PlayMergeStar(int starLevel)
+        {
+            DuckBgm(starLevel >= 3 ? 1.4f : 0.95f, 0.28f);
+            Play("sfx_merge_star", 0.95f, 0.02f);
+            if (starLevel >= 3) Play("sfx_gacha_gold_flip", 0.90f, 0.01f);
+        }
+
+        public void PlayLandmarkCaptured(bool byPlayer)
+        {
+            DuckBgm(0.9f, 0.35f);
+            Play(byPlayer ? "sfx_unlock_ceremony" : "sfx_boss_horn", 0.88f, 0.02f);
+        }
+
+        public void PlayGachaRevealStep(int stepIdx, Rarity rarity, bool fakeOut)
+        {
+            if (_sfxMuted || _sfx == null || RewardGate.IsAdShowing) return;
+            if (fakeOut || rarity == Rarity.Legendary)
+            {
+                DuckBgm(1.2f, 0.28f);
+                Play("sfx_gacha_gold_flip", 0.95f, 0.01f);
+                return;
+            }
+            string key = rarity == Rarity.Epic ? "sfx_epic_pull" : "sfx_tile_flip";
+            if (_clips.TryGetValue(key, out var clip) && clip != null)
+            {
+                _sfx.pitch = 0.96f + Mathf.Min(stepIdx, 9) * 0.035f;
+                _sfx.PlayOneShot(clip, rarity == Rarity.Epic ? 0.88f : 0.68f);
+            }
+        }
+
         void Update()
         {
+            float dt = Time.unscaledDeltaTime;
             if (_duckTimer > 0f)
             {
-                _duckTimer -= Time.unscaledDeltaTime;
+                _duckTimer -= dt;
                 if (_duckTimer <= 0f) _duckFactor = 1f;
             }
+            if (_bgmCrossfadeT < 1f)
+                _bgmCrossfadeT = Mathf.Min(1f, _bgmCrossfadeT + dt / 0.65f);
+
+            float target = (_bgmMuted || RewardGate.IsAdShowing) ? 0f : _bgmBaseVol * _duckFactor;
             if (_bgm != null)
             {
-                float target = (_bgmMuted || RewardGate.IsAdShowing) ? 0f : _bgmBaseVol * _duckFactor;
-                _bgm.volume = Mathf.MoveTowards(_bgm.volume, target, Time.unscaledDeltaTime * 1.4f);
+                float curTarget = target * _bgmCrossfadeT;
+                _bgm.volume = Mathf.MoveTowards(_bgm.volume, curTarget, dt * 2.4f);
+            }
+            if (_bgmFadeOut != null && _bgmFadeOut.isPlaying)
+            {
+                float outVol = target * (1f - _bgmCrossfadeT);
+                _bgmFadeOut.volume = outVol;
+                if (_bgmCrossfadeT >= 1f || outVol <= 0.002f)
+                {
+                    _bgmFadeOut.Stop();
+                    _bgmFadeOut.volume = 0f;
+                }
             }
         }
     }

@@ -115,6 +115,8 @@ namespace SanGuo.Sim
         public HexCoord Primary;
         public HexCoord Secondary;
         public UnitKind UnitKind;
+        public int CardId;
+        public int NextStarLevel;
     }
 
     public enum SimEventKind
@@ -136,6 +138,8 @@ namespace SanGuo.Sim
         FeverClimaxStarted = 14,
         UnitDied = 15,
         ProjectileHit = 16,
+        LandmarkCaptured = 17,
+        EmergencyAirdropReady = 18,
     }
 
     public struct SimEvent
@@ -151,6 +155,8 @@ namespace SanGuo.Sim
         public UnitKind UnitKind;
         public BuildingKind BuildingKind;
         public int StarLevel;
+        public int CardId;
+        public ArtifactId ArtifactId;
         public string Label;
     }
 
@@ -211,6 +217,7 @@ namespace SanGuo.Sim
         public bool IsLegendaryWaveActive { get; private set; }
         public bool IsFeverClimax { get; private set; }
         public UnitKind MvpUnitKind { get; private set; } = UnitKind.ShuSpear;
+        public int MvpCardId { get; private set; } = 0;
         public bool ChestAwardedInMatch { get; private set; }
         public bool IsPausedForStratagem { get; private set; }
         public readonly List<StratagemDef> PendingStratagems = new List<StratagemDef>(3);
@@ -339,11 +346,13 @@ namespace SanGuo.Sim
             var pGranary = new HexCoord(2, -5);  // 正后方连城粮仓，自动生成外围石墙保护！
             if (!Grid.ContainsKey(pGranary)) pGranary = pBarracks.Neighbor(4);
 
-            var pStartBar = SpawnBuildingInternal(pBarracks, Faction.Player, BuildingKind.Barracks, UnitKind.ShuSpear, 1, false);
+            int startCardId = GetStartingPlayerUnitCardIdV10();
+            var startCardDef = MasterCatalog.GetCard(startCardId);
+            var pStartBar = SpawnBuildingInternal(pBarracks, Faction.Player, BuildingKind.Barracks, startCardDef.VisualUnitKind, 1, false, startCardId);
             pStartBar.MaxHp = 7000f * Progress.TerritoryHpMultiplier;
             pStartBar.Hp = pStartBar.MaxHp;
             if (Grid.ContainsKey(pGranary))
-                SpawnBuildingInternal(pGranary, Faction.Player, BuildingKind.Granary, UnitKind.ShuSpear, 1, false);
+                SpawnBuildingInternal(pGranary, Faction.Player, BuildingKind.Granary, startCardDef.VisualUnitKind, 1, false, 11);
 
             var eBarracks = Grid.ContainsKey(MirrorCoord(pBarracks)) ? MirrorCoord(pBarracks) : PickNearestLand(0f, 6.0f, Faction.Enemy);
             var eGranary = Grid.ContainsKey(MirrorCoord(pGranary)) ? MirrorCoord(pGranary) : eBarracks.Neighbor(1);
@@ -535,12 +544,13 @@ namespace SanGuo.Sim
             if (offer == SlotOfferKind.Granary50)
             {
                 SpawnBuildingInternal(coord, faction, BuildingKind.Granary,
-                    faction == Faction.Player ? UnitKind.ShuSpear : UnitKind.WeiSword, 1, true);
+                    faction == Faction.Player ? UnitKind.ShuSpear : UnitKind.WeiSword, 1, true, faction == Faction.Player ? 11 : -1);
             }
             else if (offer == SlotOfferKind.Tower50)
             {
+                int towerCardId = faction == Faction.Player ? GetEquippedTowerCardIdV10() : -1;
                 SpawnBuildingInternal(coord, faction, BuildingKind.Tower,
-                    faction == Faction.Player ? UnitKind.ShuArcher : UnitKind.WeiArcher, 1, true);
+                    faction == Faction.Player ? UnitKind.ShuArcher : UnitKind.WeiArcher, 1, true, towerCardId);
             }
             else if (offer == SlotOfferKind.Mystery25)
             {
@@ -557,18 +567,34 @@ namespace SanGuo.Sim
                 }
                 else
                 {
-                    if (faction == Faction.Player) _playerMysteryEmptyStreak = 0;
-                    UnitKind uk;
-                    if (roll < 0.77)      uk = faction == Faction.Player ? UnitKind.ShuSpear : UnitKind.WeiSword;
-                    else if (roll < 0.94) uk = faction == Faction.Player ? UnitKind.ShuGuanYu : UnitKind.WeiCavalry;
-                    else                  uk = faction == Faction.Player ? UnitKind.ShuZhaoYun : UnitKind.WeiBoss;
-                    SpawnBuildingInternal(coord, faction, BuildingKind.Barracks, uk, 1, true);
+                    if (faction == Faction.Player)
+                    {
+                        _playerMysteryEmptyStreak = 0;
+                        Rarity mTier = roll < 0.77 ? Rarity.Common : (roll < 0.94 ? Rarity.Epic : Rarity.Legendary);
+                        int cid = RollPlayerDeckCardByTierV10(mTier, coord, allowAdjAffinity: false);
+                        var cdef = MasterCatalog.GetCard(cid);
+                        SpawnBuildingInternal(coord, faction, BuildingKind.Barracks, cdef.VisualUnitKind, 1, true, cid);
+                    }
+                    else
+                    {
+                        UnitKind uk = roll < 0.77 ? UnitKind.WeiSword : (roll < 0.94 ? UnitKind.WeiCavalry : UnitKind.WeiBoss);
+                        SpawnBuildingInternal(coord, faction, BuildingKind.Barracks, uk, 1, true, -1);
+                    }
                 }
             }
             else
             {
-                UnitKind uk = RollBarracksUnit(offer, faction, coord);
-                SpawnBuildingInternal(coord, faction, BuildingKind.Barracks, uk, 1, true);
+                if (faction == Faction.Player)
+                {
+                    int cid = RollPlayerDeckCardForOfferV10(offer, coord);
+                    var cdef = MasterCatalog.GetCard(cid);
+                    SpawnBuildingInternal(coord, faction, BuildingKind.Barracks, cdef.VisualUnitKind, 1, true, cid);
+                }
+                else
+                {
+                    UnitKind uk = RollBarracksUnit(offer, faction, coord);
+                    SpawnBuildingInternal(coord, faction, BuildingKind.Barracks, uk, 1, true, -1);
+                }
             }
 
             if (faction == Faction.Player)
@@ -600,9 +626,10 @@ namespace SanGuo.Sim
             if (b1 == null || b2 == null) return false;
             if (b1.Faction != faction || b2.Faction != faction) return false;
             if (b1.Kind != BuildingKind.Barracks || b2.Kind != BuildingKind.Barracks) return false;
-            bool canMerge2 = b1.StarLevel == 1 && b2.StarLevel == 1 && b1.SpawnUnit == b2.SpawnUnit;
-            bool canMerge3 = b1.StarLevel == 2 && b2.StarLevel == 2 && b1.SpawnUnit == b2.SpawnUnit
-                          && GameDefs.Units[b1.SpawnUnit].Rarity >= Rarity.Epic;
+            bool sameCard = (b1.CardId >= 0 && b2.CardId >= 0) ? (b1.CardId == b2.CardId) : (b1.SpawnUnit == b2.SpawnUnit);
+            Rarity b1Rarity = b1.CardId >= 0 ? MasterCatalog.GetCard(b1.CardId).Rarity : GameDefs.Units[b1.SpawnUnit].Rarity;
+            bool canMerge2 = b1.StarLevel == 1 && b2.StarLevel == 1 && sameCard;
+            bool canMerge3 = b1.StarLevel == 2 && b2.StarLevel == 2 && sameCard && b1Rarity >= Rarity.Epic;
             if (!canMerge2 && !canMerge3) return false;
 
             int nextStar = canMerge3 ? 3 : 2;
@@ -635,6 +662,7 @@ namespace SanGuo.Sim
 
             primary.ToWorldXZ(out float px, out float pz);
             secondary.ToWorldXZ(out float sx, out float sz);
+            string mergeUnitName = b1.CardId >= 0 ? MasterCatalog.GetCard(b1.CardId).Name : GameDefs.Units[b1.SpawnUnit].Name;
             Events.Add(new SimEvent
             {
                 Kind = SimEventKind.Merged2Star,
@@ -645,7 +673,8 @@ namespace SanGuo.Sim
                 UnitKind = b1.SpawnUnit,
                 BuildingKind = BuildingKind.Barracks,
                 StarLevel = nextStar,
-                Label = $"{nextStar}★ {GameDefs.Units[b1.SpawnUnit].Name}营!"
+                CardId = b1.CardId,
+                Label = $"{nextStar}★ {mergeUnitName}营!"
             });
 
             RecomputeWallsAndFrontiers();
@@ -709,6 +738,7 @@ namespace SanGuo.Sim
                 Kind = SimEventKind.UltimateCast,
                 Faction = Faction.Player,
                 X = 0f, Z = 1.2f,
+                ArtifactId = ArtifactId.ChibiFireship,
                 Label = "赤壁火船·烈焰焚江!"
             });
             RecountTerritory();
@@ -969,24 +999,31 @@ namespace SanGuo.Sim
             }
         }
 
-        BuildingState SpawnBuildingInternal(HexCoord coord, Faction faction, BuildingKind kind, UnitKind unitKind, int star, bool emitEvent)
+        BuildingState SpawnBuildingInternal(HexCoord coord, Faction faction, BuildingKind kind, UnitKind unitKind, int star, bool emitEvent, int cardId = -1)
         {
             var cell = Grid[coord];
             var udef = GameDefs.Units[unitKind];
+            bool useV10Card = faction == Faction.Player && cardId >= 0 && cardId < MasterCatalog.Cards.Length;
+            CardDefV10 cdef = useV10Card ? MasterCatalog.Cards[cardId] : null;
             float cardHpMult = faction == Faction.Player
-                ? (kind == BuildingKind.Tower ? Progress.GetTowerLevelMult()
+                ? (useV10Card ? (1f + (Progress.GetOwnedCard(cardId).Level - 1) * 0.045f)
+                  : kind == BuildingKind.Tower ? Progress.GetTowerLevelMult()
                   : kind == BuildingKind.Granary ? (1f + (Progress.GetCardLevel(4) - 1) * 0.05f)
                   : Progress.GetUnitLevelMult(unitKind))
                 : 1f;
             float hpMult = (faction == Faction.Player ? Progress.TerritoryHpMultiplier : Stage.EnemyStatMult) * cardHpMult;
+            if (faction == Faction.Player && (CampaignStage != null || IsFairArenaMode))
+                hpMult *= PlayerSynergy.WallAndBldMult;
+
             float baseHp = kind == BuildingKind.Citadel ? 7000f
+                         : useV10Card ? cdef.BuildingHp
                          : kind == BuildingKind.Granary ? 2100f
                          : kind == BuildingKind.Tower ? 2040f
                          : udef.BuildingHp;
 
             float interval = kind == BuildingKind.Granary ? GameDefs.GranaryCycleSec
-                           : kind == BuildingKind.Tower ? 1.55f
-                           : udef.SpawnInterval;
+                           : kind == BuildingKind.Tower ? (useV10Card ? cdef.AtkCd : 1.55f)
+                           : (useV10Card && cdef.SpawnInterval > 0.5f ? cdef.SpawnInterval : udef.SpawnInterval);
 
             var b = new BuildingState
             {
@@ -996,6 +1033,7 @@ namespace SanGuo.Sim
                 Kind = kind,
                 SpawnUnit = unitKind,
                 StarLevel = star,
+                CardId = useV10Card ? cardId : (faction == Faction.Player && kind == BuildingKind.Barracks ? ResolveCardIdForPlayerUnit(unitKind) : -1),
                 MaxHp = baseHp * hpMult,
                 Hp = baseHp * hpMult,
                 ActionInterval = interval,
@@ -1009,31 +1047,38 @@ namespace SanGuo.Sim
             cell.EnemyOffer = SlotOfferKind.None;
             Buildings.Add(b);
 
+            Rarity effRarity = useV10Card ? cdef.Rarity : udef.Rarity;
             if (faction == Faction.Player && kind == BuildingKind.Barracks)
             {
-                if ((int)udef.Rarity >= (int)GameDefs.Units[MvpUnitKind].Rarity)
+                var curMvpRar = MasterCatalog.GetCard(MvpCardId).Rarity;
+                if ((int)effRarity >= (int)curMvpRar)
+                {
                     MvpUnitKind = unitKind;
+                    if (b.CardId >= 0) MvpCardId = b.CardId;
+                }
             }
 
             if (emitEvent)
             {
                 coord.ToWorldXZ(out float wx, out float wz);
-                string rarPrefix = udef.Rarity == Rarity.Legendary ? "★★传奇·"
-                                 : udef.Rarity == Rarity.Epic      ? "★史诗·"
-                                 : udef.Rarity == Rarity.Rare      ? "稀有·"
+                string rarPrefix = effRarity == Rarity.Legendary ? "★★传奇·"
+                                 : effRarity == Rarity.Epic      ? "★史诗·"
+                                 : effRarity == Rarity.Rare      ? "稀有·"
                                  : "普通·";
+                string cardLabel = useV10Card ? cdef.Name : udef.Name;
                 string lbl = kind == BuildingKind.Granary ? "粮仓 +2.4/秒"
-                           : kind == BuildingKind.Tower   ? "连弩塔"
-                           : rarPrefix + udef.Name;
+                           : kind == BuildingKind.Tower   ? (useV10Card ? cdef.Name : "连弩塔")
+                           : rarPrefix + cardLabel;
                 Events.Add(new SimEvent
                 {
                     Kind = SimEventKind.Built,
                     Faction = faction,
                     X = wx, Z = wz,
-                    Rarity = kind == BuildingKind.Barracks ? udef.Rarity : Rarity.Common,
+                    Rarity = kind == BuildingKind.Barracks ? effRarity : Rarity.Common,
                     UnitKind = unitKind,
                     BuildingKind = kind,
                     StarLevel = star,
+                    CardId = b.CardId,
                     Label = lbl
                 });
             }
@@ -1105,12 +1150,12 @@ namespace SanGuo.Sim
                 else if (b.Kind == BuildingKind.Tower)
                 {
                     b.Coord.ToWorldXZ(out float bx, out float bz);
-                    UnitState target = FindNearestEnemyUnit(bx, bz, b.Faction, 3.85f);
+                    float towerRange = (b.Faction == Faction.Player && b.CardId >= 0) ? Math.Max(3.6f, MasterCatalog.GetCard(b.CardId).Range) : 3.85f;
+                    UnitState target = FindNearestEnemyUnit(bx, bz, b.Faction, towerRange);
                     if (target != null)
                     {
                         b.ActionTimer = 0f;
-                        float dmg = 30f * (b.Faction == Faction.Player ? Progress.TerritoryAtkMultiplier * Progress.GetTowerLevelMult() * PlayerDmgBuff : Stage.EnemyStatMult * EnemyDmgBuff);
-                        SpawnProjectile(b.Faction, b.Faction == Faction.Player ? UnitKind.ShuArcher : UnitKind.WeiArcher, 1, bx, bz, target.X, target.Z, target.Id, 0, dmg);
+                        FireTowerAttackV10(b, bx, bz, target);
                     }
                     else
                     {
@@ -1164,13 +1209,24 @@ namespace SanGuo.Sim
         void SpawnUnitFromBuilding(BuildingState b)
         {
             var def = GameDefs.Units[b.SpawnUnit];
+            bool useCard = b.Faction == Faction.Player && b.CardId >= 0 && b.CardId < MasterCatalog.Cards.Length && !MasterCatalog.Cards[b.CardId].IsGranary && !MasterCatalog.Cards[b.CardId].IsTower;
+            CardDefV10 cdef = useCard ? MasterCatalog.Cards[b.CardId] : null;
             b.Coord.ToWorldXZ(out float bx, out float bz);
             float starMult = b.StarLevel >= 2 ? 1.85f : 1.0f;
-            float cardMult = b.Faction == Faction.Player ? Progress.GetUnitLevelMult(b.SpawnUnit) : 1f;
+            float cardMult = b.Faction == Faction.Player
+                ? (useCard ? (1f + (Progress.GetOwnedCard(b.CardId).Level - 1) * 0.045f) : Progress.GetUnitLevelMult(b.SpawnUnit))
+                : 1f;
             float metaAtk = (b.Faction == Faction.Player ? Progress.TerritoryAtkMultiplier * PlayerDmgBuff : Stage.EnemyStatMult * EnemyDmgBuff) * cardMult;
             float metaHp = (b.Faction == Faction.Player ? Progress.TerritoryHpMultiplier : Stage.EnemyStatMult) * cardMult;
             float jx = (float)(_rng.NextDouble() - 0.5) * 0.42f;
             float jz = (b.Faction == Faction.Player ? 0.36f : -0.36f);
+
+            float uHp  = useCard ? cdef.BaseUnitHp : def.MaxHp;
+            float uAtk = useCard ? cdef.BaseAtk : def.Attack;
+            float uCd  = useCard ? cdef.AtkCd : def.AttackCooldown;
+            float uRng = useCard ? cdef.Range : def.AttackRange;
+            float uSpd = useCard ? cdef.MoveSpeed : def.MoveSpeed;
+            bool uRanged = useCard ? (cdef.UnitClass == UnitClassKind.Ranged) : def.IsRanged;
 
             var spawned = new UnitState
             {
@@ -1183,14 +1239,14 @@ namespace SanGuo.Sim
                 Z = bz + jz,
                 FacingX = b.Faction == Faction.Player ? 0.25f : -0.25f,
                 FacingZ = b.Faction == Faction.Player ? 1f : -1f,
-                MaxHp = def.MaxHp * starMult * metaHp,
-                Hp = def.MaxHp * starMult * metaHp,
-                Attack = def.Attack * starMult * metaAtk,
-                AttackCd = def.AttackCooldown,
+                MaxHp = uHp * starMult * metaHp,
+                Hp = uHp * starMult * metaHp,
+                Attack = uAtk * starMult * metaAtk,
+                AttackCd = uCd,
                 AttackTimer = 0f,
-                Range = def.AttackRange,
-                MoveSpeed = def.MoveSpeed,
-                IsRanged = def.IsRanged,
+                Range = uRng,
+                MoveSpeed = uSpd,
+                IsRanged = uRanged,
                 WalkPhase = (float)(_rng.NextDouble() * 4.0),
                 IsMoving = true,
             };
@@ -1235,16 +1291,16 @@ namespace SanGuo.Sim
                 }
             }
 
-            // 2. 主动执行相邻同营 2合1 升星（与玩家对等运用核心机制！）
+            // 2. 主动执行相邻同营 2合1（1★→2★ 与 2★史诗/传奇→3★，与玩家对等运用核心机制！）
             for (int i = 0; i < Buildings.Count; i++)
             {
                 var a = Buildings[i];
-                if (a.Faction != Faction.Enemy || a.Kind != BuildingKind.Barracks || a.StarLevel != 1) continue;
+                if (a.Faction != Faction.Enemy || a.Kind != BuildingKind.Barracks || a.StarLevel > 2) continue;
                 for (int d = 0; d < 6; d++)
                 {
                     if (!Grid.TryGetValue(a.Coord.Neighbor(d), out var nb) || nb.Building == null) continue;
                     var b = nb.Building;
-                    if (b.Id != a.Id && b.Faction == Faction.Enemy && b.Kind == BuildingKind.Barracks && b.StarLevel == 1 && b.SpawnUnit == a.SpawnUnit)
+                    if (b.Id != a.Id && b.Faction == Faction.Enemy && b.Kind == BuildingKind.Barracks && b.StarLevel == a.StarLevel && b.SpawnUnit == a.SpawnUnit)
                     {
                         if (TryMergeBarracksInternal(a.Coord, b.Coord, Faction.Enemy, false))
                             return;
@@ -1894,26 +1950,34 @@ namespace SanGuo.Sim
                 }
             }
 
-            // 3. 扫描玩家可 2 合 1 的相邻同兵种 1★ 兵营对
+            // 3. 扫描玩家可 2 合 1（1★→2★）与无双合营（2★史诗/传奇→3★）的相邻同卡兵营对
             MergePairs.Clear();
             var used = new HashSet<int>();
             for (int i = 0; i < Buildings.Count; i++)
             {
                 var a = Buildings[i];
-                if (a.Faction != Faction.Player || a.Kind != BuildingKind.Barracks || a.StarLevel != 1 || used.Contains(a.Id))
+                if (a.Faction != Faction.Player || a.Kind != BuildingKind.Barracks || a.StarLevel > 2 || used.Contains(a.Id))
                     continue;
+                Rarity aRar = a.CardId >= 0 ? MasterCatalog.GetCard(a.CardId).Rarity : GameDefs.Units[a.SpawnUnit].Rarity;
+                if (a.StarLevel == 2 && aRar < Rarity.Epic) continue;
                 for (int d = 0; d < 6; d++)
                 {
                     if (!Grid.TryGetValue(a.Coord.Neighbor(d), out var nb) || nb.Building == null) continue;
                     var b = nb.Building;
                     if (b.Id == a.Id || used.Contains(b.Id)) continue;
-                    bool matchStar = (b.StarLevel == 1 && a.StarLevel == 1)
-                                  || (b.StarLevel == 2 && a.StarLevel == 2 && GameDefs.Units[a.SpawnUnit].Rarity >= Rarity.Epic);
-                    if (b.Faction == Faction.Player && b.Kind == BuildingKind.Barracks && matchStar && b.SpawnUnit == a.SpawnUnit)
+                    bool sameCard = (a.CardId >= 0 && b.CardId >= 0) ? (a.CardId == b.CardId) : (a.SpawnUnit == b.SpawnUnit);
+                    if (b.Faction == Faction.Player && b.Kind == BuildingKind.Barracks && b.StarLevel == a.StarLevel && sameCard)
                     {
                         var prim = a.Coord.R >= b.Coord.R ? a.Coord : b.Coord;
                         var sec = a.Coord.R >= b.Coord.R ? b.Coord : a.Coord;
-                        MergePairs.Add(new MergePair { Primary = prim, Secondary = sec, UnitKind = a.SpawnUnit });
+                        MergePairs.Add(new MergePair
+                        {
+                            Primary = prim,
+                            Secondary = sec,
+                            UnitKind = a.SpawnUnit,
+                            CardId = a.CardId,
+                            NextStarLevel = a.StarLevel + 1
+                        });
                         used.Add(a.Id);
                         used.Add(b.Id);
                         break;

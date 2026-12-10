@@ -48,6 +48,10 @@ namespace SanGuo.Game
         float _syncTimer;
         Coroutine _matchmakeCo;
 
+        // 最近开启的 4 槽军匣（供旗舰开箱仪式“观礼双倍 2×”按钮精准追加双倍战利品）
+        RewardBundle _lastChestReward;
+        int _lastChestTier;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void AutoBoot()
         {
@@ -385,10 +389,12 @@ namespace SanGuo.Game
                     int tier = slot.Tier;
                     if (_session.TryOpenTimedChest(slotIdx, false, out var rew, out var msg))
                     {
+                        _lastChestReward = rew;
+                        _lastChestTier = tier;
                         _audio.Play("sfx_chest_open", 0.92f);
                         PlatformService.VibrateMedium();
                         RefreshLobbyUi();
-                        _hud.ShowChestRewardModal(rew.Summary, rew.Coins, rew.Wood, tier >= 2);
+                        _hud.ShowTimedChestUnboxV10(rew, tier, _progress.DailyDoubleChestCount < 3);
                     }
                 }
                 else if (slot.IsCounting)
@@ -424,6 +430,43 @@ namespace SanGuo.Game
                         });
                     }
                 }
+            };
+
+            _hud.OnDoubleLastChestAd += () =>
+            {
+                if (_lastChestReward == null || _progress.DailyDoubleChestCount >= 3)
+                {
+                    _hud.ShowToastBanner("今日军匣双倍次数已用完（3/3）");
+                    return;
+                }
+                PlatformService.ShowRewardedAd("chest_double", () =>
+                {
+                    if (_lastChestReward == null || _progress.DailyDoubleChestCount >= 3) return;
+                    _progress.DailyDoubleChestCount++;
+                    _session.RecordAdWatched("chest_double");
+                    _session.GrantReward(RewardSource.TimedChest, _lastChestReward);
+                    _audio.Play("sfx_gacha_gold_flip", 0.92f);
+                    PlatformService.VibrateMedium();
+                    _hud.MarkTimedChestDoubledV10(_lastChestReward);
+                    RefreshLobbyUi();
+                    _hud.ShowToastBanner("★ 军匣战利品已双倍入库！");
+                });
+            };
+
+            _hud.OnClaimEmergencyAirdropAd += () =>
+            {
+                if (_sim == null || _sim.IsFinished || _sim.EmergencyAirdropClaimed) return;
+                PlatformService.ShowRewardedAd("emergency_airdrop", () =>
+                {
+                    if (_sim != null && _sim.TryClaimEmergencyAirdropViaAd())
+                    {
+                        _session.RecordAdWatched("emergency_airdrop");
+                        _audio.Play("sfx_epic_pull", 0.94f);
+                        PlatformService.VibrateMedium();
+                        _hud.ShowToastBanner("★ 紧急军饷空投到位：+120军饷 · 倍兵12秒！");
+                        FlushSimEvents();
+                    }
+                });
             };
 
             // ==================== 3. 坊市商城 / 招贤 5 幕抽卡 / 每日观影阶梯 ====================
@@ -468,11 +511,10 @@ namespace SanGuo.Game
             {
                 if (_session.TryGachaPull(isArtifact, count, out var items, out var msg))
                 {
-                    _audio.Play("sfx_gacha_charge", 0.85f);
-                    _audio.Play("sfx_gacha_gold_flip", 0.92f);
+                    _audio.Play("sfx_gacha_charge", 0.88f);
                     PlatformService.VibrateMedium();
                     RefreshLobbyUi();
-                    _hud.ShowGachaCeremony(items, isArtifact);
+                    _hud.ShowGachaCeremony(items, isArtifact, false);
                 }
                 else
                 {
@@ -951,21 +993,13 @@ namespace SanGuo.Game
             _hud.OnCastUltimate += () =>
             {
                 if (_sim != null && _sim.TryCastUltimate())
-                {
-                    _audio.DuckBgm(1.4f, 0.25f);
-                    _audio.Play("sfx_ultimate_fire", 0.95f);
                     FlushSimEvents();
-                }
             };
 
             _hud.OnClickMerge += (a, b) =>
             {
                 if (_sim != null && _sim.TryMergeBarracks(a, b))
-                {
-                    _audio.DuckBgm(1.0f, 0.30f);
-                    _audio.Play("sfx_merge_star", 0.95f);
                     FlushSimEvents();
-                }
             };
 
             _hud.OnChooseStratagem += (idx, takeAll) =>
@@ -1078,6 +1112,8 @@ namespace SanGuo.Game
                 _hud.ShowToastBanner("★ 天命复仇！开局满怒宝物 +60 军饷！");
             else if (cDef.IsBossStage)
                 _hud.ShowToastBanner($"⚠ 城主 Boss【{cDef.BossName}】坐镇！{cDef.BossHint}", 3.4f);
+            else if (_sim.WinStreakGoldBonus > 0)
+                _hud.ShowToastBanner($"★ {_progress.WinStreak}连胜气势！开局额外 +{_sim.WinStreakGoldBonus} 军饷 · 抢先建粮仓合营！", 3.0f);
             else
                 _hud.ShowToastBanner($"第 {cDef.StageNumber} 关【{cDef.Title}】· 抢先合营2★争夺中立据点！");
         }
@@ -1343,7 +1379,7 @@ namespace SanGuo.Game
                                 PlatformService.VibrateLight();
                             }
                             if (ev.BuildingKind == BuildingKind.Barracks && ev.Rarity >= Rarity.Rare)
-                                _hud.SpawnCardRevealPopup(new Vector3(ev.X, 0.6f, ev.Z), ev.UnitKind, ev.Rarity, ev.StarLevel);
+                                _hud.SpawnCardRevealPopup(new Vector3(ev.X, 0.6f, ev.Z), ev.UnitKind, ev.Rarity, ev.StarLevel, ev.CardId);
                             else
                                 _hud.SpawnFloatText(new Vector3(ev.X, 1.1f, ev.Z), ev.Label, new Color(0.84f, 0.98f, 0.86f, 1f));
                         }
@@ -1366,9 +1402,13 @@ namespace SanGuo.Game
                     case SimEventKind.Merged2Star:
                         if (ev.Faction == Faction.Player)
                         {
+                            _audio.PlayMergeStar(ev.StarLevel);
                             PlatformService.VibrateMedium();
-                            _hud.ShowToastBanner($"★ 合营升星！{ev.Label} 攻血暴涨 · 腾出1格！");
-                            _hud.SpawnCardRevealPopup(new Vector3(ev.X, 0.7f, ev.Z), ev.UnitKind, Rarity.Legendary, 2);
+                            string mergeBanner = ev.StarLevel >= 3
+                                ? $"★ 无双觉醒！{ev.Label} 暴击破阵 · 腾出1格！"
+                                : $"★ 合营升星！{ev.Label} 攻血暴涨 · 腾出1格！";
+                            _hud.ShowToastBanner(mergeBanner);
+                            _hud.SpawnCardRevealPopup(new Vector3(ev.X, 0.7f, ev.Z), ev.UnitKind, Rarity.Legendary, ev.StarLevel, ev.CardId);
                         }
                         break;
                     case SimEventKind.LegendaryWaveArrived:
@@ -1405,11 +1445,25 @@ namespace SanGuo.Game
                     case SimEventKind.UltimateCast:
                         if (ev.Faction == Faction.Player)
                         {
+                            _audio.PlayArtifactUltimate(ev.ArtifactId);
                             PlatformService.VibrateMedium();
                             _hud.ClearCardReveals();
                         }
+                        else
+                        {
+                            _audio.Play("sfx_boss_horn", 0.85f);
+                        }
                         string ultMsg = !string.IsNullOrEmpty(ev.Label) ? $"★ 主公宝物【{ev.Label}】威震沙场！" : "★ 主公大招【赤壁火船】烈焰焚江！";
                         _hud.ShowToastBanner(ev.Faction == Faction.Player ? ultMsg : $"⚠ {ev.Label}");
+                        break;
+                    case SimEventKind.LandmarkCaptured:
+                        _audio.PlayLandmarkCaptured(ev.Faction == Faction.Player);
+                        if (ev.Faction == Faction.Player) PlatformService.VibrateMedium();
+                        if (!string.IsNullOrEmpty(ev.Label)) _hud.ShowToastBanner(ev.Label, 2.6f);
+                        break;
+                    case SimEventKind.EmergencyAirdropReady:
+                        _audio.Play("sfx_stratagem", 0.72f);
+                        _hud.ShowToastBanner("★ 战局吃紧！左下角【紧急空投】已就绪，可随时观礼翻盘！", 2.8f);
                         break;
                     case SimEventKind.StratagemOpened:
                         _audio.Play("sfx_stratagem", 0.85f);
@@ -1492,6 +1546,8 @@ namespace SanGuo.Game
             richSess.ExecuteGmCommand("unlock_all_cards", 1);
             richSess.ExecuteGmCommand("unlock_all_artifacts", 1);
             richSess.Progress.HighestCampaignStage = 22;
+            richSess.Progress.WinStreak = 3;
+            richSess.Progress.BestWinStreak = 5;
             richSess.Progress.Trophies = 1480;
             richSess.Progress.Coins = 6850;
             richSess.Progress.Wood = 2460;
@@ -1512,6 +1568,15 @@ namespace SanGuo.Game
             richSess.Progress.OwnedCards[4].Level = 8; // 关羽 Lv.8（前2符文解锁）
             richSess.Progress.OwnedCards[4].RuneLevels[0] = 3;
             richSess.Progress.OwnedCards[4].RuneLevels[1] = 2;
+            // 编入多元 24 卡混编阵容（含投石霹雳台 + 吕布/周瑜/貂蝉/典韦/关羽/赵云）验证真上场与 3D 战场质感！
+            richSess.Progress.ActiveDeck.CardIds[0] = 11; // 屯田粮仓
+            richSess.Progress.ActiveDeck.CardIds[1] = 17; // 投石霹雳台
+            richSess.Progress.ActiveDeck.CardIds[2] = 4;  // 关羽
+            richSess.Progress.ActiveDeck.CardIds[3] = 5;  // 赵云
+            richSess.Progress.ActiveDeck.CardIds[4] = 9;  // 典韦
+            richSess.Progress.ActiveDeck.CardIds[5] = 15; // 周瑜
+            richSess.Progress.ActiveDeck.CardIds[6] = 20; // 貂蝉
+            richSess.Progress.ActiveDeck.CardIds[7] = 22; // 吕布
             richSess.CommitMutation(MutationFlags.All);
 
             _session = richSess;
@@ -1529,10 +1594,10 @@ namespace SanGuo.Game
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "02_shop_gacha.png"));
 
-            // 3C. 5 幕名将十连抽仪式（含紫变金反转演出！）
+            // 3C. 5 幕名将十连抽仪式（静态验收开 instantReveal=true 验真全部 10 卡 + 紫变金逆转金标签！）
             richSess.TryGachaPull(false, 10, out var gItems, out _);
             if (gItems != null && gItems.Count > 0) gItems[0].FakeOutReversal = true;
-            _hud.ShowGachaCeremony(gItems, false);
+            _hud.ShowGachaCeremony(gItems, false, true);
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "03_gacha_ceremony.png"));
 
@@ -1651,7 +1716,37 @@ namespace SanGuo.Game
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "17_defeat_rescue.png"));
 
-            Debug.Log("[Audit] 19/19 Style A v1.0.0 full-coverage screenshots captured -> " + outDir);
+            // 8. 新手首战 3 步无阻塞高亮靶环引导（第 1 关 100 军饷开局，验真①点建粮仓！）
+            _hud.HideAllV10Modals();
+            _hud.HideAllMetaModals();
+            var stage1Def = MasterCatalog.GetCampaignStage(1);
+            _sim = BattleSim.CreateForCampaign(stage1Def, freshSess.Progress, 1001, false);
+            _board.BindSim(_sim);
+            _board.SetLobbyPresentation(false);
+            _hud.ShowBattle(_sim, 28);
+            _sim.Step(0.15f);
+            _board.SyncVisuals(0.05f);
+            _hud.SyncBattleHud(_sim, 1f, false, false);
+            yield return null;
+            yield return CaptureFrame(Path.Combine(outDir, "18_first_battle_guide.png"));
+
+            // 9. 旗舰 4 槽军匣开箱庆贺仪式（名将立绘 + 碎片 + 铜钱木材残卷 + 观礼双倍 2× 按钮！）
+            _sim = BuildLobbyShowcaseSim(0);
+            _board.BindSim(_sim);
+            _board.SetLobbyPresentation(true);
+            _hud.ShowTitle(richSess.Progress, 0, true);
+            _hud.RefreshTitleStateV10(richSess, true, false);
+            var sampleChestRew = new RewardBundle
+            {
+                Coins = 680, Wood = 240, Scrolls = 25, CardId = 22, CardFragments = 12,
+                Summary = "鎏金军匣：吕布×12 + 铜钱680 + 木材240 + 残卷25"
+            };
+            _hud.ShowTimedChestUnboxV10(sampleChestRew, 3, true);
+            _board.SyncVisuals(0.016f);
+            yield return null;
+            yield return CaptureFrame(Path.Combine(outDir, "19_chest_unbox_2x.png"));
+
+            Debug.Log("[Audit] 21/21 Style A v1.1.0 industry-top screenshots captured -> " + outDir);
             Application.Quit(0);
         }
 

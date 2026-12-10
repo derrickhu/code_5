@@ -62,6 +62,8 @@ namespace SanGuo.Sim
         public int FtueStep = 0;
         public int UnlockedFeaturesMask = 1; // bit 0 (Campaign) 默认解锁
         public int TotalBattles = 0;
+        public int WinStreak = 0;
+        public int BestWinStreak = 0;
         public int TotalMerges = 0;
         public int TotalChestsOpened = 0;
         public int TotalCardsUpgraded = 0;
@@ -363,6 +365,8 @@ namespace SanGuo.Sim
             dst.MatchesWon = Math.Max(dst.MatchesWon, oth.MatchesWon);
             dst.MatchesPlayed = Math.Max(dst.MatchesPlayed, oth.MatchesPlayed);
             dst.TotalBattles = Math.Max(dst.TotalBattles, oth.TotalBattles);
+            dst.WinStreak = Math.Max(dst.WinStreak, oth.WinStreak);
+            dst.BestWinStreak = Math.Max(dst.BestWinStreak, oth.BestWinStreak);
             dst.TotalMerges = Math.Max(dst.TotalMerges, oth.TotalMerges);
             dst.TotalChestsOpened = Math.Max(dst.TotalChestsOpened, oth.TotalChestsOpened);
             dst.TotalCardsUpgraded = Math.Max(dst.TotalCardsUpgraded, oth.TotalCardsUpgraded);

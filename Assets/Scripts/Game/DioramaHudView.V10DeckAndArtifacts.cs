@@ -25,6 +25,9 @@ namespace SanGuo.Game
         Button _dv10TabDeckBtn, _dv10TabArtBtn;
         readonly Button[] _dv10PresetBtns = new Button[3];
         readonly Image[] _dv10PresetBgs = new Image[3];
+        readonly Image[] _dv10FilterBgs = new Image[5];
+        readonly Text[] _dv10FilterTxts = new Text[5];
+        readonly int[] _dv10FilterVals = { -1, 1, 2, 3, 4 };
         readonly List<DeckSlotChipUi> _dv10ActiveSlots = new List<DeckSlotChipUi>();
         readonly List<DeckRosterCardUi> _dv10RosterCards = new List<DeckRosterCardUi>();
         readonly List<ArtifactCardUi> _dv10ArtCards = new List<ArtifactCardUi>();
@@ -130,10 +133,16 @@ namespace SanGuo.Game
                 _dv10SynergyTxt.text = string.IsNullOrEmpty(parts) ? "上阵同阵营 2/4/6 卡即可激活强力阵营羁绊！" : parts;
             }
 
-            // 3 套预设高亮
+            // 3 套预设高亮 + 5 个阵营筛选按钮高亮
             for (int i = 0; i < 3; i++)
                 if (_dv10PresetBgs[i] != null)
                     _dv10PresetBgs[i].sprite = GetUiSprite(i == p.ActiveDeckPreset ? "ui_btn_jade" : "ui_btn_slate");
+            for (int i = 0; i < 5; i++)
+            {
+                bool activeF = _dv10FilterVals[i] == _dv10CampFilter;
+                if (_dv10FilterBgs[i] != null) _dv10FilterBgs[i].sprite = GetUiSprite(activeF ? "ui_btn_gold" : "ui_btn_slate");
+                if (_dv10FilterTxts[i] != null) _dv10FilterTxts[i].color = activeF ? ColDarkInk : ColCreamText;
+            }
 
             // 8 卡当前出战槽
             var deck = p.ActiveDeck;
@@ -147,7 +156,9 @@ namespace SanGuo.Game
                 var ui = _dv10ActiveSlots[i];
                 ui.Bg.sprite = GetUiSprite(_dv10PendingSlotIdx == i ? "ui_card_gold" : RarityCardSkin(def.Rarity));
                 ui.Art.sprite = GetArtSprite(def.SpriteKey);
-                ui.NameTxt.text = def.Name.Length > 4 ? def.Name.Substring(0, 4) : def.Name;
+                int dot = def.Name.IndexOf('·');
+                string shortName = dot > 0 ? def.Name.Substring(0, dot) : (def.Name.Length > 5 ? def.Name.Substring(0, 5) : def.Name);
+                ui.NameTxt.text = shortName;
                 ui.LvTxt.text = $"Lv.{oc.Level}";
             }
 
@@ -318,9 +329,12 @@ namespace SanGuo.Game
             }
 
             var synBar = MakeSlicedBox("SynBar", dpRt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1),
-                new Vector2(0, -66), new Vector2(910, 56), "ui_hud_topbar");
-            _dv10SynergyTxt = MakeText("SynTxt", synBar, "", _heavyFont, 21, ColCreamText, TextAnchor.MiddleCenter);
-            StretchFull(_dv10SynergyTxt.rectTransform, 10f);
+                new Vector2(0, -64), new Vector2(910, 60), "ui_hud_topbar");
+            _dv10SynergyTxt = MakeText("SynTxt", synBar, "", _heavyFont, 19, ColCreamText, TextAnchor.MiddleCenter);
+            _dv10SynergyTxt.resizeTextForBestFit = true;
+            _dv10SynergyTxt.resizeTextMinSize = 14;
+            _dv10SynergyTxt.resizeTextMaxSize = 19;
+            StretchFull(_dv10SynergyTxt.rectTransform, 12f);
 
             // 当前 8 卡出战槽（2行×4列）
             var activeZone = MakeSlicedBox("Active8Zone", dpRt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1),
@@ -374,13 +388,15 @@ namespace SanGuo.Game
                 _dv10ActiveSlots.Add(new DeckSlotChipUi { Bg = chip.GetComponent<Image>(), Art = artImg, NameTxt = nt, LvTxt = lt, Btn = btn });
             }
 
-            // 阵营筛选栏
+            // 阵营筛选栏（点击实时切换高亮金丸！）
             (string lbl, int val)[] filters = { ("全部", -1), ("蜀汉", 1), ("曹魏", 2), ("东吴", 3), ("群雄", 4) };
             for (int i = 0; i < filters.Length; i++)
             {
                 int fv = filters[i].val;
                 var fb = MakeArtButton($"Filter_{i}", dpRt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1),
-                    new Vector2((i - 2) * 180f, -430), new Vector2(166, 48), i == 0 ? UiBtnStyle.Gold : UiBtnStyle.Slate, filters[i].lbl, 22, out _);
+                    new Vector2((i - 2) * 180f, -430), new Vector2(166, 48), i == 0 ? UiBtnStyle.Gold : UiBtnStyle.Slate, filters[i].lbl, 22, out var fTxt);
+                _dv10FilterBgs[i] = fb.GetComponent<Image>();
+                _dv10FilterTxts[i] = fTxt;
                 fb.onClick.AddListener(() => { _dv10CampFilter = fv; if (_dv10LastSession != null) RefreshDeckV10Modal(_dv10LastSession); });
             }
 
@@ -456,6 +472,20 @@ namespace SanGuo.Game
                 var eq = MakeSlicedBox("EqTag", card, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(8, -8), new Vector2(64, 26), "ui_btn_jade");
                 eq.GetComponent<Image>().raycastTarget = false;
                 var eqT = MakeText("ET", eq, "上阵", _heavyFont, 16, Color.white, TextAnchor.MiddleCenter); StretchFull(eqT.rectTransform);
+
+                // 阵营微徽（蜀/魏/吴/群，一眼识别 4 阵营羁绊！）
+                var campKind = MasterCatalog.Cards[i].Camp;
+                if (campKind != CampKind.Neutral)
+                {
+                    string campChar = campKind == CampKind.Shu ? "蜀" : campKind == CampKind.Wei ? "魏" : campKind == CampKind.Wu ? "吴" : "群";
+                    Color campCol = campKind == CampKind.Shu ? new Color(0.14f, 0.62f, 0.36f, 0.96f)
+                                  : campKind == CampKind.Wei ? new Color(0.16f, 0.44f, 0.78f, 0.96f)
+                                  : campKind == CampKind.Wu  ? new Color(0.82f, 0.28f, 0.20f, 0.96f)
+                                  : new Color(0.58f, 0.24f, 0.72f, 0.96f);
+                    var cb = MakeBox("CampChip", card, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(8, -38), new Vector2(32, 26), campCol);
+                    cb.GetComponent<Image>().raycastTarget = false;
+                    var ct = MakeText("CT", cb, campChar, _heavyFont, 16, ColCreamText, TextAnchor.MiddleCenter); StretchFull(ct.rectTransform);
+                }
 
                 var dot = MakeSlicedBox("RDot", card, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-8, -8), new Vector2(54, 26), "ui_btn_crimson");
                 dot.GetComponent<Image>().raycastTarget = false;

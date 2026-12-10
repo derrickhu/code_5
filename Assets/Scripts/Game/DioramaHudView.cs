@@ -64,6 +64,7 @@ namespace SanGuo.Game
         public event Action OnRerollStratagemGold;
         public event Action<bool> OnToggleBattleMode;
         public event Action OnRefillArenaTicketsAd;
+        public event Action OnClaimEmergencyAirdropAd;
         public event Action OnCancelMatchmake;
         public event Action<string> OnFriendRoomAction;
         public event Action OnUnlockTerritory;
@@ -105,6 +106,8 @@ namespace SanGuo.Game
         Text _titleTrophyRoadTxt, _titleStartBtnTxt, _titleTicketTxt;
         Image _titleTrophyFill, _modeCampBg, _modeArenaBg;
         GameObject _deckRedDotWing;
+        GameObject _lobbyStreakBadgeGo, _lobbyIdleBadgeGo;
+        Text _lobbyStreakTxt, _lobbyIdleTxt;
         readonly Dictionary<FeatureId, GameObject> _navRedDots = new Dictionary<FeatureId, GameObject>();
         readonly Dictionary<FeatureId, GameObject> _navLockBadges = new Dictionary<FeatureId, GameObject>();
         readonly Dictionary<FeatureId, Text> _navLockTexts = new Dictionary<FeatureId, Text>();
@@ -144,6 +147,13 @@ namespace SanGuo.Game
         GameObject _emoteBubbleGo;
         Text _emoteBubbleTxt;
         float _emoteTimer;
+
+        // 3D. 局内 3 步交互引导靶环（首战零阻塞） + 可选 IAA 紧急军饷空投浮丸
+        GameObject _battleGuideGo;
+        RectTransform _battleGuideRt;
+        Text _battleGuideTxt;
+        GameObject _airdropBtnGo;
+        RectTransform _airdropBtnRt;
 
         // 4. 军师急报 3选1锦囊弹窗（支持观礼刷新双金策 + 三项全都要）
         GameObject _stratagemModal;
@@ -205,7 +215,9 @@ namespace SanGuo.Game
             public Image BadgeRing;
             public Image BadgePortrait;
             public GameObject Star2Go;
+            public Text Star2Txt;
             public UnitKind CachedUnit;
+            public int CachedCardId = -2;
             public BuildingKind CachedKind;
         }
 
@@ -520,6 +532,25 @@ namespace SanGuo.Game
             if (_deckRedDotWing != null)
                 _deckRedDotWing.SetActive(FeatureRegistry.HasRedDot(prog, FeatureId.Campaign, now, liveOps));
 
+            // 大厅连胜火焰徽章 & 领地离线挂机税赋直达浮丸（极强 IAA 回访黏性钩子！）
+            if (_lobbyStreakBadgeGo != null)
+            {
+                bool showStreak = prog.WinStreak >= 2;
+                _lobbyStreakBadgeGo.SetActive(showStreak);
+                if (showStreak && _lobbyStreakTxt != null)
+                    _lobbyStreakTxt.text = $"★ {prog.WinStreak}连胜 · 开局+{Math.Min(3, prog.WinStreak) * 10}金";
+            }
+            if (_lobbyIdleBadgeGo != null)
+            {
+                bool terrOpen = FeatureRegistry.IsUnlocked(prog, FeatureId.Territory, liveOps);
+                int maxH = _lobbySessionRef?.LiveOps?.tuning != null ? Math.Max(4, _lobbySessionRef.LiveOps.tuning.offlineMaxHours) : 12;
+                var idle = EconomyService.ComputeIdleTerritoryRewards(prog, now, maxH);
+                bool showIdle = terrOpen && !idle.IsEmpty;
+                _lobbyIdleBadgeGo.SetActive(showIdle);
+                if (showIdle && _lobbyIdleTxt != null)
+                    _lobbyIdleTxt.text = $"领地税赋 +{idle.Coins}币";
+            }
+
             // 4 槽真实倒计时军匣刷新
             prog.EnsureV10Integrity(now);
             for (int i = 0; i < _chestSlots.Count && i < prog.TimedChests.Length; i++)
@@ -591,6 +622,12 @@ namespace SanGuo.Game
                     RefreshLobbyNavAndChestsV10(_lobbySessionRef.Progress);
                 }
             }
+            if (_tv10NextPulseIdx >= 0 && _terrV10Modal != null && _terrV10Modal.activeSelf && _tv10NextPulseIdx < _tv10HexNodes.Count)
+            {
+                float tp = 1f + 0.11f * Mathf.Sin(Time.unscaledTime * 5.2f);
+                _tv10HexNodes[_tv10NextPulseIdx].Bg.rectTransform.localScale = new Vector3(tp, tp, 1f);
+            }
+            TickGachaCeremony(dt);
             UpdateV10BannerTimers(dt);
             UpdateJuiceEffects(dt);
         }
@@ -616,7 +653,12 @@ namespace SanGuo.Game
             _bannerTimer = 0f;
             if (_inspectGo != null) _inspectGo.SetActive(false);
             if (_emoteBubbleGo != null) _emoteBubbleGo.SetActive(false);
-            _stageTagTxt.text = $"{sim.Stage.Title} · VS {sim.Opponent.nickName} ({sim.Opponent.trophies}杯)";
+            string oppShort = sim.Opponent != null && !string.IsNullOrEmpty(sim.Opponent.nickName) ? sim.Opponent.nickName : "敌军守将";
+            int oppDot = oppShort.IndexOf('·');
+            if (oppDot > 0) oppShort = oppShort.Substring(0, oppDot).Trim();
+            _stageTagTxt.text = sim.CampaignStage != null
+                ? $"第{sim.CampaignStage.StageNumber}关 {sim.CampaignStage.ChapterName} · VS {oppShort}"
+                : $"{sim.Stage.Title} · VS {oppShort}";
             if (_netBadgeTxt != null)
             {
                 _netBadgeTxt.text = sim.IsLivePeerPvp ? $"实时联机 {pingMs}ms"
@@ -649,6 +691,8 @@ namespace SanGuo.Game
         {
             _lastMatchWon = sim.Winner == Faction.Player;
             _doubleClaimed = false;
+            ClearCardReveals();
+            ClearFloatTexts();
             _resultModal.SetActive(true);
             _stratagemModal.SetActive(false);
             HideAllMetaModals();
@@ -656,9 +700,10 @@ namespace SanGuo.Game
             _resTitleTxt.text = _lastMatchWon ? "攻城大捷" : "暂退整军";
             _resTitleTxt.color = _lastMatchWon ? ColGoldTrim : new Color(1f, 0.68f, 0.58f, 1f);
 
-            var mvpDef = GameDefs.Units[sim.MvpUnitKind];
-            _resMvpHeroImg.sprite = GetUnitPortraitSprite(sim.MvpUnitKind);
-            _resMvpTagTxt.text = _lastMatchWon ? $"★ 本局 MVP · {mvpDef.Name} ★" : $"整军再战 · 主力 {mvpDef.Name}";
+            var mvpCard = MasterCatalog.GetCard(sim.MvpCardId >= 0 ? sim.MvpCardId : 0);
+            _resMvpHeroImg.sprite = GetArtSprite(mvpCard.SpriteKey);
+            string streakNote = (_lastMatchWon && prog.WinStreak >= 2) ? $" · {prog.WinStreak}连胜火热！" : "";
+            _resMvpTagTxt.text = _lastMatchWon ? $"★ 本局 MVP · {mvpCard.Name}{streakNote} ★" : $"整军再战 · 主力 {mvpCard.Name}";
             _resReasonTxt.text = sim.EndReason;
 
             int woodGain = _lastMatchWon ? (sim.Stage.RewardWood + sim.WoodEarnedInMatch) : Mathf.Max(30, sim.WoodEarnedInMatch);
@@ -679,12 +724,12 @@ namespace SanGuo.Game
                 _resRew3Txt.text = $"{deltaStr} 奖杯";
             }
 
-            _resStatsTxt.text = $"占城比分：蜀汉 {sim.PlayerTileCount} 格  vs  {sim.Opponent.nickName} {sim.EnemyTileCount} 格\n"
-                              + $"天梯段位：{prog.RankName} · {prog.Trophies}杯 ({deltaStr})   |   歼敌 {sim.PlayerUnitsKilled} · 2★合营 {sim.MergeCountInMatch} 次";
+            _resStatsTxt.text = $"占城比分：我军 {sim.PlayerTileCount} 格  vs  {sim.Opponent.nickName} {sim.EnemyTileCount} 格\n"
+                              + $"段位：{MasterCatalog.RankNameForV10(prog.Trophies)} · {prog.Trophies}杯 ({deltaStr})   |   歼敌 {sim.PlayerUnitsKilled} · 合营 {sim.MergeCountInMatch} 次";
 
             _resDoubleBtn.gameObject.SetActive(true);
             _resDoubleBtn.interactable = true;
-            _resPrimaryBtnTxt.text = _lastMatchWon ? "继续联网匹配" : "满怒+60金 立刻复仇";
+            _resPrimaryBtnTxt.text = _lastMatchWon ? (sim.IsFairArenaMode ? "继续公平演武" : "出征下一关") : "满怒+60金 立刻复仇";
         }
 
         public void MarkDoubleRewardClaimed()
@@ -711,6 +756,12 @@ namespace SanGuo.Game
         {
             foreach (var cr in _cardReveals) if (cr.Go != null) Destroy(cr.Go);
             _cardReveals.Clear();
+        }
+
+        public void ClearFloatTexts()
+        {
+            foreach (var ft in _floatTexts) if (ft.Go != null) Destroy(ft.Go);
+            _floatTexts.Clear();
         }
 
         /// <summary>触发 1:25 非阻塞全宽斜切【传奇名将降临】英雄登场横幅（自动清场建营小卡，修复 P1-3！）。</summary>
@@ -748,22 +799,30 @@ namespace SanGuo.Game
             }
             else if (b.Kind == BuildingKind.Tower)
             {
-                int lv = prog.GetCardLevel(5);
-                _inspectRingImg.color = ColJadeBright;
-                _inspectPortImg.sprite = GetArtSprite("Art/Buildings/bld_tower_pagoda");
-                _inspectTitleTxt.text = $"连弩箭塔  Lv.{lv}";
-                _inspectStatsTxt.text = $"血量 {Mathf.CeilToInt(b.Hp)}/{Mathf.CeilToInt(b.MaxHp)} · 自动点射 3.85 格敌兵";
+                int tCid = b.CardId >= 0 ? b.CardId : 16;
+                var tDef = MasterCatalog.GetCard(tCid);
+                int lv = prog.GetOwnedCard(tCid).Level;
+                _inspectRingImg.color = RarityRingColor(tDef.Rarity);
+                _inspectPortImg.sprite = GetArtSprite(tDef.SpriteKey);
+                _inspectTitleTxt.text = $"{tDef.Name}  Lv.{lv}";
+                string tNote = tCid == 17 ? "范围烈焰溅射+灼烧" : (tCid == 23 ? "3连环闪电链+减速" : "高速精准点射敌军");
+                _inspectStatsTxt.text = $"血量 {Mathf.CeilToInt(b.Hp)}/{Mathf.CeilToInt(b.MaxHp)} · {tNote}";
             }
             else
             {
-                var def = GameDefs.Units[b.SpawnUnit];
-                int cardIdx = b.SpawnUnit == UnitKind.ShuSpear ? 0 : b.SpawnUnit == UnitKind.ShuArcher ? 1 : b.SpawnUnit == UnitKind.ShuGuanYu ? 2 : 3;
-                int lv = prog.GetCardLevel(cardIdx);
-                _inspectRingImg.color = RarityRingColor(def.Rarity);
-                _inspectPortImg.sprite = GetUnitPortraitSprite(b.SpawnUnit);
+                bool useCard = b.CardId >= 0 && b.CardId < MasterCatalog.Cards.Length;
+                var cdef = useCard ? MasterCatalog.Cards[b.CardId] : null;
+                var udef = GameDefs.Units[b.SpawnUnit];
+                Rarity rar = useCard ? cdef.Rarity : udef.Rarity;
+                string cName = useCard ? cdef.Name : udef.Name;
+                int lv = useCard ? prog.GetOwnedCard(b.CardId).Level : prog.GetCardLevel(0);
+                _inspectRingImg.color = RarityRingColor(rar);
+                _inspectPortImg.sprite = useCard ? GetArtSprite(cdef.SpriteKey) : GetUnitPortraitSprite(b.SpawnUnit);
                 string star = b.StarLevel >= 3 ? "★★★ 无双" : (b.StarLevel >= 2 ? "★★ 金营" : "★ 1星");
-                _inspectTitleTxt.text = $"{def.Name}营  [{GameDefs.RarityName(def.Rarity)} · {star} · Lv.{lv}]";
-                string mergeHint = b.StarLevel >= 2 ? "攻血+85% 精锐强推" : "邻建同营点【合营2★】";
+                _inspectTitleTxt.text = $"{cName}营  [{GameDefs.RarityName(rar)} · {star} · Lv.{lv}]";
+                string mergeHint = b.StarLevel >= 3 ? "3★无双巅峰战力！"
+                                 : (b.StarLevel == 2 && rar >= Rarity.Epic ? "相邻双2★可升【3★无双】！"
+                                 : (b.StarLevel >= 2 ? "攻血+85% 精锐强推" : "邻建同营点【合营2★】"));
                 _inspectStatsTxt.text = $"血量 {Mathf.CeilToInt(b.Hp)}/{Mathf.CeilToInt(b.MaxHp)} · {b.ActionInterval:F1}s出兵 · {mergeHint}";
             }
         }
@@ -782,8 +841,8 @@ namespace SanGuo.Game
             _emoteTimer = 1.85f;
         }
 
-        /// <summary>建营/2★合营瞬间在六边形格上方弹出带色框稀有度武将立绘卡（仅稀有/史诗/传奇/2★触发，且传奇横幅期间自动静音防叠字！）。</summary>
-        public void SpawnCardRevealPopup(Vector3 worldPos, UnitKind unitKind, Rarity rarity, int starLevel)
+        /// <summary>建营/2★3★合营瞬间在六边形格上方弹出带色框稀有度武将立绘卡（全面支持 24 卡实时立绘与名称！）。</summary>
+        public void SpawnCardRevealPopup(Vector3 worldPos, UnitKind unitKind, Rarity rarity, int starLevel, int cardId = -1)
         {
             if (_cardRevealRoot == null || _cutInTimer > 0f) return;
             if (rarity == Rarity.Common && starLevel < 2) return;
@@ -793,14 +852,16 @@ namespace SanGuo.Game
                 _cardReveals.RemoveAt(0);
             }
 
-            var def = GameDefs.Units[unitKind];
-            var cardRt = MakeSlicedBox("CardReveal", _cardRevealRoot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(114, 140), RarityCardSkin(rarity));
+            bool hasCard = cardId >= 0 && cardId < MasterCatalog.Cards.Length;
+            string dispName = hasCard ? MasterCatalog.Cards[cardId].Name : GameDefs.Units[unitKind].Name;
+            Sprite portSpr = hasCard ? GetArtSprite(MasterCatalog.Cards[cardId].SpriteKey) : GetUnitPortraitSprite(unitKind);
+            var cardRt = MakeSlicedBox("CardReveal", _cardRevealRoot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(118, 144), RarityCardSkin(rarity));
             cardRt.GetComponent<Image>().raycastTarget = false;
 
-            string rarLbl = starLevel >= 2 ? "★★ 合营" : GameDefs.RarityName(rarity);
-            var rTxt = MakeText("Rar", cardRt, rarLbl, _heavyFont, 20, RarityTextColor(rarity), TextAnchor.MiddleCenter);
-            rTxt.rectTransform.anchoredPosition = new Vector2(0, 50);
-            rTxt.rectTransform.sizeDelta = new Vector2(104, 26);
+            string rarLbl = starLevel >= 3 ? "★★★ 无双" : (starLevel >= 2 ? "★★ 合营" : GameDefs.RarityName(rarity));
+            var rTxt = MakeText("Rar", cardRt, rarLbl, _heavyFont, 19, RarityTextColor(rarity), TextAnchor.MiddleCenter);
+            rTxt.rectTransform.anchoredPosition = new Vector2(0, 52);
+            rTxt.rectTransform.sizeDelta = new Vector2(108, 26);
             AddShadowOutline(rTxt.gameObject, new Color(0.04f, 0.03f, 0.02f, 0.96f));
 
             var artGo = new GameObject("Portrait");
@@ -809,13 +870,13 @@ namespace SanGuo.Game
             artRt.anchoredPosition = new Vector2(0, 4);
             artRt.sizeDelta = new Vector2(78, 78);
             var artImg = artGo.AddComponent<Image>();
-            artImg.sprite = GetUnitPortraitSprite(unitKind);
+            artImg.sprite = portSpr;
             artImg.preserveAspect = true;
             artImg.raycastTarget = false;
 
-            var nTxt = MakeText("Name", cardRt, def.Name, _heavyFont, 19, ColCreamText, TextAnchor.MiddleCenter);
-            nTxt.rectTransform.anchoredPosition = new Vector2(0, -48);
-            nTxt.rectTransform.sizeDelta = new Vector2(106, 26);
+            var nTxt = MakeText("Name", cardRt, dispName, _heavyFont, 18, ColCreamText, TextAnchor.MiddleCenter);
+            nTxt.rectTransform.anchoredPosition = new Vector2(0, -50);
+            nTxt.rectTransform.sizeDelta = new Vector2(110, 26);
             AddShadowOutline(nTxt.gameObject, new Color(0.04f, 0.03f, 0.02f, 0.96f));
 
             cardRt.anchoredPosition = ClampFloatPos(PortraitViewport.WorldToPhoneLocal(worldPos + new Vector3(0f, 0.9f, 0f)));
@@ -893,10 +954,11 @@ namespace SanGuo.Game
                 _netBadgeTxt.color = ColGoldTrim;
                 if (_netBadgeBg != null) _netBadgeBg.color = new Color(1.0f, 0.74f, 0.56f, 1f);
             }
-            else if (sim.ActiveLandmark != LandmarkKind.None && sim.ActiveLandmark != LandmarkKind.LotusPond && _netBadgeTxt != null)
+            else if (sim.ActiveLandmark != LandmarkKind.None && _netBadgeTxt != null)
             {
                 string ow = sim.LandmarkOwner == Faction.Player ? "蜀占" : (sim.LandmarkOwner == Faction.Enemy ? "敌占" : "中立");
-                string lName = sim.ActiveLandmark == LandmarkKind.WarDrum ? "擂鼓台"
+                string lName = sim.ActiveLandmark == LandmarkKind.LotusPond ? "青莲池"
+                             : sim.ActiveLandmark == LandmarkKind.WarDrum ? "擂鼓台"
                              : sim.ActiveLandmark == LandmarkKind.EastWindAltar ? "东风坛"
                              : sim.ActiveLandmark == LandmarkKind.WuchaoGranary ? "乌巢仓"
                              : sim.ActiveLandmark == LandmarkKind.HulaoBeacon ? "虎牢火" : "七星灯";
@@ -951,8 +1013,87 @@ namespace SanGuo.Game
             SyncWorldCostBadges(sim);
             SyncBuildingOverlays(sim);
             SyncWorldMergeButtons(sim);
+            SyncFirstBattleGuideAndAirdrop(sim);
             UpdateTimedOverlays(Time.unscaledDeltaTime);
             UpdateJuiceEffects(Time.unscaledDeltaTime);
+        }
+
+        /// <summary>首战 3 步无阻塞高亮靶环（粮仓→兵营→合营2★） + 局内高意图 IAA 紧急空投浮丸（绝不弹窗强打断！）。</summary>
+        void SyncFirstBattleGuideAndAirdrop(BattleSim sim)
+        {
+            // 1. 可选 IAA 紧急空投浮丸（建筑视察栏弹出时自动让位，确保 0 遮挡！）
+            if (_airdropBtnGo != null)
+            {
+                bool inspectorOpen = _inspectGo != null && _inspectGo.activeSelf;
+                bool showAirdrop = !sim.IsFinished && sim.EmergencyAirdropOffered && !sim.EmergencyAirdropClaimed && !inspectorOpen;
+                _airdropBtnGo.SetActive(showAirdrop);
+                if (showAirdrop && _airdropBtnRt != null)
+                {
+                    float sc = 1f + 0.045f * Mathf.Sin(Time.unscaledTime * 5.2f);
+                    _airdropBtnRt.localScale = new Vector3(sc, sc, 1f);
+                }
+            }
+
+            // 2. 新手第 1 关 3 步实时靶环引导（完全不挡点击，做完 3 步自动消失！）
+            if (_battleGuideGo == null) return;
+            bool isFirstBattle = sim.Progress != null && sim.Progress.HighestCampaignStage == 0 && !sim.IsFinished && !sim.IsPausedForStratagem;
+            if (!isFirstBattle)
+            {
+                _battleGuideGo.SetActive(false);
+                return;
+            }
+
+            Vector3 targetWorld = Vector3.zero;
+            string stepText = null;
+            if (sim.MergePairs.Count > 0 && sim.MergeCountInMatch == 0)
+            {
+                var mp = sim.MergePairs[0];
+                mp.Primary.ToWorldXZ(out float x1, out float z1);
+                mp.Secondary.ToWorldXZ(out float x2, out float z2);
+                targetWorld = new Vector3((x1 + x2) * 0.5f, 0.8f, (z1 + z2) * 0.5f);
+                stepText = "③ 点金标【合营2★】攻血飙升！";
+            }
+            else if (sim.BuiltCountInMatch == 0)
+            {
+                int bestR = int.MinValue;
+                foreach (var kv in sim.Grid)
+                {
+                    if (kv.Value.PlayerOffer == SlotOfferKind.Granary50 && sim.PlayerGold >= 50f && kv.Key.R > bestR)
+                    {
+                        bestR = kv.Key.R;
+                        kv.Key.ToWorldXZ(out float x, out float z);
+                        targetWorld = new Vector3(x, 0.4f, z);
+                        stepText = "① 点建【粮仓】滚军饷！";
+                    }
+                }
+            }
+            else if (sim.BuiltCountInMatch == 1)
+            {
+                int bestR = int.MinValue;
+                foreach (var kv in sim.Grid)
+                {
+                    if ((kv.Value.PlayerOffer == SlotOfferKind.Barracks50 || kv.Value.PlayerOffer == SlotOfferKind.Mystery25)
+                        && sim.PlayerGold >= GameDefs.OfferCost(kv.Value.PlayerOffer) && kv.Key.R > bestR)
+                    {
+                        bestR = kv.Key.R;
+                        kv.Key.ToWorldXZ(out float x, out float z);
+                        targetWorld = new Vector3(x, 0.4f, z);
+                        stepText = "② 点建【兵营】出兵占城！";
+                    }
+                }
+            }
+
+            _battleGuideGo.SetActive(!string.IsNullOrEmpty(stepText));
+            if (!string.IsNullOrEmpty(stepText) && _battleGuideRt != null)
+            {
+                _battleGuideRt.SetAsLastSibling();
+                Vector2 pt = PortraitViewport.WorldToPhoneLocal(targetWorld);
+                pt.x = Mathf.Clamp(pt.x, -340f, 340f);
+                pt.y = Mathf.Clamp(pt.y + 84f, -640f, 640f);
+                float bob = Mathf.Sin(Time.unscaledTime * 5.6f) * 8f;
+                _battleGuideRt.anchoredPosition = new Vector2(pt.x, pt.y + bob);
+                if (_battleGuideTxt != null) _battleGuideTxt.text = stepText;
+            }
         }
 
         /// <summary>去框化高对比费用标签（迷你金铜钱 + 粗描边数字，买得起暖金发光，买不起柔和暗红，绝不遮盖六边形砖！）。</summary>
@@ -1031,14 +1172,25 @@ namespace SanGuo.Game
                     Vector2 headPt = PortraitViewport.WorldToPhoneLocal(new Vector3(wx + 0.44f, 0.86f, wz + 0.24f));
                     headPt.x = Mathf.Clamp(headPt.x, -502f, 502f);
                     ov.BadgeRt.anchoredPosition = headPt;
-                    if (ov.CachedUnit != b.SpawnUnit)
+                    if (ov.CachedUnit != b.SpawnUnit || ov.CachedCardId != b.CardId)
                     {
                         ov.CachedUnit = b.SpawnUnit;
-                        var def = GameDefs.Units[b.SpawnUnit];
-                        ov.BadgeRing.color = RarityRingColor(def.Rarity);
-                        ov.BadgePortrait.sprite = GetUnitPortraitSprite(b.SpawnUnit);
+                        ov.CachedCardId = b.CardId;
+                        if (b.CardId >= 0 && b.CardId < MasterCatalog.Cards.Length)
+                        {
+                            var cdef = MasterCatalog.Cards[b.CardId];
+                            ov.BadgeRing.color = RarityRingColor(cdef.Rarity);
+                            ov.BadgePortrait.sprite = GetArtSprite(cdef.SpriteKey);
+                        }
+                        else
+                        {
+                            var def = GameDefs.Units[b.SpawnUnit];
+                            ov.BadgeRing.color = RarityRingColor(def.Rarity);
+                            ov.BadgePortrait.sprite = GetUnitPortraitSprite(b.SpawnUnit);
+                        }
                     }
                     ov.Star2Go.SetActive(b.StarLevel >= 2);
+                    if (ov.Star2Txt != null) ov.Star2Txt.text = b.StarLevel >= 3 ? "★★★" : "★★";
                 }
             }
 
@@ -1079,13 +1231,26 @@ namespace SanGuo.Game
                 mb.Rt.anchoredPosition = mp;
                 mb.Rt.localScale = new Vector3(pulse, pulse, 1f);
 
-                var def = GameDefs.Units[pair.UnitKind];
-                string shortName = pair.UnitKind == UnitKind.ShuSpear ? "枪兵"
-                                 : pair.UnitKind == UnitKind.ShuArcher ? "连弩"
-                                 : pair.UnitKind == UnitKind.ShuGuanYu ? "关羽" : "赵云";
-                mb.PortImg.sprite = GetUnitPortraitSprite(pair.UnitKind);
-                mb.RingImg.color = RarityRingColor(def.Rarity);
-                mb.Label.text = $"{shortName} 合营2★";
+                bool hasCard = pair.CardId >= 0 && pair.CardId < MasterCatalog.Cards.Length;
+                int nxtStar = pair.NextStarLevel >= 3 ? 3 : 2;
+                if (hasCard)
+                {
+                    var cdef = MasterCatalog.Cards[pair.CardId];
+                    string shortName = cdef.Name.Length > 3 ? cdef.Name.Substring(0, 3) : cdef.Name;
+                    mb.PortImg.sprite = GetArtSprite(cdef.SpriteKey);
+                    mb.RingImg.color = RarityRingColor(cdef.Rarity);
+                    mb.Label.text = nxtStar >= 3 ? $"{shortName} 无双3★" : $"{shortName} 合营2★";
+                }
+                else
+                {
+                    var def = GameDefs.Units[pair.UnitKind];
+                    string shortName = pair.UnitKind == UnitKind.ShuSpear ? "枪兵"
+                                     : pair.UnitKind == UnitKind.ShuArcher ? "连弩"
+                                     : pair.UnitKind == UnitKind.ShuGuanYu ? "关羽" : "赵云";
+                    mb.PortImg.sprite = GetUnitPortraitSprite(pair.UnitKind);
+                    mb.RingImg.color = RarityRingColor(def.Rarity);
+                    mb.Label.text = $"{shortName} 合营{nxtStar}★";
+                }
             }
         }
 
@@ -1240,9 +1405,9 @@ namespace SanGuo.Game
             portImg.preserveAspect = true;
             portImg.raycastTarget = false;
 
-            var starGo = MakeSlicedBox("Star2Badge", badgeRt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), new Vector2(0, 8), new Vector2(54, 24), "ui_btn_gold");
+            var starGo = MakeSlicedBox("Star2Badge", badgeRt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), new Vector2(0, 8), new Vector2(58, 24), "ui_btn_gold");
             starGo.GetComponent<Image>().raycastTarget = false;
-            var sTxt = MakeText("ST", starGo, "★★", _heavyFont, 16, ColDarkInk, TextAnchor.MiddleCenter);
+            var sTxt = MakeText("ST", starGo, b.StarLevel >= 3 ? "★★★" : "★★", _heavyFont, 15, ColDarkInk, TextAnchor.MiddleCenter);
             StretchFull(sTxt.rectTransform);
             starGo.gameObject.SetActive(b.StarLevel >= 2);
 
@@ -1250,7 +1415,7 @@ namespace SanGuo.Game
             {
                 Root = root, RootRt = rrt, RingRt = ringRt, RingFill = fillImg,
                 BadgeGo = badgeGo, BadgeRt = badgeRt, BadgeRing = ringImg, BadgePortrait = portImg,
-                Star2Go = starGo.gameObject, CachedUnit = b.SpawnUnit, CachedKind = b.Kind,
+                Star2Go = starGo.gameObject, Star2Txt = sTxt, CachedUnit = b.SpawnUnit, CachedCardId = -2, CachedKind = b.Kind,
             };
         }
 
@@ -1533,6 +1698,19 @@ namespace SanGuo.Game
             var lbQuickBtn = MakeArtButton("LbQuickBtn", prt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(364, -344), new Vector2(204, 52), UiBtnStyle.Jade, "九州战榜", 22, out _);
             lbQuickBtn.onClick.AddListener(() => OnOpenLeaderboard?.Invoke());
 
+            // 大厅左右双捷报浮丸（左：连胜火焰加成 | 右：离线挂机领地税赋直达 — 零重叠、极强回访钩子！）
+            var streakPill = MakeSlicedBox("LobbyStreakPill", prt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(26, -408), new Vector2(292, 46), "ui_btn_crimson");
+            streakPill.GetComponent<Image>().raycastTarget = false;
+            _lobbyStreakTxt = MakeText("ST", streakPill, "★ 2连胜 · 开局+20金", _heavyFont, 20, ColGoldTrim, TextAnchor.MiddleCenter);
+            StretchFull(_lobbyStreakTxt.rectTransform, 6f);
+            _lobbyStreakBadgeGo = streakPill.gameObject;
+            _lobbyStreakBadgeGo.SetActive(false);
+
+            var idleShortcut = MakeArtButton("LobbyIdleTaxBtn", prt, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-26, -408), new Vector2(276, 48), UiBtnStyle.Gold, "领地税赋 +200币", 20, out _lobbyIdleTxt);
+            idleShortcut.onClick.AddListener(() => OnOpenTerritory?.Invoke());
+            _lobbyIdleBadgeGo = idleShortcut.gameObject;
+            _lobbyIdleBadgeGo.SetActive(false);
+
             // 左右地图切换箭头
             var prevBtn = MakeCircleArrowBtn("ArenaPrevBtn", prt, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(64, 130), true);
             prevBtn.onClick.AddListener(() =>
@@ -1706,8 +1884,11 @@ namespace SanGuo.Game
             _timerTxt.rectTransform.anchoredPosition = new Vector2(0, 18); _timerTxt.rectTransform.sizeDelta = new Vector2(220, 48);
             AddShadowOutline(_timerTxt.gameObject, new Color(0.06f, 0.03f, 0.02f, 0.96f));
 
-            _stageTagTxt = MakeText("StageTag", midClock, "中原逐鹿 · VS张辽", _boldFont, 18, new Color(0.94f, 0.92f, 0.86f, 0.94f), TextAnchor.MiddleCenter);
-            _stageTagTxt.rectTransform.anchoredPosition = new Vector2(0, -14); _stageTagTxt.rectTransform.sizeDelta = new Vector2(332, 24);
+            _stageTagTxt = MakeText("StageTag", midClock, "中原逐鹿 · VS张辽", _boldFont, 17, new Color(0.94f, 0.92f, 0.86f, 0.94f), TextAnchor.MiddleCenter);
+            _stageTagTxt.resizeTextForBestFit = true;
+            _stageTagTxt.resizeTextMinSize = 13;
+            _stageTagTxt.resizeTextMaxSize = 17;
+            _stageTagTxt.rectTransform.anchoredPosition = new Vector2(0, -14); _stageTagTxt.rectTransform.sizeDelta = new Vector2(342, 24);
 
             var ratioBg = MakeSlicedBox("RatioBg", midClock, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 8), new Vector2(316, 14), "ui_bar_fill_crimson");
             var fillGo = new GameObject("Fill");
@@ -1813,6 +1994,22 @@ namespace SanGuo.Game
             var synBox = MakeSlicedBox("SynergyPill", hrt, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(20, 108), new Vector2(290, 42), "ui_pill_tag");
             _synergyTxt = MakeText("SynTxt", synBox, "粮仓 1 · 蜀营 1/4", _heavyFont, 20, ColCreamText, TextAnchor.MiddleCenter);
             StretchFull(_synergyTxt.rectTransform);
+
+            // 局内可选 IAA 紧急军饷空投金丸（绝不暂停弹窗，仅高意图劣势时刻在左下侧温和亮起！）
+            var airBtn = MakeArtButton("EmergencyAirdropBtn", hrt, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(20, 158), new Vector2(316, 56), UiBtnStyle.Gold, "★ 观礼空投 +120金·倍兵", 21, out _);
+            airBtn.onClick.AddListener(() => OnClaimEmergencyAirdropAd?.Invoke());
+            _airdropBtnRt = airBtn.GetComponent<RectTransform>();
+            _airdropBtnGo = airBtn.gameObject;
+            _airdropBtnGo.SetActive(false);
+
+            // 新手首战 3 步实时交互靶环引导气泡（放在世界叠层顶层，不拦截点击！）
+            var bgGuide = MakeSlicedBox("FirstBattleGuideChip", _worldOverlayRoot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(356, 58), "ui_btn_gold");
+            bgGuide.GetComponent<Image>().raycastTarget = false;
+            _battleGuideTxt = MakeText("GT", bgGuide, "① 点建【粮仓】滚军饷！", _heavyFont, 22, ColDarkInk, TextAnchor.MiddleCenter);
+            StretchFull(_battleGuideTxt.rectTransform, 8f);
+            _battleGuideRt = bgGuide;
+            _battleGuideGo = bgGuide.gameObject;
+            _battleGuideGo.SetActive(false);
 
             var spdRt = MakeSlicedBox("SpeedBtn", hrt, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(318, 22), new Vector2(108, 74), "ui_btn_hud_circle");
             var spdBtn = spdRt.gameObject.AddComponent<Button>();
