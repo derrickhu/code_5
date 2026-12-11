@@ -1742,34 +1742,36 @@ namespace SanGuo.Game
             _titleTrophyFill.sprite = GetUiSprite("ui_bar_fill_jade");
             _titleTrophyFill.type = Image.Type.Sliced;
 
-            _titleTrophyRoadTxt = MakeText("RoadTxt", roadBar, "奖杯之路 1000/1150杯 · 点击领24档里程碑", _heavyFont, 21, ColCreamText, TextAnchor.MiddleLeft);
+            _titleTrophyRoadTxt = MakeText("RoadTxt", roadBar, "奖杯之路 1000/1150杯 · 点击领24档里程碑", _heavyFont, 22, ColCreamText, TextAnchor.MiddleLeft);
             _titleTrophyRoadTxt.rectTransform.anchorMin = new Vector2(0, 0.36f); _titleTrophyRoadTxt.rectTransform.anchorMax = new Vector2(1, 1f);
             _titleTrophyRoadTxt.rectTransform.offsetMin = new Vector2(68, 0); _titleTrophyRoadTxt.rectTransform.offsetMax = new Vector2(-16, 0);
+            AddShadowOutline(_titleTrophyRoadTxt.gameObject, new Color(0.04f, 0.05f, 0.04f, 0.92f));
 
             // 5. 黄金三角核心行动区（左：60关九州战役选关 | 中：超大翡翠出征巨钮 | 右：好友约战）
             var campWing = MakeArtButton("WingCampBtn", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-374, 424), new Vector2(214, 120), UiBtnStyle.Slate, "", 22, out _);
-            MakeIcon("WCampIco", campWing.transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -10), new Vector2(62, 62), "icon_arena_crest");
-            var wcLbl = MakeText("WCampLbl", campWing.transform, "六十关战役", _heavyFont, 23, ColCreamText, TextAnchor.MiddleCenter);
+            MakeIcon("WCampIco", campWing.transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -8), new Vector2(58, 58), "icon_arena_crest");
+            var wcLbl = MakeText("WCampLbl", campWing.transform, "六十关战役", _heavyFont, 24, ColCreamText, TextAnchor.MiddleCenter);
             wcLbl.rectTransform.anchorMin = new Vector2(0, 0); wcLbl.rectTransform.anchorMax = new Vector2(1, 0); wcLbl.rectTransform.pivot = new Vector2(0.5f, 0);
-            wcLbl.rectTransform.anchoredPosition = new Vector2(0, 18); wcLbl.rectTransform.sizeDelta = new Vector2(0, 32);
-            AddShadowOutline(wcLbl.gameObject, new Color(0.04f, 0.05f, 0.04f, 0.90f));
-            var dDot = MakeSlicedBox("CampWingDot", campWing.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-6, -4), new Vector2(72, 28), "ui_btn_crimson");
+            wcLbl.rectTransform.anchoredPosition = new Vector2(0, 24); wcLbl.rectTransform.sizeDelta = new Vector2(0, 32);
+            AddShadowOutline(wcLbl.gameObject, new Color(0.04f, 0.05f, 0.04f, 0.94f));
+            var dDot = MakeSlicedBox("CampWingDot", campWing.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-8, -6), new Vector2(74, 30), "ui_btn_crimson");
             dDot.GetComponent<Image>().raycastTarget = false;
-            var dDotT = MakeText("DT", dDot, "领奖", _heavyFont, 17, Color.white, TextAnchor.MiddleCenter);
+            var dDotT = MakeText("DT", dDot, "领奖", _heavyFont, 19, Color.white, TextAnchor.MiddleCenter);
             StretchFull(dDotT.rectTransform);
+            AddShadowOutline(dDotT.gameObject, new Color(0.10f, 0.02f, 0.02f, 0.90f));
             _deckRedDotWing = dDot.gameObject;
             campWing.onClick.AddListener(() => OnOpenCampaign?.Invoke());
 
-            var startBtn = MakeArtButton("StartBattleBtn", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 420), new Vector2(468, 128), UiBtnStyle.Jade, "   出征 第1关", 38, out _titleStartBtnTxt);
+            var startBtn = MakeArtButton("StartBattleBtn", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 420), new Vector2(468, 128), UiBtnStyle.Jade, "   出征 第1关", 40, out _titleStartBtnTxt);
             _startBattleBtnRt = startBtn.GetComponent<RectTransform>();
             MakeIcon("StartSwordIcon", startBtn.transform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(36, 4), new Vector2(66, 66), "icon_swords_vs");
             startBtn.onClick.AddListener(() => OnStartStage?.Invoke(_selectedStageIdx));
 
             var friendWing = MakeArtButton("WingFriendBtn", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(374, 424), new Vector2(214, 120), UiBtnStyle.Gold, "", 22, out _);
-            MakeIcon("WFrIco", friendWing.transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -10), new Vector2(64, 56), "icon_friends");
+            MakeIcon("WFrIco", friendWing.transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -8), new Vector2(62, 54), "icon_friends");
             var wfLbl = MakeText("WFrLbl", friendWing.transform, "好友约战", _heavyFont, 24, ColDarkInk, TextAnchor.MiddleCenter);
             wfLbl.rectTransform.anchorMin = new Vector2(0, 0); wfLbl.rectTransform.anchorMax = new Vector2(1, 0); wfLbl.rectTransform.pivot = new Vector2(0.5f, 0);
-            wfLbl.rectTransform.anchoredPosition = new Vector2(0, 18); wfLbl.rectTransform.sizeDelta = new Vector2(0, 32);
+            wfLbl.rectTransform.anchoredPosition = new Vector2(0, 24); wfLbl.rectTransform.sizeDelta = new Vector2(0, 32);
             friendWing.onClick.AddListener(() => OnOpenFriendRoom?.Invoke());
 
             // 6. 4 槽真实倒计时战利品军匣排（支持开启 / 观礼减 30 分秒开 / 双倍开箱！）
@@ -1780,6 +1782,7 @@ namespace SanGuo.Game
                 float x = (i - 1.5f) * 252f;
                 var slot = MakeSlicedBox($"ChestSlot_{i}", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(x, 192), new Vector2(240, 212), "ui_card_mahogany");
                 var btn = slot.gameObject.AddComponent<Button>();
+                ApplyCrispButtonColors(btn);
                 slot.gameObject.AddComponent<UiButtonPressFeel>();
                 btn.onClick.AddListener(() =>
                 {
@@ -1787,13 +1790,14 @@ namespace SanGuo.Game
                     else OnOpenChest?.Invoke(slotIdx);
                 });
 
-                var ico = MakeIcon("CIco", slot, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -12), new Vector2(88, 88), "icon_chest_wood");
-                var nTxt = MakeText("CName", slot, "空军匣槽", _heavyFont, 22, ColCreamText, TextAnchor.MiddleCenter);
-                nTxt.rectTransform.anchoredPosition = new Vector2(0, -26); nTxt.rectTransform.sizeDelta = new Vector2(224, 32);
-                AddShadowOutline(nTxt.gameObject, new Color(0.06f, 0.04f, 0.02f, 0.92f));
+                var ico = MakeIcon("CIco", slot, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -14), new Vector2(84, 84), "icon_chest_wood");
+                var nTxt = MakeText("CName", slot, "空军匣槽", _heavyFont, 23, ColCreamText, TextAnchor.MiddleCenter);
+                nTxt.rectTransform.anchoredPosition = new Vector2(0, -22); nTxt.rectTransform.sizeDelta = new Vector2(220, 32);
+                AddShadowOutline(nTxt.gameObject, new Color(0.05f, 0.04f, 0.02f, 0.94f));
 
-                var aTxt = MakeText("CAct", slot, "胜场掉落", _heavyFont, 20, ColGoldTrim, TextAnchor.MiddleCenter);
-                aTxt.rectTransform.anchoredPosition = new Vector2(0, -60); aTxt.rectTransform.sizeDelta = new Vector2(224, 30);
+                var aTxt = MakeText("CAct", slot, "胜场掉落", _heavyFont, 21, ColGoldTrim, TextAnchor.MiddleCenter);
+                aTxt.rectTransform.anchoredPosition = new Vector2(0, -54); aTxt.rectTransform.sizeDelta = new Vector2(220, 30);
+                AddShadowOutline(aTxt.gameObject, new Color(0.05f, 0.04f, 0.02f, 0.90f));
 
                 _chestSlots.Add(new ChestSlotUi { Bg = slot.GetComponent<Image>(), Icon = ico, NameTxt = nTxt, ActionTxt = aTxt, Btn = btn });
             }
@@ -1818,11 +1822,11 @@ namespace SanGuo.Game
             rt.gameObject.AddComponent<UiButtonPressFeel>();
             btn.onClick.AddListener(() => onClick?.Invoke());
 
-            MakeIcon("Ico", rt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -10), new Vector2(active ? 68 : 58, active ? 68 : 58), iconKey);
+            MakeIcon("Ico", rt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -8), new Vector2(active ? 64 : 56, active ? 64 : 56), iconKey);
             var t = MakeText("Lbl", rt, label, _heavyFont, active ? 27 : 24, active ? ColGoldTrim : ColCreamText, TextAnchor.MiddleCenter);
             t.rectTransform.anchorMin = new Vector2(0, 0); t.rectTransform.anchorMax = new Vector2(1, 0); t.rectTransform.pivot = new Vector2(0.5f, 0);
-            t.rectTransform.anchoredPosition = new Vector2(0, 10); t.rectTransform.sizeDelta = new Vector2(0, 32);
-            AddShadowOutline(t.gameObject, new Color(0.05f, 0.04f, 0.03f, 0.94f));
+            t.rectTransform.anchoredPosition = new Vector2(0, active ? 20 : 18); t.rectTransform.sizeDelta = new Vector2(0, 32);
+            AddShadowOutline(t.gameObject, new Color(0.04f, 0.03f, 0.02f, 0.96f));
 
             var dotGo = new GameObject("Dot");
             dotGo.transform.SetParent(rt, false);
@@ -2254,9 +2258,27 @@ namespace SanGuo.Game
             img.sprite = sp;
             img.type = Image.Type.Sliced;
             img.color = Color.white;
-            if (sp != null && size.y > 1f && sp.rect.height > size.y + 4f)
-                img.pixelsPerUnitMultiplier = Mathf.Clamp(sp.rect.height / size.y, 1f, 2.5f);
+            if (sp != null && size.y > 1f)
+            {
+                float logicalH = sp.rect.height * (100f / Mathf.Max(1f, sp.pixelsPerUnit));
+                if (logicalH > size.y + 4f)
+                    img.pixelsPerUnitMultiplier = Mathf.Clamp(logicalH / size.y, 1f, 2.5f);
+            }
             return rt;
+        }
+
+        static void ApplyCrispButtonColors(Button btn)
+        {
+            if (btn == null) return;
+            var cb = btn.colors;
+            cb.normalColor = Color.white;
+            cb.highlightedColor = new Color(1.04f, 1.04f, 1.04f, 1f);
+            cb.pressedColor = new Color(0.90f, 0.90f, 0.90f, 1f);
+            cb.selectedColor = Color.white;
+            cb.disabledColor = new Color(0.84f, 0.86f, 0.88f, 0.96f); // 彻底杜绝 Unity 默认 50% 透灰发糊！
+            cb.colorMultiplier = 1f;
+            cb.fadeDuration = 0.06f;
+            btn.colors = cb;
         }
 
         Image MakeIcon(string name, Transform parent, Vector2 amin, Vector2 amax, Vector2 piv, Vector2 pos, Vector2 size, string iconKey)
@@ -2284,15 +2306,16 @@ namespace SanGuo.Game
 
             var rt = MakeSlicedBox(name, parent, amin, amax, piv, pos, size, sk);
             var btn = rt.gameObject.AddComponent<Button>();
+            ApplyCrispButtonColors(btn);
             rt.gameObject.AddComponent<UiButtonPressFeel>();
 
             outTxt = MakeText("Lbl", rt, label, _heavyFont, fontSize, tc, TextAnchor.MiddleCenter);
             outTxt.rectTransform.anchorMin = Vector2.zero;
             outTxt.rectTransform.anchorMax = Vector2.one;
-            outTxt.rectTransform.offsetMin = new Vector2(10f, 8f);
-            outTxt.rectTransform.offsetMax = new Vector2(-10f, -2f);
+            outTxt.rectTransform.offsetMin = new Vector2(10f, 12f);
+            outTxt.rectTransform.offsetMax = new Vector2(-10f, -4f);
             if (style != UiBtnStyle.Gold)
-                AddShadowOutline(outTxt.gameObject, new Color(0.04f, 0.05f, 0.04f, 0.88f));
+                AddShadowOutline(outTxt.gameObject, new Color(0.03f, 0.05f, 0.04f, 0.94f));
             return btn;
         }
 
@@ -2326,9 +2349,15 @@ namespace SanGuo.Game
 
         static void AddShadowOutline(GameObject go, Color col)
         {
+            // 商业级紧贴焦墨描边 + 克制微投影（彻底告别 (2,-3) 散离重影，在高清真机上字迹刀锋锐利！）
+            var txt = go.GetComponent<Text>();
+            float d = (txt != null && txt.fontSize >= 36) ? 2.1f : ((txt != null && txt.fontSize >= 26) ? 1.55f : 1.25f);
+            var ol = go.AddComponent<Outline>();
+            ol.effectColor = new Color(col.r, col.g, col.b, Mathf.Max(0.88f, col.a));
+            ol.effectDistance = new Vector2(d, -d);
             var s = go.AddComponent<Shadow>();
-            s.effectColor = col;
-            s.effectDistance = new Vector2(2f, -3f);
+            s.effectColor = new Color(col.r, col.g, col.b, col.a * 0.45f);
+            s.effectDistance = new Vector2(0f, -d * 1.15f);
         }
 
         static Sprite BuildFallbackSprite()

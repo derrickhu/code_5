@@ -108,8 +108,16 @@ namespace SanGuo.Game
             p.EnsureV10Integrity(session.NowUtcSec);
 
             for (int c = 0; c < 6; c++)
+            {
                 if (_campChapterBgs[c] != null)
                     _campChapterBgs[c].sprite = GetUiSprite(c == _campChapterIdx ? "ui_btn_gold" : "ui_btn_slate");
+                var t = _campChapterBtns[c] != null ? _campChapterBtns[c].GetComponentInChildren<Text>() : null;
+                if (t != null)
+                {
+                    t.color = c == _campChapterIdx ? ColDarkInk : ColCreamText;
+                    foreach (var eff in t.GetComponents<Shadow>()) eff.enabled = c != _campChapterIdx;
+                }
+            }
 
             int baseStage = _campChapterIdx * 10 + 1;
             int highest = p.HighestCampaignStage;
@@ -125,10 +133,13 @@ namespace SanGuo.Game
                 ui.Bg.sprite = GetUiSprite(selected ? "ui_card_gold"
                     : st.IsBossStage ? (playable ? "ui_card_crimson" : "ui_card_mahogany")
                     : cleared ? "ui_card_jade" : "ui_card_mahogany");
-                ui.Bg.color = playable ? Color.white : new Color(0.66f, 0.66f, 0.68f, 0.85f);
+                ui.Bg.color = playable ? Color.white : new Color(0.84f, 0.88f, 0.90f, 1f);
                 ui.NumTxt.text = $"第{sNum}关";
-                ui.TagTxt.text = st.IsBossStage ? $"★{st.BossName}" : (cleared ? "✓已破" : (playable ? "可出征" : "未开启"));
-                ui.TagTxt.color = st.IsBossStage ? ColGoldTrim : (cleared ? ColJadeBright : (playable ? ColCreamText : new Color(0.68f, 0.72f, 0.72f, 0.82f)));
+                string shortBoss = st.BossName ?? "";
+                int bd = shortBoss.IndexOf('·');
+                if (bd > 0) shortBoss = shortBoss.Substring(0, bd).Trim();
+                ui.TagTxt.text = st.IsBossStage ? $"★{shortBoss}" : (cleared ? "✓已破" : (playable ? "可出征" : "未开启"));
+                ui.TagTxt.color = st.IsBossStage ? ColGoldTrim : (cleared ? ColJadeBright : (playable ? ColCreamText : new Color(0.78f, 0.84f, 0.84f, 0.95f)));
                 ui.Btn.interactable = playable;
             }
 
@@ -136,7 +147,7 @@ namespace SanGuo.Game
             int curPow = session.CurrentPower;
             bool powerOk = curPow >= sel.RecommendedPower;
             if (_campIntelTitleTxt != null)
-                _campIntelTitleTxt.text = $"{sel.Title}  ({sel.ChapterName})";
+                _campIntelTitleTxt.text = $"{sel.Title}  ·  {sel.Subtitle}";
             if (_campIntelPowerTxt != null)
                 _campIntelPowerTxt.text = $"推荐战力：{sel.RecommendedPower:N0}   |   我方当前：{(powerOk ? "<color=#228B4E>" : "<color=#C43426>")}{curPow:N0}</color>   |   演武令：{p.ArenaTickets}";
             if (_campIntelLandmarkTxt != null)
@@ -327,6 +338,7 @@ namespace SanGuo.Game
                 var node = MakeSlicedBox($"StNode_{i}", gridZone, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1),
                     new Vector2(x, y), new Vector2(162, 170), "ui_card_jade");
                 var btn = node.gameObject.AddComponent<Button>();
+                ApplyCrispButtonColors(btn);
                 node.gameObject.AddComponent<UiButtonPressFeel>();
                 btn.onClick.AddListener(() =>
                 {
@@ -334,12 +346,13 @@ namespace SanGuo.Game
                     if (_campLastSession != null) RefreshCampaignV10Modal(_campLastSession);
                 });
 
-                var nt = MakeText("N", node, $"第{i + 1}关", _heavyFont, 24, ColCreamText, TextAnchor.MiddleCenter);
-                nt.rectTransform.anchoredPosition = new Vector2(0, 26); nt.rectTransform.sizeDelta = new Vector2(150, 38);
+                var nt = MakeText("N", node, $"第{i + 1}关", _heavyFont, 25, ColCreamText, TextAnchor.MiddleCenter);
+                nt.rectTransform.anchoredPosition = new Vector2(0, 24); nt.rectTransform.sizeDelta = new Vector2(150, 38);
                 AddShadowOutline(nt.gameObject, new Color(0.05f, 0.04f, 0.03f, 0.94f));
 
-                var tt = MakeText("T", node, "可出征", _boldFont, 19, ColGoldTrim, TextAnchor.MiddleCenter);
-                tt.rectTransform.anchoredPosition = new Vector2(0, -24); tt.rectTransform.sizeDelta = new Vector2(150, 48);
+                var tt = MakeText("T", node, "可出征", _heavyFont, 20, ColGoldTrim, TextAnchor.MiddleCenter);
+                tt.rectTransform.anchoredPosition = new Vector2(0, -22); tt.rectTransform.sizeDelta = new Vector2(150, 40);
+                AddShadowOutline(tt.gameObject, new Color(0.05f, 0.04f, 0.03f, 0.90f));
 
                 _campStageNodes.Add(new StageNodeUi { Bg = node.GetComponent<Image>(), NumTxt = nt, TagTxt = tt, Btn = btn });
             }

@@ -161,7 +161,7 @@ namespace SanGuo.Game
                 ui.TierTxt.text = $"{need}次礼";
                 ui.StateTxt.text = claimed ? "已领" : (ready ? "★领取" : $"{p.DailyAdWatchCount}/{need}");
                 ui.StateTxt.color = ready ? ColGoldTrim : (claimed ? new Color(0.68f, 0.74f, 0.72f, 0.86f) : ColCreamText);
-                ui.Bg.sprite = GetUiSprite(ready ? "ui_card_gold" : (claimed ? "ui_card_mahogany" : "ui_card_jade"));
+                ui.Bg.sprite = GetUiSprite(ready ? "ui_card_gold" : "ui_card_mahogany");
                 ui.Btn.interactable = ready;
             }
         }
@@ -415,15 +415,18 @@ namespace SanGuo.Game
                 int tierIdx = i;
                 float x = (i - 1.5f) * 210f;
                 var card = MakeSlicedBox($"AdTier_{i}", adZone, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
-                    new Vector2(x, 18), new Vector2(194, 134), "ui_card_jade");
+                    new Vector2(x, 18), new Vector2(194, 134), "ui_card_mahogany");
                 var btn = card.gameObject.AddComponent<Button>();
+                ApplyCrispButtonColors(btn);
                 card.gameObject.AddComponent<UiButtonPressFeel>();
                 btn.onClick.AddListener(() => OnClaimAdMilestone?.Invoke(tierIdx));
-                MakeIcon("CI", card, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -8), new Vector2(56, 56), i == 0 || i == 3 ? "icon_chest_gold" : "icon_chest_wood");
+                MakeIcon("CI", card, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -10), new Vector2(52, 52), i == 0 || i == 3 ? "icon_chest_gold" : "icon_chest_wood");
                 var tt = MakeText("TT", card, $"{MasterCatalog.DailyAdMilestones[i]}次礼", _heavyFont, 22, ColCreamText, TextAnchor.MiddleCenter);
-                tt.rectTransform.anchoredPosition = new Vector2(0, -18); tt.rectTransform.sizeDelta = new Vector2(174, 28);
+                tt.rectTransform.anchoredPosition = new Vector2(0, -10); tt.rectTransform.sizeDelta = new Vector2(174, 28);
+                AddShadowOutline(tt.gameObject, new Color(0.05f, 0.04f, 0.03f, 0.92f));
                 var st = MakeText("ST", card, "0/1", _heavyFont, 21, ColGoldTrim, TextAnchor.MiddleCenter);
-                st.rectTransform.anchoredPosition = new Vector2(0, -46); st.rectTransform.sizeDelta = new Vector2(174, 28);
+                st.rectTransform.anchoredPosition = new Vector2(0, -38); st.rectTransform.sizeDelta = new Vector2(174, 28);
+                AddShadowOutline(st.gameObject, new Color(0.05f, 0.04f, 0.03f, 0.92f));
                 _adMilestoneUis.Add(new AdMilestoneUi { Bg = card.GetComponent<Image>(), TierTxt = tt, StateTxt = st, Btn = btn });
             }
 
@@ -458,19 +461,22 @@ namespace SanGuo.Game
                 var pImg = portGo.AddComponent<Image>(); pImg.preserveAspect = true; pImg.raycastTarget = false;
 
                 var nt = MakeText("N", card, "名将", _heavyFont, 24, ColCreamText, TextAnchor.MiddleCenter);
-                nt.rectTransform.anchoredPosition = new Vector2(0, -24); nt.rectTransform.sizeDelta = new Vector2(256, 32);
-                AddShadowOutline(nt.gameObject, new Color(0.05f, 0.04f, 0.03f, 0.92f));
+                nt.rectTransform.anchoredPosition = new Vector2(0, -18); nt.rectTransform.sizeDelta = new Vector2(256, 32);
+                AddShadowOutline(nt.gameObject, new Color(0.05f, 0.04f, 0.03f, 0.94f));
 
-                var ft = MakeText("F", card, "碎片 ×5", _boldFont, 21, new Color(0.86f, 0.94f, 0.88f, 1f), TextAnchor.MiddleCenter);
-                ft.rectTransform.anchoredPosition = new Vector2(0, -56); ft.rectTransform.sizeDelta = new Vector2(250, 28);
+                var ft = MakeText("F", card, "碎片 ×5", _heavyFont, 21, new Color(0.90f, 0.96f, 0.92f, 1f), TextAnchor.MiddleCenter);
+                ft.rectTransform.anchoredPosition = new Vector2(0, -48); ft.rectTransform.sizeDelta = new Vector2(250, 28);
+                AddShadowOutline(ft.gameObject, new Color(0.05f, 0.04f, 0.03f, 0.88f));
 
                 var pt = MakeText("P", card, "200 铜钱", _heavyFont, 24, ColGoldTrim, TextAnchor.MiddleCenter);
-                pt.rectTransform.anchoredPosition = new Vector2(0, -90); pt.rectTransform.sizeDelta = new Vector2(250, 32);
+                pt.rectTransform.anchoredPosition = new Vector2(0, -80); pt.rectTransform.sizeDelta = new Vector2(250, 32);
+                AddShadowOutline(pt.gameObject, new Color(0.05f, 0.04f, 0.03f, 0.94f));
 
-                var dBadge = MakeSlicedBox("Disc", card, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(10, -10), new Vector2(78, 32), "ui_btn_crimson");
+                var dBadge = MakeSlicedBox("Disc", card, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(14, -14), new Vector2(78, 32), "ui_btn_crimson");
                 dBadge.GetComponent<Image>().raycastTarget = false;
                 var dt = MakeText("DT", dBadge, "7折", _heavyFont, 19, Color.white, TextAnchor.MiddleCenter);
                 StretchFull(dt.rectTransform);
+                AddShadowOutline(dt.gameObject, new Color(0.10f, 0.02f, 0.02f, 0.90f));
 
                 var mask = MakePanel("SoldMask", card, new Color(0.03f, 0.05f, 0.05f, 0.58f));
                 StretchFull(mask.GetComponent<RectTransform>());

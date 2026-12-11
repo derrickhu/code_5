@@ -99,6 +99,7 @@ namespace SanGuo.Game
             canvasGo.transform.SetParent(host, false);
             Canvas = canvasGo.AddComponent<Canvas>();
             Canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            Canvas.pixelPerfect = true;
             Canvas.sortingOrder = 100;
             _scaler = canvasGo.AddComponent<CanvasScaler>();
             _scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;

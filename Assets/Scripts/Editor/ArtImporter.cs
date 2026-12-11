@@ -12,38 +12,45 @@ namespace SanGuo.EditorTools
     /// </summary>
     public sealed class ArtImporter : AssetPostprocessor
     {
-        public override uint GetVersion() => 3;
+        public override uint GetVersion() => 4;
 
-        // 精确 9-Slice 切边表（Vector4 = left, bottom, right, top）
+        // 2× Retina (PPU=200) 精确 9-Slice 切边表（Vector4 = left, bottom, right, top；物理像素加倍，逻辑尺寸 1:1 保持不变，边缘锐度翻倍！）
         static readonly Dictionary<string, Vector4> UiBorders = new Dictionary<string, Vector4>
         {
-            { "ui_panel_modal",      new Vector4(76, 76, 76, 76) },
-            { "ui_panel_lobby_dock", new Vector4(64, 64, 64, 64) },
-            { "ui_hud_topbar",       new Vector4(64, 34, 64, 34) },
-            { "ui_banner_ribbon",    new Vector4(156, 0, 156, 0) },
-            { "ui_btn_jade",         new Vector4(48, 48, 48, 44) },
-            { "ui_btn_gold",         new Vector4(48, 48, 48, 44) },
-            { "ui_btn_slate",        new Vector4(44, 44, 44, 40) },
-            { "ui_btn_crimson",      new Vector4(44, 44, 44, 40) },
-            { "ui_card_jade",        new Vector4(52, 54, 52, 48) },
-            { "ui_card_mahogany",    new Vector4(52, 54, 52, 48) },
-            { "ui_card_gold",        new Vector4(52, 54, 52, 48) },
-            { "ui_card_crimson",     new Vector4(52, 54, 52, 48) },
-            { "ui_card_rare",        new Vector4(52, 54, 52, 48) },
-            { "ui_card_epic",        new Vector4(52, 54, 52, 48) },
-            { "ui_card_legend",      new Vector4(52, 54, 52, 48) },
-            { "ui_tab_bar",          new Vector4(64, 34, 64, 34) },
-            { "ui_tab_active",       new Vector4(44, 46, 44, 42) },
-            { "ui_cutin_slash",      new Vector4(36, 22, 36, 22) },
-            { "ui_pill_gold",        new Vector4(46, 42, 46, 38) },
-            { "ui_pill_tag",         new Vector4(30, 22, 30, 22) },
-            { "ui_bar_track",             new Vector4(18, 10, 18, 10) },
-            { "ui_bar_fill_jade",         new Vector4(14, 8, 14, 8) },
-            { "ui_bar_fill_crimson",      new Vector4(14, 8, 14, 8) },
-            { "ui_panel_parchment_inner", new Vector4(56, 56, 56, 56) },
-            { "ui_card_stat_ivory",       new Vector4(36, 30, 36, 30) },
-            { "ui_btn_hud_circle",        new Vector4(34, 34, 34, 34) },
-            { "ui_banner_power_surge",    new Vector4(96, 16, 96, 16) },
+            { "ui_panel_modal",           new Vector4(152, 152, 152, 152) },
+            { "ui_panel_lobby_dock",      new Vector4(128, 128, 128, 128) },
+            { "ui_hud_topbar",            new Vector4(128, 68, 128, 68) },
+            { "ui_banner_ribbon",         new Vector4(312, 0, 312, 0) },
+            { "ui_btn_jade",              new Vector4(96, 96, 96, 88) },
+            { "ui_btn_gold",              new Vector4(96, 96, 96, 88) },
+            { "ui_btn_slate",             new Vector4(88, 88, 88, 80) },
+            { "ui_btn_crimson",           new Vector4(88, 88, 88, 80) },
+            { "ui_card_jade",             new Vector4(104, 108, 104, 96) },
+            { "ui_card_mahogany",         new Vector4(104, 108, 104, 96) },
+            { "ui_card_gold",             new Vector4(104, 108, 104, 96) },
+            { "ui_card_crimson",          new Vector4(104, 108, 104, 96) },
+            { "ui_card_rare",             new Vector4(104, 108, 104, 96) },
+            { "ui_card_epic",             new Vector4(104, 108, 104, 96) },
+            { "ui_card_legend",           new Vector4(104, 108, 104, 96) },
+            { "ui_tab_bar",               new Vector4(128, 68, 128, 68) },
+            { "ui_tab_active",            new Vector4(88, 92, 88, 84) },
+            { "ui_cutin_slash",           new Vector4(72, 44, 72, 44) },
+            { "ui_pill_gold",             new Vector4(92, 84, 92, 76) },
+            { "ui_pill_tag",              new Vector4(60, 44, 60, 44) },
+            { "ui_bar_track",             new Vector4(36, 20, 36, 20) },
+            { "ui_bar_fill_jade",         new Vector4(28, 16, 28, 16) },
+            { "ui_bar_fill_crimson",      new Vector4(28, 16, 28, 16) },
+            { "ui_panel_parchment_inner", new Vector4(112, 112, 112, 112) },
+            { "ui_card_stat_ivory",       new Vector4(72, 60, 72, 60) },
+            { "ui_btn_hud_circle",        new Vector4(68, 68, 68, 68) },
+            { "ui_banner_power_surge",    new Vector4(192, 32, 192, 32) },
+        };
+
+        // 同批生成的 2× Retina 非九宫格圆形徽章/光环（统一 PPU=200）
+        static readonly HashSet<string> Retina2xUiExtras = new HashSet<string>
+        {
+            "ui_ult_medallion", "ui_ult_medallion_ready", "ui_btn_close",
+            "ui_prod_ring", "ui_badge_ring", "ui_radial_ring", "ui_arrow_nav", "ui_notif_dot",
         };
 
         void OnPreprocessAudio()
@@ -81,7 +88,18 @@ namespace SanGuo.EditorTools
 
             string key = System.IO.Path.GetFileNameWithoutExtension(assetPath);
             if (UiBorders.TryGetValue(key, out Vector4 border))
+            {
                 ti.spriteBorder = border;
+                ti.spritePixelsToUnits = 200f;
+            }
+            else if (Retina2xUiExtras.Contains(key))
+            {
+                ti.spritePixelsToUnits = 200f;
+            }
+            else
+            {
+                ti.spritePixelsToUnits = 100f;
+            }
 
             ti.SetPlatformTextureSettings(new TextureImporterPlatformSettings
             {

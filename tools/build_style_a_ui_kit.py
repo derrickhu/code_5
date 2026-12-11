@@ -14,7 +14,8 @@ from PIL import Image, ImageDraw, ImageFilter
 ROOT = pathlib.Path("/Users/huyi/dk_proj/code_5")
 UI_DIR = ROOT / "Assets" / "Resources" / "Art" / "UI"
 UI_DIR.mkdir(parents=True, exist_ok=True)
-SS = 4  # 4x supersampling
+SS = 4  # 4x supersampling internal canvas
+OUT_SCALE = 2  # True 2x Retina output (PPU=200 in ArtImporter.cs -> razor-sharp 1:1 physical pixel edges!)
 
 
 def lerp_col(c1, c2, t):
@@ -60,7 +61,7 @@ def composite_grad(canvas, box, radius, stops):
 
 
 def save_down(im: Image.Image, name: str, w: int, h: int) -> Image.Image:
-    out = im.resize((w, h), Image.Resampling.LANCZOS)
+    out = im.resize((w * OUT_SCALE, h * OUT_SCALE), Image.Resampling.LANCZOS)
     out.save(UI_DIR / f"{name}.png", optimize=True)
     return out
 
@@ -75,11 +76,11 @@ def build_bevel_button(name: str, w: int, h: int, r: int,
     out_w = (2 if h <= 44 else 4) * SS
 
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    # Soft drop shadow
+    # Crisp compact drop shadow (prevents hazy airbrush halo around buttons/pills!)
     if h > 44:
         sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        ImageDraw.Draw(sh).rounded_rectangle([pad, pad + 6 * SS, W - pad - 1, H - 2 * SS], radius=R, fill=(8, 12, 12, 115))
-        sh = sh.filter(ImageFilter.GaussianBlur(3.2 * SS))
+        ImageDraw.Draw(sh).rounded_rectangle([pad, pad + 4 * SS, W - pad - 1, H - 2 * SS], radius=R, fill=(6, 10, 10, 118))
+        sh = sh.filter(ImageFilter.GaussianBlur(1.7 * SS))
         im = Image.alpha_composite(im, sh)
 
     # Outer dark glaze border
@@ -123,10 +124,10 @@ def build_panel_modal(name: str, w: int, h: int, r: int,
     frame_t = 12 * SS
 
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    # Deep ambient drop shadow
+    # Crisp sculpted ambient shadow (half-radius blur for razor-sharp panel borders!)
     sh = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(sh).rounded_rectangle([pad, pad + 5 * SS, W - pad - 1, H - 1], radius=R, fill=(4, 8, 8, 150))
-    sh = sh.filter(ImageFilter.GaussianBlur(4.0 * SS))
+    ImageDraw.Draw(sh).rounded_rectangle([pad, pad + 4 * SS, W - pad - 1, H - 2 * SS], radius=R, fill=(4, 8, 8, 145))
+    sh = sh.filter(ImageFilter.GaussianBlur(2.0 * SS))
     im = Image.alpha_composite(im, sh)
 
     # Outer dark outline + carved rosewood/bronze lip
@@ -228,8 +229,8 @@ def build_ult_medallion(name: str, size: int, ready: bool):
 
     # Drop shadow
     sh = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    ImageDraw.Draw(sh).ellipse([12 * SS, 16 * SS, S - 12 * SS, S - 8 * SS], fill=(8, 10, 10, 160))
-    sh = sh.filter(ImageFilter.GaussianBlur(5 * SS))
+    ImageDraw.Draw(sh).ellipse([12 * SS, 14 * SS, S - 12 * SS, S - 10 * SS], fill=(8, 10, 10, 150))
+    sh = sh.filter(ImageFilter.GaussianBlur(2.4 * SS))
     im = Image.alpha_composite(im, sh)
 
     # Scalloped bronze/gold lotus gear rim (16 notches)
@@ -606,7 +607,7 @@ def main():
             cx = col * dx_h + (dx_h * 0.5 if row % 2 else 0)
             cy = row * dy_h
             pts = [(cx + rad * math.sin(math.pi / 3 * k), cy + rad * math.cos(math.pi / 3 * k)) for k in range(6)]
-            hd.polygon(pts, outline=(196, 232, 210, 22))
+            hd.polygon(pts, outline=(196, 236, 214, 30))
     lbg = Image.alpha_composite(lbg, hex_ov).convert("RGB")
     lbg.save(UI_DIR / "ui_lobby_hex_bg.png", optimize=True)
 

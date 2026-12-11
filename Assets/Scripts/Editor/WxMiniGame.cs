@@ -118,6 +118,19 @@ namespace SanGuo.EditorTools
                         Directory.CreateDirectory(imgDir);
                         File.Copy(shareSrc, Path.Combine(imgDir, "share_card.jpg"), true);
                     }
+
+                    // 保障 PC 与微信开发者工具同样至少以 2x 高清 DPR 渲染（真机维持原生 2x/3x Retina，彻底杜绝 1x 糊屏）
+                    string chkVerPath = Path.Combine(miniDir, "check-version.js");
+                    if (File.Exists(chkVerPath))
+                    {
+                        string cv = File.ReadAllText(chkVerPath);
+                        if (cv.Contains("else if (isPc)") && !cv.Contains("isPc || isDevtools"))
+                        {
+                            cv = cv.Replace("else if (isPc)", "else if (isPc || isDevtools)");
+                            File.WriteAllText(chkVerPath, cv);
+                            Debug.Log("[微信] 已加固 check-version.js: PC/DevTools 最低 2x Retina DPR");
+                        }
+                    }
                 }
                 code = exported ? 0 : 1;
             }

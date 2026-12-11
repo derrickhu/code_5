@@ -3,16 +3,16 @@ guid: Ci5MtC/4USniIt6B1iugpUqRw0OYOkXjvD/KsqUGDZxpcAtaFsRcKZc=
 TrueTypeFontImporter:
   externalObjects: {}
   serializedVersion: 4
-  fontSize: 16
+  fontSize: 28
   forceTextureCase: -2
   characterSpacing: 0
-  characterPadding: 1
+  characterPadding: 2
   includeFontData: 1
   fontNames:
   - Ma Shan Zheng
   fallbackFontReferences: []
   customCharacters: 
-  fontRenderingMode: 0
+  fontRenderingMode: 1
   ascentCalculationMode: 1
   useLegacyBoundsCalculation: 0
   shouldRoundAdvanceValue: 1

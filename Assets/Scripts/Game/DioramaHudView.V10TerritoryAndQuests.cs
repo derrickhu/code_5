@@ -235,7 +235,7 @@ namespace SanGuo.Game
                 ui.PtsTxt.text = $"{need}活跃";
                 ui.StateTxt.text = claimed ? "已领" : (ready ? "★领取" : "未达");
                 ui.StateTxt.color = ready ? ColGoldTrim : (claimed ? new Color(0.68f, 0.74f, 0.72f, 0.86f) : ColCreamText);
-                ui.Bg.sprite = GetUiSprite(ready ? "ui_card_gold" : (claimed ? "ui_card_mahogany" : "ui_card_jade"));
+                ui.Bg.sprite = GetUiSprite(ready ? "ui_card_gold" : "ui_card_mahogany");
                 ui.Btn.interactable = ready;
             }
 
@@ -255,6 +255,7 @@ namespace SanGuo.Game
                 ui.BtnTxt.text = claimed ? "已领取" : (done ? "领 取" : "前 往");
                 ui.ActionBtnBg.sprite = GetUiSprite(claimed ? "ui_btn_slate" : (done ? "ui_btn_gold" : "ui_btn_jade"));
                 ui.BtnTxt.color = (!claimed && done) ? ColDarkInk : ColCreamText;
+                foreach (var eff in ui.BtnTxt.GetComponents<Shadow>()) eff.enabled = claimed || !done;
                 ui.ActionBtn.interactable = !claimed;
             }
 
@@ -279,6 +280,7 @@ namespace SanGuo.Game
                 ui.BtnTxt.text = claimed ? "已领取" : (!dayOpen ? $"第{t.UnlockDay}天开" : (ready ? "领 取" : "前 往"));
                 ui.ActionBtnBg.sprite = GetUiSprite(claimed || !dayOpen ? "ui_btn_slate" : (ready ? "ui_btn_gold" : "ui_btn_jade"));
                 ui.BtnTxt.color = (!claimed && dayOpen && ready) ? ColDarkInk : ColCreamText;
+                foreach (var eff in ui.BtnTxt.GetComponents<Shadow>()) eff.enabled = claimed || !dayOpen || !ready;
                 ui.ActionBtn.interactable = !claimed && dayOpen;
             }
 
@@ -297,6 +299,7 @@ namespace SanGuo.Game
                 ui.BtnTxt.text = claimed ? "已达成" : (ready ? "领 取" : "进行中");
                 ui.ActionBtnBg.sprite = GetUiSprite(claimed ? "ui_btn_slate" : (ready ? "ui_btn_gold" : "ui_btn_jade"));
                 ui.BtnTxt.color = (!claimed && ready) ? ColDarkInk : ColCreamText;
+                foreach (var eff in ui.BtnTxt.GetComponents<Shadow>()) eff.enabled = claimed || !ready;
                 ui.ActionBtn.interactable = ready;
             }
         }
@@ -482,15 +485,18 @@ namespace SanGuo.Game
                 int tierIdx = i;
                 float x = (i - 2) * 172f;
                 var c = MakeSlicedBox($"ActChest_{i}", actZone, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
-                    new Vector2(x, 16), new Vector2(160, 136), "ui_card_jade");
+                    new Vector2(x, 16), new Vector2(160, 136), "ui_card_mahogany");
                 var btn = c.gameObject.AddComponent<Button>();
+                ApplyCrispButtonColors(btn);
                 c.gameObject.AddComponent<UiButtonPressFeel>();
                 btn.onClick.AddListener(() => OnClaimDailyActiveChest?.Invoke(tierIdx));
-                MakeIcon("I", c, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -8), new Vector2(54, 54), i >= 3 ? "icon_chest_gold" : "icon_chest_wood");
-                var pt = MakeText("P", c, $"{MasterCatalog.DailyActiveThresholds[i]}活跃", _heavyFont, 19, ColCreamText, TextAnchor.MiddleCenter);
-                pt.rectTransform.anchoredPosition = new Vector2(0, -16); pt.rectTransform.sizeDelta = new Vector2(148, 26);
-                var st = MakeText("S", c, "未达", _heavyFont, 20, ColGoldTrim, TextAnchor.MiddleCenter);
-                st.rectTransform.anchoredPosition = new Vector2(0, -44); st.rectTransform.sizeDelta = new Vector2(148, 26);
+                MakeIcon("I", c, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -10), new Vector2(52, 52), i >= 3 ? "icon_chest_gold" : "icon_chest_wood");
+                var pt = MakeText("P", c, $"{MasterCatalog.DailyActiveThresholds[i]}活跃", _heavyFont, 20, ColCreamText, TextAnchor.MiddleCenter);
+                pt.rectTransform.anchoredPosition = new Vector2(0, -10); pt.rectTransform.sizeDelta = new Vector2(148, 26);
+                AddShadowOutline(pt.gameObject, new Color(0.05f, 0.04f, 0.03f, 0.92f));
+                var st = MakeText("S", c, "未达", _heavyFont, 21, ColGoldTrim, TextAnchor.MiddleCenter);
+                st.rectTransform.anchoredPosition = new Vector2(0, -36); st.rectTransform.sizeDelta = new Vector2(148, 26);
+                AddShadowOutline(st.gameObject, new Color(0.05f, 0.04f, 0.03f, 0.92f));
                 _qv10ActiveChests.Add(new ActiveChestUi { Bg = c.GetComponent<Image>(), PtsTxt = pt, StateTxt = st, Btn = btn });
             }
 

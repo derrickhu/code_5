@@ -119,18 +119,18 @@ namespace SanGuo.Game
             if (_dv10HeaderStatsTxt != null)
                 _dv10HeaderStatsTxt.text = $"全军战力 {session.CurrentPower:N0}   ·   铜钱 {p.Coins:N0}   ·   兵法残卷 {p.Scrolls:N0}   ·   收集 {p.GetUnlockedCardCount()}/24";
 
-            // 羁绊栏实时真源渲染
+            // 羁绊栏实时真源渲染（精炼单行零裁切！）
             var syn = StatAggregator.EvaluateSynergy(p);
             if (_dv10SynergyTxt != null)
             {
-                string parts = "";
-                if (syn.ShuCount >= 2) parts += $"<color=#4DFF9B>【蜀汉 {syn.ShuCount}】产兵+{Mathf.RoundToInt((syn.SpawnSpeedMult - 1f) * 100)}%</color>  ";
-                if (syn.WeiCount >= 2) parts += $"<color=#6CE0FF>【曹魏 {syn.WeiCount}】城防+{Mathf.RoundToInt((syn.WallAndBldMult - 1f) * 100)}%</color>  ";
-                if (syn.WuCount >= 2)  parts += $"<color=#FF8866>【东吴 {syn.WuCount}】灼烧+{Mathf.RoundToInt(syn.BurnBonusPct * 100)}%</color>  ";
-                if (syn.QunCount >= 2) parts += $"<color=#E096FF>【群雄 {syn.QunCount}】爆兵+{Mathf.RoundToInt(syn.ExtraUnitProb * 100)}%</color>  ";
-                if (syn.MeleeTier > 0) parts += $"【近战 {syn.MeleeCount}】破城+{Mathf.RoundToInt((syn.MeleeSiegeMult - 1f) * 100)}% ";
-                if (syn.RangedTier > 0) parts += $"【远程 {syn.RangedCount}】射程+{syn.RangedRangeAdd:F2}";
-                _dv10SynergyTxt.text = string.IsNullOrEmpty(parts) ? "上阵同阵营 2/4/6 卡即可激活强力阵营羁绊！" : parts;
+                var segs = new List<string>(6);
+                if (syn.ShuCount >= 2) segs.Add($"<color=#56FFA4>蜀{syn.ShuCount} 产兵+{Mathf.RoundToInt((syn.SpawnSpeedMult - 1f) * 100)}%</color>");
+                if (syn.WeiCount >= 2) segs.Add($"<color=#72E4FF>魏{syn.WeiCount} 城防+{Mathf.RoundToInt((syn.WallAndBldMult - 1f) * 100)}%</color>");
+                if (syn.WuCount >= 2)  segs.Add($"<color=#FF9674>吴{syn.WuCount} 灼烧+{Mathf.RoundToInt(syn.BurnBonusPct * 100)}%</color>");
+                if (syn.QunCount >= 2) segs.Add($"<color=#E6A2FF>群{syn.QunCount} 爆兵+{Mathf.RoundToInt(syn.ExtraUnitProb * 100)}%</color>");
+                if (syn.MeleeTier > 0) segs.Add($"近战{syn.MeleeCount} 破城+{Mathf.RoundToInt((syn.MeleeSiegeMult - 1f) * 100)}%");
+                if (syn.RangedTier > 0) segs.Add($"远程{syn.RangedCount} 射程+{syn.RangedRangeAdd:F1}");
+                _dv10SynergyTxt.text = segs.Count == 0 ? "上阵同阵营 2/4/6 卡即可激活强力阵营羁绊！" : string.Join(" · ", segs);
             }
 
             // 3 套预设高亮 + 5 个阵营筛选按钮高亮
@@ -141,7 +141,11 @@ namespace SanGuo.Game
             {
                 bool activeF = _dv10FilterVals[i] == _dv10CampFilter;
                 if (_dv10FilterBgs[i] != null) _dv10FilterBgs[i].sprite = GetUiSprite(activeF ? "ui_btn_gold" : "ui_btn_slate");
-                if (_dv10FilterTxts[i] != null) _dv10FilterTxts[i].color = activeF ? ColDarkInk : ColCreamText;
+                if (_dv10FilterTxts[i] != null)
+                {
+                    _dv10FilterTxts[i].color = activeF ? ColDarkInk : ColCreamText;
+                    foreach (var eff in _dv10FilterTxts[i].GetComponents<Shadow>()) eff.enabled = !activeF;
+                }
             }
 
             // 8 卡当前出战槽
@@ -330,11 +334,13 @@ namespace SanGuo.Game
 
             var synBar = MakeSlicedBox("SynBar", dpRt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1),
                 new Vector2(0, -64), new Vector2(910, 60), "ui_hud_topbar");
-            _dv10SynergyTxt = MakeText("SynTxt", synBar, "", _heavyFont, 19, ColCreamText, TextAnchor.MiddleCenter);
+            _dv10SynergyTxt = MakeText("SynTxt", synBar, "", _heavyFont, 20, ColCreamText, TextAnchor.MiddleCenter);
             _dv10SynergyTxt.resizeTextForBestFit = true;
-            _dv10SynergyTxt.resizeTextMinSize = 14;
-            _dv10SynergyTxt.resizeTextMaxSize = 19;
-            StretchFull(_dv10SynergyTxt.rectTransform, 12f);
+            _dv10SynergyTxt.resizeTextMinSize = 15;
+            _dv10SynergyTxt.resizeTextMaxSize = 20;
+            _dv10SynergyTxt.horizontalOverflow = HorizontalWrapMode.Overflow;
+            StretchFull(_dv10SynergyTxt.rectTransform, 14f);
+            AddShadowOutline(_dv10SynergyTxt.gameObject, new Color(0.04f, 0.05f, 0.04f, 0.90f));
 
             // 当前 8 卡出战槽（2行×4列）
             var activeZone = MakeSlicedBox("Active8Zone", dpRt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1),
@@ -379,11 +385,17 @@ namespace SanGuo.Game
                 var artImg = artGo.AddComponent<Image>(); artImg.preserveAspect = true; artImg.raycastTarget = false;
 
                 var nt = MakeText("N", chip, "枪兵", _heavyFont, 21, ColCreamText, TextAnchor.MiddleLeft);
+                nt.resizeTextForBestFit = true;
+                nt.resizeTextMinSize = 16;
+                nt.resizeTextMaxSize = 21;
+                nt.horizontalOverflow = HorizontalWrapMode.Overflow;
                 nt.rectTransform.anchorMin = nt.rectTransform.anchorMax = nt.rectTransform.pivot = new Vector2(0, 0.5f);
-                nt.rectTransform.anchoredPosition = new Vector2(94, 16); nt.rectTransform.sizeDelta = new Vector2(104, 28);
-                var lt = MakeText("L", chip, "Lv.1", _boldFont, 20, ColGoldTrim, TextAnchor.MiddleLeft);
+                nt.rectTransform.anchoredPosition = new Vector2(90, 17); nt.rectTransform.sizeDelta = new Vector2(106, 28);
+                AddShadowOutline(nt.gameObject, new Color(0.05f, 0.04f, 0.03f, 0.92f));
+                var lt = MakeText("L", chip, "Lv.1", _heavyFont, 20, ColGoldTrim, TextAnchor.MiddleLeft);
                 lt.rectTransform.anchorMin = lt.rectTransform.anchorMax = lt.rectTransform.pivot = new Vector2(0, 0.5f);
-                lt.rectTransform.anchoredPosition = new Vector2(94, -18); lt.rectTransform.sizeDelta = new Vector2(100, 26);
+                lt.rectTransform.anchoredPosition = new Vector2(90, -17); lt.rectTransform.sizeDelta = new Vector2(100, 26);
+                AddShadowOutline(lt.gameObject, new Color(0.05f, 0.04f, 0.03f, 0.88f));
 
                 _dv10ActiveSlots.Add(new DeckSlotChipUi { Bg = chip.GetComponent<Image>(), Art = artImg, NameTxt = nt, LvTxt = lt, Btn = btn });
             }
@@ -455,41 +467,46 @@ namespace SanGuo.Game
                 artRt.anchoredPosition = new Vector2(0, -14); artRt.sizeDelta = new Vector2(114, 114);
                 var artImg = artGo.AddComponent<Image>(); artImg.preserveAspect = true; artImg.raycastTarget = false;
 
-                var nt = MakeText("N", card, MasterCatalog.Cards[i].Name, _heavyFont, 21, ColCreamText, TextAnchor.MiddleCenter);
-                nt.rectTransform.anchoredPosition = new Vector2(0, -24); nt.rectTransform.sizeDelta = new Vector2(192, 30);
-                AddShadowOutline(nt.gameObject, new Color(0.05f, 0.04f, 0.03f, 0.94f));
+                var nt = MakeText("N", card, MasterCatalog.Cards[i].Name, _heavyFont, 22, ColCreamText, TextAnchor.MiddleCenter);
+                nt.rectTransform.anchoredPosition = new Vector2(0, -18); nt.rectTransform.sizeDelta = new Vector2(188, 30);
+                AddShadowOutline(nt.gameObject, new Color(0.04f, 0.04f, 0.03f, 0.94f));
 
-                var lt = MakeText("L", card, "Lv.1", _boldFont, 19, ColGoldTrim, TextAnchor.MiddleCenter);
-                lt.rectTransform.anchoredPosition = new Vector2(0, -52); lt.rectTransform.sizeDelta = new Vector2(180, 24);
+                var lt = MakeText("L", card, "Lv.1", _heavyFont, 20, ColGoldTrim, TextAnchor.MiddleCenter);
+                lt.rectTransform.anchoredPosition = new Vector2(0, -46); lt.rectTransform.sizeDelta = new Vector2(180, 24);
+                AddShadowOutline(lt.gameObject, new Color(0.04f, 0.04f, 0.03f, 0.88f));
 
-                var trk = MakeSlicedBox("Trk", card, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 38), new Vector2(166, 14), "ui_bar_track");
+                var trk = MakeSlicedBox("Trk", card, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 46), new Vector2(162, 14), "ui_bar_track");
                 var flGo = new GameObject("Fl"); flGo.transform.SetParent(trk, false); StretchFull(flGo.AddComponent<RectTransform>(), 2f);
                 var flImg = flGo.AddComponent<Image>(); flImg.sprite = GetUiSprite("ui_bar_fill_jade"); flImg.type = Image.Type.Filled; flImg.fillMethod = Image.FillMethod.Horizontal;
 
-                var ft = MakeText("F", card, "片 0/2", _boldFont, 18, new Color(0.86f, 0.94f, 0.90f, 1f), TextAnchor.MiddleCenter);
-                ft.rectTransform.anchoredPosition = new Vector2(0, -104); ft.rectTransform.sizeDelta = new Vector2(186, 24);
+                var ft = MakeText("F", card, "片 0/2", _heavyFont, 19, new Color(0.92f, 0.97f, 0.93f, 1f), TextAnchor.MiddleCenter);
+                ft.rectTransform.anchoredPosition = new Vector2(0, -92); ft.rectTransform.sizeDelta = new Vector2(184, 26);
+                AddShadowOutline(ft.gameObject, new Color(0.04f, 0.04f, 0.03f, 0.88f));
 
-                var eq = MakeSlicedBox("EqTag", card, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(8, -8), new Vector2(64, 26), "ui_btn_jade");
+                var eq = MakeSlicedBox("EqTag", card, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(12, -12), new Vector2(64, 26), "ui_btn_jade");
                 eq.GetComponent<Image>().raycastTarget = false;
-                var eqT = MakeText("ET", eq, "上阵", _heavyFont, 16, Color.white, TextAnchor.MiddleCenter); StretchFull(eqT.rectTransform);
+                var eqT = MakeText("ET", eq, "上阵", _heavyFont, 17, Color.white, TextAnchor.MiddleCenter); StretchFull(eqT.rectTransform);
+                AddShadowOutline(eqT.gameObject, new Color(0.04f, 0.06f, 0.04f, 0.90f));
 
                 // 阵营微徽（蜀/魏/吴/群，一眼识别 4 阵营羁绊！）
                 var campKind = MasterCatalog.Cards[i].Camp;
                 if (campKind != CampKind.Neutral)
                 {
                     string campChar = campKind == CampKind.Shu ? "蜀" : campKind == CampKind.Wei ? "魏" : campKind == CampKind.Wu ? "吴" : "群";
-                    Color campCol = campKind == CampKind.Shu ? new Color(0.14f, 0.62f, 0.36f, 0.96f)
-                                  : campKind == CampKind.Wei ? new Color(0.16f, 0.44f, 0.78f, 0.96f)
-                                  : campKind == CampKind.Wu  ? new Color(0.82f, 0.28f, 0.20f, 0.96f)
-                                  : new Color(0.58f, 0.24f, 0.72f, 0.96f);
-                    var cb = MakeBox("CampChip", card, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(8, -38), new Vector2(32, 26), campCol);
+                    Color campCol = campKind == CampKind.Shu ? new Color(0.14f, 0.62f, 0.36f, 0.98f)
+                                  : campKind == CampKind.Wei ? new Color(0.16f, 0.44f, 0.78f, 0.98f)
+                                  : campKind == CampKind.Wu  ? new Color(0.82f, 0.28f, 0.20f, 0.98f)
+                                  : new Color(0.58f, 0.24f, 0.72f, 0.98f);
+                    var cb = MakeBox("CampChip", card, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(12, -42), new Vector2(34, 28), campCol);
                     cb.GetComponent<Image>().raycastTarget = false;
-                    var ct = MakeText("CT", cb, campChar, _heavyFont, 16, ColCreamText, TextAnchor.MiddleCenter); StretchFull(ct.rectTransform);
+                    var ct = MakeText("CT", cb, campChar, _heavyFont, 18, ColCreamText, TextAnchor.MiddleCenter); StretchFull(ct.rectTransform);
+                    AddShadowOutline(ct.gameObject, new Color(0.04f, 0.04f, 0.04f, 0.88f));
                 }
 
-                var dot = MakeSlicedBox("RDot", card, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-8, -8), new Vector2(54, 26), "ui_btn_crimson");
+                var dot = MakeSlicedBox("RDot", card, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-12, -12), new Vector2(56, 26), "ui_btn_crimson");
                 dot.GetComponent<Image>().raycastTarget = false;
-                var dotT = MakeText("DT", dot, "可升", _heavyFont, 16, Color.white, TextAnchor.MiddleCenter); StretchFull(dotT.rectTransform);
+                var dotT = MakeText("DT", dot, "可升", _heavyFont, 17, Color.white, TextAnchor.MiddleCenter); StretchFull(dotT.rectTransform);
+                AddShadowOutline(dotT.gameObject, new Color(0.10f, 0.02f, 0.02f, 0.90f));
 
                 var lk = MakePanel("LockOv", card, new Color(0.02f, 0.04f, 0.04f, 0.56f));
                 StretchFull(lk.GetComponent<RectTransform>());
