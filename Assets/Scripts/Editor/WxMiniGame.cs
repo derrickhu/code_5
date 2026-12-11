@@ -124,7 +124,7 @@ namespace SanGuo.EditorTools
                     if (File.Exists(chkVerPath))
                     {
                         string cv = File.ReadAllText(chkVerPath);
-                        if (cv.Contains("else if (isPc)") && !cv.Contains("isPc || isDevtools"))
+                        if (cv.Contains("else if (isPc)") && !cv.Contains("else if (isPc || isDevtools)"))
                         {
                             cv = cv.Replace("else if (isPc)", "else if (isPc || isDevtools)");
                             File.WriteAllText(chkVerPath, cv);
