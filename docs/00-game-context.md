@@ -8,7 +8,7 @@
 - **当前阶段**：**`v1.0.0 完整商业顶级版`（对标《占城大师》完整体 + 轻量 3 分钟 5 大核心创新）**（① **11/11 统一基础体验套件 & CloudBase 实装上线**：`com.gp.publish-sdk` 统一登录/埋点/隐私/剪贴板/5连点认领码 + `LocalDualSlotStore` 通道隔离双槽 + `sanguozc-api` `/save/pull|push|wipe` 与 `409 STALE_UPDATE / wipeEpoch` 防复活 + `/liveops/config` 远程活服配置 + `RewardGate` 多广告位 multiton 防重入与审核前免广告畅玩；② **完整顶级局外与局内深度内容**：24 张三国名将/建筑卡（蜀/魏/吴/群 4 阵营×2 职业羁绊）× 96 条真实符文技能 + 6 件差异化主公宝物大招 + 18 张军师锦囊（含观礼刷双金）+ 6 章 60 关九州战役与无尽群雄 + 6 大城主 Boss（3×3 克制闭环与一键克制换阵）+ 6 大中立战略据点 + 60 格交互式螺旋六边形九州领地与 12h 离线 1×/2× + 王城扩建无尽吞吐阀 + 4 槽真实倒计时军匣 + 坊市 6 格碎片与 5 幕名将/宝物抽卡（含紫变金反转）+ 每日活跃 5 宝箱 / 真 7 日（第5日送连环美人计、第7日送吕布）/ 16 成就 / 24 档奖杯之路 / 4 组密令 + 战败 Top-2 破壁诊断与拆迁返 50% 军饷 + 演武双曲正切公平封印 + Ghost 防双驱公平节奏；③ **Style A 美术音频与确定性验收**：新增 26 张 BiRefNet 精抠 Style A 美术资产 + 22 条声学母带 0 告警音频（3 BGM + 19 SFX）+ 1592 字全量中文字库零缺字，**23/23 EditMode 确定性单测全绿**（含 30 天三画像经济仿真、15m FTUE 零卡死与 0 锁态红点、Boss 3×3 克制），双分辨率 19×2 实机 GPU 截图 4 层视觉审计全闭环。）
 - **引擎栈**：**团结引擎 2022.3 LTS（Unity C#）** + 统一底座 `com.gp.publish-sdk`（纯 C# `Sim` 确定性仿真层与渲染解耦，复用 `code_4` 影子导包、`ArtCdn` 按需分包与 4 层 TDD 审美自动化管线；支持微信小游戏、抖音小游戏及未来 App/出海）
 - **目标平台**：微信小游戏首发 + 抖音小游戏双端同步（预留海外 Web / 换皮出海弹性）
-- **微信 AppID / 后端**：沿用原 `code_5` 正式微信 AppID **`wxea7d98de649f5f58`**（直接覆盖重制）；云端底座沿用 `publish_sdk` + CloudBase `rosa-env-d7grf78r5dbd37323`
+- **微信 AppID / 后端**：独立正式微信小游戏 AppID **`wxd2971652f7d2f1ea`**（`gameKey = sanguozc`）；云端底座沿用 `publish_sdk` + CloudBase `rosa-env-d7grf78r5dbd37323`（`publish-auth` / `sanguozc-api` / `analytics-ingest` / GameOS）
 - **发布绿灯状态**：尚未签发 `docs/release-greenlight.json`（处于 Gate 0A 立项评审期）
 - **合规红线**：无版号阶段 **100% 纯 IAA（严禁任何人民币内购）**；公版三国历史题材零第三方 IP 版权风险；禁止现金提现/诱导分享；预留版号下发后开启混变接口。
 

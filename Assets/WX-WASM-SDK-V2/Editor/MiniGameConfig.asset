@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   ProjectConf:
     projectName: sanguozc
-    Appid: wxea7d98de649f5f58
+    Appid: wxd2971652f7d2f1ea
     CDN: https://726f-rosa-env-d7grf78r5dbd37323-1414200063.tcb.qcloud.la/sanguozc
     assetLoadType: 0
     compressDataPackage: 0

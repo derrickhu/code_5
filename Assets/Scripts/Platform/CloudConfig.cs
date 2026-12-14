@@ -4,13 +4,13 @@ namespace SanGuo.Platform
 {
     /// <summary>
     /// 《三国占城令》（code_5 / gameKey = sanguozc）云端与发行标识配置。
-    /// 复用 code_5 独立微信小游戏 AppID (wxea7d98de649f5f58) 与工作室唯一底座 com.gp.publish-sdk。
+    /// 使用《三国占城令》独立正式微信小游戏 AppID (wxd2971652f7d2f1ea) 与工作室唯一底座 com.gp.publish-sdk。
     /// </summary>
     public static class CloudConfig
     {
         public const string GameKey = "sanguozc";
         public const string GameName = "三国占城令";
-        public const string WechatAppId = "wxea7d98de649f5f58";
+        public const string WechatAppId = "wxd2971652f7d2f1ea";
         public const string CopyrightHolder = "深圳幸运呱科技有限公司";
         public const string ShareTitle = "三国占城令：3分钟开六边形盲盒合营占城！";
         public const string ShareImageUrl = "images/share_card.jpg";
