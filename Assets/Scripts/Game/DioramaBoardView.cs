@@ -30,12 +30,22 @@ namespace SanGuo.Game
         Mesh _bridgeMesh;
         Mesh _wallMesh;
         Mesh _cornerTurretMesh;
+        Mesh _plinthMesh;
+        Mesh _bannerMesh;
         Mesh _quadMesh;
         Mesh _centerQuadMesh;
 
         Material _waterMat;
         Material _wallMat;
         Material _enemyWallMat;
+        Material _plinthMatCommon;
+        Material _plinthMatRare;
+        Material _plinthMatEpic;
+        Material _plinthMatLegend;
+        Material _plinthMatStar2;
+        Material _plinthMatStar3;
+        Material _plinthMatEnemy;
+        Material _bannerMat;
         Material _shadowMat;
         Material _islandShadowMat;
         Material _lanternMat;
@@ -258,6 +268,8 @@ namespace SanGuo.Game
             _bridgeMesh       = HexDioramaMeshes.BuildStoneBridgeMesh();
             _wallMesh         = HexDioramaMeshes.BuildGreatWallSegmentMesh();
             _cornerTurretMesh = HexDioramaMeshes.BuildWallCornerTurretMesh();
+            _plinthMesh       = HexDioramaMeshes.BuildHexPlinthMesh();
+            _bannerMesh       = HexDioramaMeshes.BuildUpgradeBannerMesh();
             _quadMesh         = HexDioramaMeshes.BuildBottomAnchoredQuad(1f, 1f);
             _centerQuadMesh   = BuildCenterQuad();
 
@@ -278,6 +290,25 @@ namespace SanGuo.Game
             _enemyWallMat.SetColor("_Color", new Color(0.64f, 0.54f, 0.53f, 1f));
             _enemyWallMat.SetColor("_ShadowColor", new Color(0.42f, 0.35f, 0.37f, 1f));
             _enemyWallMat.SetColor("_LanternTint", new Color(1.00f, 0.42f, 0.24f, 1f));
+
+            // 3D 接地石基材质分层（按品质与 1★/2★/3★ 星阶清晰区分，令建筑真正牢牢扎根于六边形砖面！）
+            Material MakePlinthMat(Color lit, Color shd, float lantern = 0.08f)
+            {
+                var m = new Material(wallSh);
+                m.SetColor("_Color", lit);
+                m.SetColor("_ShadowColor", shd);
+                m.SetFloat("_LanternStrength", lantern);
+                return m;
+            }
+            _plinthMatCommon = MakePlinthMat(new Color(0.76f, 0.78f, 0.74f, 1f), new Color(0.48f, 0.52f, 0.50f, 1f));
+            _plinthMatRare   = MakePlinthMat(new Color(0.56f, 0.74f, 0.80f, 1f), new Color(0.34f, 0.48f, 0.56f, 1f));
+            _plinthMatEpic   = MakePlinthMat(new Color(0.66f, 0.56f, 0.76f, 1f), new Color(0.40f, 0.32f, 0.52f, 1f));
+            _plinthMatLegend = MakePlinthMat(new Color(0.86f, 0.74f, 0.42f, 1f), new Color(0.58f, 0.44f, 0.20f, 1f), 0.16f);
+            _plinthMatStar2  = MakePlinthMat(new Color(0.92f, 0.76f, 0.32f, 1f), new Color(0.64f, 0.46f, 0.14f, 1f), 0.24f);
+            _plinthMatStar3  = MakePlinthMat(new Color(0.98f, 0.74f, 0.18f, 1f), new Color(0.72f, 0.42f, 0.08f, 1f), 0.38f);
+            _plinthMatEnemy  = MakePlinthMat(new Color(0.56f, 0.44f, 0.44f, 1f), new Color(0.34f, 0.26f, 0.28f, 1f));
+            _bannerMat       = MakePlinthMat(new Color(1.00f, 0.96f, 0.88f, 1f), new Color(0.70f, 0.56f, 0.44f, 1f), 0.24f);
+
             _baseSpriteMat = new Material(sprSh);
             _baseVfxAddMat = new Material(vfxAddSh);
 
@@ -328,11 +359,16 @@ namespace SanGuo.Game
                 "Art/Buildings/bld_barracks_shu",
                 "Art/Buildings/bld_barracks_elite",
                 "Art/Buildings/bld_barracks_heavy",
+                "Art/Buildings/bld_bar_archer",
+                "Art/Buildings/bld_bar_cavalry",
+                "Art/Buildings/bld_bar_mage",
+                "Art/Buildings/bld_bar_warlord",
                 "Art/Buildings/bld_tower_pagoda",
                 "Art/Buildings/bld_tower_catapult",
                 "Art/Buildings/bld_tower_lightning",
                 "Art/Buildings/bld_enemy_citadel",
                 "Art/Buildings/bld_enemy_barracks",
+                "Art/Buildings/bld_enemy_archery",
                 "Art/Buildings/bld_enemy_mine",
                 "Art/Units/unit_shu_spear",
                 "Art/Units/unit_shu_archer",
@@ -1232,7 +1268,16 @@ namespace SanGuo.Game
             cell.Coord.ToWorldXZ(out float wx, out float wz);
             var root = new GameObject($"Tok_{cell.Coord.Q}_{cell.Coord.R}");
             root.transform.SetParent(_tokenRoot, false);
-            root.transform.position = new Vector3(wx, 0.26f, wz + 0.12f);
+            // 贴地坐落 y=0.232 + 扎实接地投影，令前沿令牌牢牢“粘在地砖上”不漂浮！
+            root.transform.position = new Vector3(wx, 0.232f, wz + 0.11f);
+
+            var tsh = new GameObject("TokShadow");
+            tsh.transform.SetParent(root.transform, false);
+            tsh.transform.localPosition = new Vector3(0.05f, -0.008f, -0.05f);
+            tsh.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            tsh.transform.localScale = new Vector3(0.92f, 0.72f, 1f);
+            tsh.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+            tsh.AddComponent<MeshRenderer>().sharedMaterial = _shadowMat;
 
             var spr = new GameObject("Icon");
             spr.transform.SetParent(root.transform, false);
@@ -1298,22 +1343,23 @@ namespace SanGuo.Game
                         sy = 1f + bounce;
                     }
                 }
-                float breath = 1f + Mathf.Sin(Time.time * 2.2f + b.Id) * 0.012f;
-                // v1.0.5 建筑体量精准升级（饱满占满约 75% 六边形格面，匹配《占城大师》/Clash Royale 微缩城堡视觉张力！）
+                float breath = 1f + Mathf.Sin(Time.time * 2.2f + b.Id) * 0.010f;
+                // v1.0.6 建筑居中坐实于 3D 庭院石台基顶面（前缘 z=-0.50 对齐石台前檐，彻底消除空台基与悬浮感！）
+                float plinthTopY = b.StarLevel >= 3 ? 0.095f : (b.StarLevel >= 2 ? 0.068f : 0.042f);
                 float baseScale = b.Kind == BuildingKind.Citadel ? 1.82f
                                 : b.StarLevel >= 3 ? 1.84f
                                 : b.StarLevel >= 2 ? 1.68f
-                                : b.Kind == BuildingKind.Tower ? 1.78f
-                                : b.Kind == BuildingKind.Granary ? 1.48f : 1.54f;
-                bv.SpriteTf.localPosition = new Vector3(0f, 0.10f + dropY, -0.05f);
+                                : b.Kind == BuildingKind.Tower ? 1.72f
+                                : b.Kind == BuildingKind.Granary ? 1.50f : 1.54f;
+                bv.SpriteTf.localPosition = new Vector3(0f, plinthTopY - 0.012f + dropY, -0.50f);
                 bv.SpriteTf.localScale = new Vector3(baseScale * bv.Aspect * sx, baseScale * sy * breath, 1f);
 
                 bv.SpriteMat.SetFloat("_Flash", Mathf.Min(0.42f, b.HitFlash * 0.42f));
-                bv.SpriteMat.SetFloat("_GoldRim", b.StarLevel >= 3 ? 0.85f : (b.StarLevel >= 2 ? 0.58f : 0f));
+                bv.SpriteMat.SetFloat("_GoldRim", b.StarLevel >= 3 ? 0.68f : (b.StarLevel >= 2 ? 0.36f : 0f));
 
-                // 血条（满血隐藏保持沙盘纯净，掉血立即显露）
+                // 血条（仅实际受损超过 7% 时显现，杜绝微弱全局擦伤让满城泛起杂乱绿条！）
                 float hpRatio = Mathf.Clamp01(b.Hp / Mathf.Max(1f, b.MaxHp));
-                bool showHp = hpRatio < 0.99f;
+                bool showHp = hpRatio < 0.93f;
                 if (bv.HpBarGo.activeSelf != showHp) bv.HpBarGo.SetActive(showHp);
                 if (showHp) bv.HpFill.localScale = new Vector3(Mathf.Max(0.02f, hpRatio), 1f, 1f);
 
@@ -1342,21 +1388,64 @@ namespace SanGuo.Game
             b.Coord.ToWorldXZ(out float wx, out float wz);
             var root = new GameObject($"Bld_{b.Id}_{b.Kind}");
             root.transform.SetParent(_bldRoot, false);
-            root.transform.position = new Vector3(wx, 0.23f, wz);
+            // 锚点严丝合缝贴合六边形瓷砖顶面 y=0.22！
+            root.transform.position = new Vector3(wx, 0.22f, wz);
 
-            // 1. 柔和接地 Contact AO 阴影（贴合放大后的单格建筑底盘，沉稳不飘）
+            // 1. 方向性凝实接地 Contact AO 阴影（贴合石台基并向右下方微偏，呼应左上摄影棚暖光，彻底“粘在地上”！）
             var sh = new GameObject("Shadow");
             sh.transform.SetParent(root.transform, false);
-            sh.transform.localPosition = new Vector3(0.06f, 0.01f, -0.03f);
+            sh.transform.localPosition = new Vector3(0.11f, 0.008f, -0.09f);
             sh.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            sh.transform.localScale = new Vector3(1.36f, 1.12f, 1f);
+            float shSc = b.StarLevel >= 3 ? 1.66f : (b.StarLevel >= 2 ? 1.56f : 1.46f);
+            sh.transform.localScale = new Vector3(shSc, shSc * 0.86f, 1f);
             sh.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
             sh.AddComponent<MeshRenderer>().sharedMaterial = _shadowMat;
 
-            // 2. Style A 高精度手办建筑立面（高耸于低矮石垛之上，屋檐与旗帜 100% 锐利无遮挡！）
+            // 2. 3D 实心石砌六边形庭院基座（按品质/星阶变色加高，物理承托建筑底座零悬浮！）
+            var plinth = new GameObject("GroundedPlinth");
+            plinth.transform.SetParent(root.transform, false);
+            plinth.transform.localPosition = Vector3.zero;
+            float pH = b.StarLevel >= 3 ? 1.28f : (b.StarLevel >= 2 ? 0.92f : 0.56f);
+            float pR = b.StarLevel >= 3 ? 1.06f : (b.StarLevel >= 2 ? 1.02f : 0.96f);
+            plinth.transform.localScale = new Vector3(pR, pH, pR);
+            plinth.AddComponent<MeshFilter>().sharedMesh = _plinthMesh;
+            plinth.AddComponent<MeshRenderer>().sharedMaterial = ResolvePlinthMaterial(b);
+
+            // 2B. 2★/3★ 升阶建筑前庭侧翼实心 3D 鎏金战旗 + 3★ 贴地金龙光环（一眼区分 1★/2★/3★ 建筑等级！）
+            if (b.StarLevel >= 2 && b.Faction == Faction.Player)
+            {
+                float py = b.StarLevel >= 3 ? 0.095f : 0.068f;
+                Vector3[] bannerPts = b.StarLevel >= 3
+                    ? new[] { new Vector3(-0.68f, py, -0.24f), new Vector3(0.68f, py, -0.24f), new Vector3(-0.56f, py, 0.28f), new Vector3(0.56f, py, 0.28f) }
+                    : new[] { new Vector3(-0.66f, py, -0.22f), new Vector3(0.66f, py, -0.22f) };
+                for (int k = 0; k < bannerPts.Length; k++)
+                {
+                    var bn = new GameObject($"StarBanner_{k}");
+                    bn.transform.SetParent(root.transform, false);
+                    bn.transform.localPosition = bannerPts[k];
+                    bn.transform.localRotation = Quaternion.Euler(0f, (k % 2 == 0) ? -18f : 162f, 0f);
+                    float bs = b.StarLevel >= 3 ? 0.94f : 0.80f;
+                    bn.transform.localScale = new Vector3(bs, bs, bs);
+                    bn.AddComponent<MeshFilter>().sharedMesh = _bannerMesh;
+                    bn.AddComponent<MeshRenderer>().sharedMaterial = _bannerMat;
+                }
+                if (b.StarLevel >= 3)
+                {
+                    var aura = new GameObject("Star3FloorAura");
+                    aura.transform.SetParent(root.transform, false);
+                    aura.transform.localPosition = new Vector3(0f, 0.018f, 0f);
+                    aura.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                    aura.transform.localScale = new Vector3(1.56f, 1.56f, 1f);
+                    aura.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+                    aura.AddComponent<MeshRenderer>().sharedMaterial = _mergeRingMat;
+                }
+            }
+
+            // 3. 高精度 6 大兵种差异化建筑立面（居中坐实于 3D 石砌台基顶面，零缝隙零漂浮！）
             var spr = new GameObject("Sprite");
             spr.transform.SetParent(root.transform, false);
-            spr.transform.localPosition = new Vector3(0f, 0.10f, -0.05f);
+            float plinthTopY = b.StarLevel >= 3 ? 0.095f : (b.StarLevel >= 2 ? 0.068f : 0.042f);
+            spr.transform.localPosition = new Vector3(0f, plinthTopY - 0.012f, -0.50f);
             spr.transform.rotation = _cam.transform.rotation;
             spr.AddComponent<MeshFilter>().sharedMesh = _quadMesh;
             var mr = spr.AddComponent<MeshRenderer>();
@@ -1368,15 +1457,14 @@ namespace SanGuo.Game
             {
                 mat.mainTexture = tex;
                 aspect = tex.width / (float)Mathf.Max(1, tex.height);
-                spr.transform.localScale = new Vector3(1.52f * aspect, 1.52f, 1f);
+                spr.transform.localScale = new Vector3(1.54f * aspect, 1.54f, 1f);
             }
             mr.sharedMaterial = mat;
 
-            // 3. 圆形 360° 径向生产环与兵营武将身份圆徽统一由 HUD 高清层精准贴合渲染（像素锐利不锯齿！）
             Transform progFill = null;
 
-            // 4. 头顶血条（受击显现，随建筑加高微抬避免压屋檐）
-            var hpBar = MakeWorldBar(root.transform, new Vector3(0f, 1.62f, 0.10f), 1.00f, 0.13f,
+            // 4. 头顶精巧血条（受击超过 7% 显现，贴近屋檐绝不横跨上方邻格！）
+            var hpBar = MakeWorldBar(root.transform, new Vector3(0f, 1.30f, -0.26f), 0.84f, 0.10f,
                 new Color(0.10f, 0.10f, 0.12f, 0.88f),
                 b.Faction == Faction.Player ? new Color(0.28f, 0.92f, 0.54f, 1f) : new Color(0.94f, 0.30f, 0.24f, 1f),
                 out var hpFill);
@@ -1390,12 +1478,30 @@ namespace SanGuo.Game
             };
         }
 
+        Material ResolvePlinthMaterial(BuildingState b)
+        {
+            if (b.Faction == Faction.Enemy) return _plinthMatEnemy;
+            if (b.StarLevel >= 3) return _plinthMatStar3;
+            if (b.StarLevel >= 2) return _plinthMatStar2;
+            if (b.Kind == BuildingKind.Granary || b.Kind == BuildingKind.Tower) return _plinthMatCommon;
+            Rarity rar = b.CardId >= 0 ? MasterCatalog.GetCard(b.CardId).Rarity : GameDefs.Units[b.SpawnUnit].Rarity;
+            switch (rar)
+            {
+                case Rarity.Legendary: return _plinthMatLegend;
+                case Rarity.Epic:      return _plinthMatEpic;
+                case Rarity.Rare:      return _plinthMatRare;
+                default:               return _plinthMatCommon;
+            }
+        }
+
         string ResolveBuildingTexKey(BuildingState b)
         {
             if (b.Faction == Faction.Enemy)
             {
                 if (b.Kind == BuildingKind.Citadel) return "bld_enemy_citadel";
                 if (b.Kind == BuildingKind.Granary) return "bld_enemy_mine";
+                if (b.SpawnUnit == UnitKind.WeiArcher && _textures.ContainsKey("bld_enemy_archery"))
+                    return "bld_enemy_archery";
                 return "bld_enemy_barracks";
             }
             if (b.Kind == BuildingKind.Granary) return "bld_granary";
@@ -1405,11 +1511,25 @@ namespace SanGuo.Game
                 if (b.CardId == 23 && _textures.ContainsKey("bld_tower_lightning")) return "bld_tower_lightning";
                 return "bld_tower_pagoda";
             }
-            if (b.StarLevel >= 2) return "bld_barracks_elite";
-            if (b.CardId >= 0 && MasterCatalog.GetCard(b.CardId).Rarity >= Rarity.Epic)
-                return "bld_barracks_heavy";
-            if (b.SpawnUnit == UnitKind.ShuGuanYu || b.SpawnUnit == UnitKind.ShuZhaoYun)
-                return "bld_barracks_heavy";
+            // 1:1 对标《占城大师》/ Hex Warriors：6 大兵种原型各有专属地标建筑轮廓（升至 2★/3★ 保留原建筑辨识度并用 3D 鎏金台基+战旗区隔星阶！）
+            var arch = BattleSim.ResolveTroopArchetype(b.CardId, b.SpawnUnit);
+            switch (arch)
+            {
+                case TroopArchetype.Archer:
+                    if (_textures.ContainsKey("bld_bar_archer")) return "bld_bar_archer";
+                    break;
+                case TroopArchetype.Cavalry:
+                    if (_textures.ContainsKey("bld_bar_cavalry")) return "bld_bar_cavalry";
+                    break;
+                case TroopArchetype.Mage:
+                    if (_textures.ContainsKey("bld_bar_mage")) return "bld_bar_mage";
+                    break;
+                case TroopArchetype.Warlord:
+                    if (_textures.ContainsKey("bld_bar_warlord")) return "bld_bar_warlord";
+                    break;
+                case TroopArchetype.Heavy:
+                    return "bld_barracks_heavy";
+            }
             return "bld_barracks_shu";
         }
 

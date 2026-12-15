@@ -61,6 +61,7 @@ namespace SanGuo.Game
         public event Action OnOpenTrophyRoad;
         public event Action<int> OnClickTimedChest;
         public event Action<HexCoord> OnDemolishBuilding;
+        public event Action<HexCoord> OnUpgradeBuilding;
         public event Action OnRerollStratagemGold;
         public event Action<bool> OnToggleBattleMode;
         public event Action OnRefillArenaTicketsAd;
@@ -99,6 +100,7 @@ namespace SanGuo.Game
         GameObject _titlePanel;
         Image _titleArenaIslandImg;
         RectTransform _titleArenaIslandRt;
+        RectTransform _islandShadowRt;
         RectTransform _startBattleBtnRt;
         Text _titleNameTxt, _titleRankTxt, _titleOnlineDotTxt;
         Text _titleWoodTxt, _titleCoinsTxt, _titleJadeTxt, _titlePowerTxt;
@@ -136,10 +138,12 @@ namespace SanGuo.Game
         Text _cutInTitleTxt, _cutInSubTxt;
         float _cutInTimer;
 
-        // 3C. 建筑点击视察精简浮条（含拆迁返 50% 军饷钮）+ 战术表情气泡
+        // 3C. 建筑点击视察精简浮条（含原地升星 2★/3★ + 拆迁返 50% 军饷钮）+ 战术表情气泡
         GameObject _inspectGo;
         Image _inspectRingImg, _inspectPortImg;
         Text _inspectTitleTxt, _inspectStatsTxt;
+        Button _inspectUpgradeBtn;
+        Text _inspectUpgradeTxt;
         Button _inspectDemolishBtn;
         HexCoord _inspectedCoord;
         float _inspectTimer;
@@ -605,8 +609,13 @@ namespace SanGuo.Game
         {
             if (_titleArenaIslandRt != null && _titlePanel != null && _titlePanel.activeSelf)
             {
-                float hover = Mathf.Sin(Time.unscaledTime * 1.9f) * 10f;
+                float hover = Mathf.Sin(Time.unscaledTime * 1.9f) * 8f;
                 _titleArenaIslandRt.anchoredPosition = new Vector2(0f, 134f + hover);
+                if (_islandShadowRt != null)
+                {
+                    float shScale = 1f - (hover / 8f) * 0.055f;
+                    _islandShadowRt.localScale = new Vector3(shScale, shScale, 1f);
+                }
             }
             if (_startBattleBtnRt != null && _titlePanel != null && _titlePanel.activeSelf)
             {
@@ -746,6 +755,12 @@ namespace SanGuo.Game
             _bannerTimer = duration;
         }
 
+        public void HideToastBanner()
+        {
+            _bannerTimer = 0f;
+            if (_bannerGo != null) _bannerGo.SetActive(false);
+        }
+
         public void HideHeroCutIn()
         {
             _cutInTimer = 0f;
@@ -778,23 +793,45 @@ namespace SanGuo.Game
             _cutInTimer = duration;
         }
 
-        /// <summary>点击任意已建我方建筑时，呼出不遮挡操作的底部视察浮条（带拆迁返 50% 军饷按钮）！</summary>
-        public void ShowBuildingInspector(BuildingState b, PlayerProgress prog)
+        /// <summary>点击任意已建我方建筑时，呼出扎实底部视察操作栏（支持原地花费军饷直升 2★/3★ 或拆迁返 50%！）。</summary>
+        public void ShowBuildingInspector(BuildingState b, PlayerProgress prog, BattleSim sim = null)
         {
             if (_inspectGo == null || b == null) return;
             _inspectGo.SetActive(true);
-            _inspectTimer = 3.0f;
+            _inspectTimer = 4.2f;
             _inspectedCoord = b.Coord;
+            bool canModify = b.Faction == Faction.Player && b.Kind != BuildingKind.Citadel;
             if (_inspectDemolishBtn != null)
-                _inspectDemolishBtn.gameObject.SetActive(b.Faction == Faction.Player && b.Kind != BuildingKind.Citadel);
+                _inspectDemolishBtn.gameObject.SetActive(canModify);
+            if (_inspectUpgradeBtn != null)
+            {
+                _inspectUpgradeBtn.gameObject.SetActive(canModify);
+                if (canModify)
+                {
+                    int upCost = sim != null ? sim.GetBuildingUpgradeCost(b)
+                               : (b.StarLevel >= 3 ? 0 : (b.StarLevel == 1 ? (b.Kind == BuildingKind.Barracks ? 80 : 75) : (b.Kind == BuildingKind.Barracks ? 160 : 150)));
+                    bool maxed = b.StarLevel >= 3 || upCost <= 0;
+                    bool afford = !maxed && (sim == null || sim.PlayerGold >= upCost);
+                    _inspectUpgradeBtn.interactable = !maxed;
+                    var uBg = _inspectUpgradeBtn.GetComponent<Image>();
+                    if (uBg != null) uBg.sprite = GetUiSprite(maxed ? "ui_btn_slate" : (afford ? "ui_btn_gold" : "ui_btn_slate"));
+                    if (_inspectUpgradeTxt != null)
+                    {
+                        _inspectUpgradeTxt.text = maxed ? "已满 3★" : $"升{b.StarLevel + 1}★ {upCost}金";
+                        _inspectUpgradeTxt.color = (!maxed && afford) ? ColDarkInk : ColCreamText;
+                    }
+                }
+            }
 
+            string star = b.StarLevel >= 3 ? "★★★" : (b.StarLevel >= 2 ? "★★" : "★");
             if (b.Kind == BuildingKind.Granary)
             {
                 int lv = prog.GetCardLevel(4);
-                int pay = GameDefs.GranaryBasePayout + prog.GetGranaryBonusPayout();
+                int basePay = GameDefs.GranaryBasePayout + prog.GetGranaryBonusPayout();
+                int pay = Mathf.RoundToInt(basePay * (b.StarLevel >= 3 ? 2.35f : (b.StarLevel >= 2 ? 1.60f : 1f)));
                 _inspectRingImg.color = ColGoldTrim;
                 _inspectPortImg.sprite = GetArtSprite("Art/Buildings/bld_granary");
-                _inspectTitleTxt.text = $"屯田粮仓  Lv.{lv}";
+                _inspectTitleTxt.text = $"屯田粮仓  {star}  Lv.{lv}";
                 _inspectStatsTxt.text = $"血量 {Mathf.CeilToInt(b.Hp)}/{Mathf.CeilToInt(b.MaxHp)} · 每5秒产 +{pay} 金";
             }
             else if (b.Kind == BuildingKind.Tower)
@@ -804,7 +841,7 @@ namespace SanGuo.Game
                 int lv = prog.GetOwnedCard(tCid).Level;
                 _inspectRingImg.color = RarityRingColor(tDef.Rarity);
                 _inspectPortImg.sprite = GetArtSprite(tDef.SpriteKey);
-                _inspectTitleTxt.text = $"{tDef.Name}  Lv.{lv}";
+                _inspectTitleTxt.text = $"{tDef.Name}  {star}  Lv.{lv}";
                 string tNote = tCid == 17 ? "范围烈焰溅射+灼烧" : (tCid == 23 ? "3连环闪电链+减速" : "高速精准点射敌军");
                 _inspectStatsTxt.text = $"血量 {Mathf.CeilToInt(b.Hp)}/{Mathf.CeilToInt(b.MaxHp)} · {tNote}";
             }
@@ -816,14 +853,15 @@ namespace SanGuo.Game
                 Rarity rar = useCard ? cdef.Rarity : udef.Rarity;
                 string cName = useCard ? cdef.Name : udef.Name;
                 int lv = useCard ? prog.GetOwnedCard(b.CardId).Level : prog.GetCardLevel(0);
+                var arch = BattleSim.ResolveTroopArchetype(b.CardId, b.SpawnUnit);
+                string counterTag = arch == TroopArchetype.Cavalry ? "铁骑·克远程"
+                                  : arch == TroopArchetype.Infantry ? "步盾·克骑兵"
+                                  : (arch == TroopArchetype.Archer || arch == TroopArchetype.Mage) ? $"{BattleSim.ArchetypeShortName(arch)}·克步重"
+                                  : $"{BattleSim.ArchetypeShortName(arch)}·破城主力";
                 _inspectRingImg.color = RarityRingColor(rar);
                 _inspectPortImg.sprite = useCard ? GetArtSprite(cdef.SpriteKey) : GetUnitPortraitSprite(b.SpawnUnit);
-                string star = b.StarLevel >= 3 ? "★★★ 无双" : (b.StarLevel >= 2 ? "★★ 金营" : "★ 1星");
-                _inspectTitleTxt.text = $"{cName}营  [{GameDefs.RarityName(rar)} · {star} · Lv.{lv}]";
-                string mergeHint = b.StarLevel >= 3 ? "3★无双巅峰战力！"
-                                 : (b.StarLevel == 2 && rar >= Rarity.Epic ? "相邻双2★可升【3★无双】！"
-                                 : (b.StarLevel >= 2 ? "攻血+85% 精锐强推" : "邻建同营点【合营2★】"));
-                _inspectStatsTxt.text = $"血量 {Mathf.CeilToInt(b.Hp)}/{Mathf.CeilToInt(b.MaxHp)} · {b.ActionInterval:F1}s出兵 · {mergeHint}";
+                _inspectTitleTxt.text = $"{cName}营  {star} · {counterTag} · Lv.{lv}";
+                _inspectStatsTxt.text = $"血量 {Mathf.CeilToInt(b.Hp)}/{Mathf.CeilToInt(b.MaxHp)} · {b.ActionInterval:F1}s出兵";
             }
         }
 
@@ -1169,38 +1207,24 @@ namespace SanGuo.Game
                 }
 
                 b.Coord.ToWorldXZ(out float wx, out float wz);
-                Vector2 basePt = PortraitViewport.WorldToPhoneLocal(new Vector3(wx, 0.22f, wz - 0.45f));
+                Vector2 basePt = PortraitViewport.WorldToPhoneLocal(new Vector3(wx, 0.24f, wz - 0.62f));
                 basePt.x = Mathf.Clamp(basePt.x, -508f, 508f);
                 ov.RingRt.anchoredPosition = basePt;
                 ov.RingFill.fillAmount = Mathf.Clamp01(b.Progress01);
 
-                bool isPlayerBarracks = b.Faction == Faction.Player && b.Kind == BuildingKind.Barracks;
-                ov.BadgeGo.SetActive(isPlayerBarracks);
-                if (isPlayerBarracks)
+                // 1:1 对标《占城大师》/ Hex Warriors：6 大兵种建筑本身即自带高辨识屋顶地标，彻底取消贴在屋顶上的圆形头像贴纸！
+                // 仅在 2★ / 3★ 升阶建筑基座前缘铆接精巧鎏金星徽（★★ / ★★★），与 3D 鎏金台基+战旗联动，零杂乱零漂浮！
+                if (ov.BadgeGo != null && ov.BadgeGo.activeSelf) ov.BadgeGo.SetActive(false);
+                bool showStar = b.Faction == Faction.Player && b.StarLevel >= 2;
+                if (ov.Star2Go != null)
                 {
-                    // 精巧 38px 迷你武将角标优雅停靠六边形右上肩，彻底让出 90%+ 建筑主体剪影！
-                    Vector2 headPt = PortraitViewport.WorldToPhoneLocal(new Vector3(wx + 0.56f, 0.96f, wz + 0.34f));
-                    headPt.x = Mathf.Clamp(headPt.x, -508f, 508f);
-                    ov.BadgeRt.anchoredPosition = headPt;
-                    if (ov.CachedUnit != b.SpawnUnit || ov.CachedCardId != b.CardId)
+                    ov.Star2Go.SetActive(showStar);
+                    if (showStar)
                     {
-                        ov.CachedUnit = b.SpawnUnit;
-                        ov.CachedCardId = b.CardId;
-                        if (b.CardId >= 0 && b.CardId < MasterCatalog.Cards.Length)
-                        {
-                            var cdef = MasterCatalog.Cards[b.CardId];
-                            ov.BadgeRing.color = RarityRingColor(cdef.Rarity);
-                            ov.BadgePortrait.sprite = GetArtSprite(cdef.SpriteKey);
-                        }
-                        else
-                        {
-                            var def = GameDefs.Units[b.SpawnUnit];
-                            ov.BadgeRing.color = RarityRingColor(def.Rarity);
-                            ov.BadgePortrait.sprite = GetUnitPortraitSprite(b.SpawnUnit);
-                        }
+                        var stRt = ov.Star2Go.GetComponent<RectTransform>();
+                        stRt.anchoredPosition = basePt + new Vector2(36f, 2f);
+                        if (ov.Star2Txt != null) ov.Star2Txt.text = b.StarLevel >= 3 ? "★★★" : "★★";
                     }
-                    ov.Star2Go.SetActive(b.StarLevel >= 2);
-                    if (ov.Star2Txt != null) ov.Star2Txt.text = b.StarLevel >= 3 ? "★★★" : "★★";
                 }
             }
 
@@ -1367,19 +1391,19 @@ namespace SanGuo.Game
             var rrt = root.AddComponent<RectTransform>();
             StretchFull(rrt);
 
-            // 1. 精巧 30px 360° 径向生产环（对标《占城大师》清晰爽利翡翠/金环，绝不压建筑与城墙！）
+            // 1. 扎实厚黑边 32px 360° 径向生产环（1:1 对标《占城大师》贴地实感雕刻环，醒目不飘！）
             var ringWell = new GameObject("ProdRingWell");
             ringWell.transform.SetParent(rrt, false);
             var ringRt = ringWell.AddComponent<RectTransform>();
-            ringRt.sizeDelta = new Vector2(30f, 30f);
+            ringRt.sizeDelta = new Vector2(32f, 32f);
             var wellImg = ringWell.AddComponent<Image>();
             wellImg.sprite = GetUiSprite("ui_radial_ring");
-            wellImg.color = new Color(0.04f, 0.08f, 0.08f, 0.68f);
+            wellImg.color = new Color(0.05f, 0.08f, 0.09f, 0.92f);
             wellImg.raycastTarget = false;
 
             var fillGo = new GameObject("Fill");
             fillGo.transform.SetParent(ringRt, false);
-            StretchFull(fillGo.AddComponent<RectTransform>(), 1.5f);
+            StretchFull(fillGo.AddComponent<RectTransform>(), 3f);
             var fillImg = fillGo.AddComponent<Image>();
             fillImg.sprite = GetUiSprite("ui_radial_ring");
             fillImg.type = Image.Type.Filled;
@@ -1387,40 +1411,31 @@ namespace SanGuo.Game
             fillImg.fillOrigin = (int)Image.Origin360.Top;
             fillImg.fillClockwise = true;
             fillImg.color = b.Faction == Faction.Enemy
-                ? new Color(1.00f, 0.38f, 0.28f, 0.92f)
+                ? new Color(1.00f, 0.34f, 0.24f, 0.96f)
                 : (b.Kind == BuildingKind.Granary
-                    ? new Color(1.00f, 0.84f, 0.22f, 0.98f)
-                    : new Color(0.24f, 0.98f, 0.56f, 0.98f));
+                    ? new Color(1.00f, 0.84f, 0.20f, 1.00f)
+                    : new Color(0.20f, 0.96f, 0.44f, 1.00f));
             fillImg.raycastTarget = false;
 
-            // 2. 精巧 38px 兵营右上肩迷你武将徽章 + 紧凑 ★★ 升星标（告别旧版 58px 黑圈遮挡半座建筑！）
+            // 2. 隐藏旧版悬浮头像贴纸（保留字段零空指针）；改为仅在 2★/3★ 建筑基座前缘锚定精巧鎏金星徽！
             var badgeGo = new GameObject("UnitBadge");
             badgeGo.transform.SetParent(rrt, false);
             var badgeRt = badgeGo.AddComponent<RectTransform>();
-            badgeRt.sizeDelta = new Vector2(38f, 38f);
+            badgeRt.sizeDelta = new Vector2(32f, 32f);
             var ringImg = badgeGo.AddComponent<Image>();
-            ringImg.sprite = GetUiSprite("ui_badge_ring");
-            ringImg.color = RarityRingColor(GameDefs.Units[b.SpawnUnit].Rarity);
             ringImg.raycastTarget = false;
+            badgeGo.SetActive(false);
 
-            var portGo = new GameObject("Portrait");
-            portGo.transform.SetParent(badgeRt, false);
-            StretchFull(portGo.AddComponent<RectTransform>(), 4.5f);
-            var portImg = portGo.AddComponent<Image>();
-            portImg.sprite = GetUnitPortraitSprite(b.SpawnUnit);
-            portImg.preserveAspect = true;
-            portImg.raycastTarget = false;
-
-            var starGo = MakeSlicedBox("Star2Badge", badgeRt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), new Vector2(0, 5), new Vector2(42, 18), "ui_btn_gold");
+            var starGo = MakeSlicedBox("Star2Badge", rrt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(48, 22), "ui_btn_gold");
             starGo.GetComponent<Image>().raycastTarget = false;
-            var sTxt = MakeText("ST", starGo, b.StarLevel >= 3 ? "★★★" : "★★", _heavyFont, 12, ColDarkInk, TextAnchor.MiddleCenter);
+            var sTxt = MakeText("ST", starGo, b.StarLevel >= 3 ? "★★★" : "★★", _heavyFont, 14, ColDarkInk, TextAnchor.MiddleCenter);
             StretchFull(sTxt.rectTransform);
-            starGo.gameObject.SetActive(b.StarLevel >= 2);
+            starGo.gameObject.SetActive(b.Faction == Faction.Player && b.StarLevel >= 2);
 
             return new BuildingOverlayUi
             {
                 Root = root, RootRt = rrt, RingRt = ringRt, RingFill = fillImg,
-                BadgeGo = badgeGo, BadgeRt = badgeRt, BadgeRing = ringImg, BadgePortrait = portImg,
+                BadgeGo = badgeGo, BadgeRt = badgeRt, BadgeRing = ringImg, BadgePortrait = ringImg,
                 Star2Go = starGo.gameObject, Star2Txt = sTxt, CachedUnit = b.SpawnUnit, CachedCardId = -2, CachedKind = b.Kind,
             };
         }
@@ -1618,7 +1633,21 @@ namespace SanGuo.Game
             bgImg.preserveAspect = false;
             bgImg.raycastTarget = false;
 
-            // 0B. 中央超大悬浮 3D 六边形竞技场微缩岛（v1.0.5 彻底清理腰部冗栏，让精雕沙盘岛占满 52%+ 呼吸焦距！）
+            // 0A. 悬浮 3D 沙盘岛底座接地投影（令宏伟微缩岛稳稳坐落在皇家大殿石板上，绝不失重飘浮！）
+            var shTex = HexDioramaMeshes.BuildSoftShadowTexture(64);
+            var shSpr = Sprite.Create(shTex, new Rect(0, 0, shTex.width, shTex.height), new Vector2(0.5f, 0.5f));
+            var islShGo = new GameObject("IslandFloorShadow");
+            islShGo.transform.SetParent(prt, false);
+            _islandShadowRt = islShGo.AddComponent<RectTransform>();
+            _islandShadowRt.anchorMin = _islandShadowRt.anchorMax = _islandShadowRt.pivot = new Vector2(0.5f, 0.5f);
+            _islandShadowRt.anchoredPosition = new Vector2(0f, -158f);
+            _islandShadowRt.sizeDelta = new Vector2(540f, 140f);
+            var islShImg = islShGo.AddComponent<Image>();
+            islShImg.sprite = shSpr;
+            islShImg.color = new Color(0.02f, 0.08f, 0.08f, 0.85f);
+            islShImg.raycastTarget = false;
+
+            // 0B. 中央超大悬浮 3D 六边形竞技场微缩岛（v1.0.6 配合接地底座投影，质感扎实如实体雕像！）
             var islandGo = new GameObject("FloatingArenaIsland");
             islandGo.transform.SetParent(prt, false);
             _titleArenaIslandRt = islandGo.AddComponent<RectTransform>();
@@ -1881,15 +1910,15 @@ namespace SanGuo.Game
             var hrt = _battleHud.AddComponent<RectTransform>();
             StretchFull(hrt);
 
-            // 1. 顶部极简单层悬浮头栏（总高仅 82px，彻底解放 90%+ 战场呼吸视野！）
-            var pChip = MakeSlicedBox("PlayerTopChip", hrt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(14, -10), new Vector2(212, 70), "ui_pill_tag");
-            var pRing = MakeSlicedBox("PRing", pChip, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(7, 0), new Vector2(56, 56), "ui_badge_ring");
+            // 1. 顶部扎实厚重感单层头栏（破框雕花头像徽章 + 高对比数字 + 沉稳青玉描金时钟，告别飘忽薄玻璃感！）
+            var pChip = MakeSlicedBox("PlayerTopChip", hrt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(22, -14), new Vector2(204, 66), "ui_hud_topbar");
+            var pRing = MakeSlicedBox("PRing", pChip, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(-8, 0), new Vector2(68, 68), "ui_badge_ring");
             pRing.GetComponent<Image>().type = Image.Type.Simple; pRing.GetComponent<Image>().color = ColJadeBright;
-            MakeIcon("PAv", pRing, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(46, 46), "icon_avatar_shu");
-            _pTileTxt = MakeText("PTiles", pChip, "蜀 48", _heavyFont, 30, ColJadeBright, TextAnchor.MiddleLeft);
+            MakeIcon("PAv", pRing, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(54, 54), "icon_avatar_shu");
+            _pTileTxt = MakeText("PTiles", pChip, "蜀 48", _heavyFont, 31, ColJadeBright, TextAnchor.MiddleLeft);
             _pTileTxt.rectTransform.anchorMin = Vector2.zero; _pTileTxt.rectTransform.anchorMax = Vector2.one;
-            _pTileTxt.rectTransform.offsetMin = new Vector2(72, 2); _pTileTxt.rectTransform.offsetMax = new Vector2(-10, 2);
-            AddShadowOutline(_pTileTxt.gameObject, new Color(0.04f, 0.04f, 0.04f, 0.94f));
+            _pTileTxt.rectTransform.offsetMin = new Vector2(68, 2); _pTileTxt.rectTransform.offsetMax = new Vector2(-10, 2);
+            AddShadowOutline(_pTileTxt.gameObject, new Color(0.04f, 0.04f, 0.04f, 0.96f));
 
             var midClock = MakeSlicedBox("MidTimerCrest", hrt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -8), new Vector2(336, 82), "ui_hud_topbar");
             _timerTxt = MakeText("Timer", midClock, "03:00", _numFont, 38, ColGoldTrim, TextAnchor.MiddleCenter);
@@ -1911,14 +1940,14 @@ namespace SanGuo.Game
             _tileRatioFill.type = Image.Type.Sliced;
             _tileRatioFill.pixelsPerUnitMultiplier = 1.8f;
 
-            var eChip = MakeSlicedBox("EnemyTopChip", hrt, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-14, -10), new Vector2(212, 70), "ui_card_crimson");
-            var eRing = MakeSlicedBox("ERing", eChip, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-7, 0), new Vector2(56, 56), "ui_badge_ring");
+            var eChip = MakeSlicedBox("EnemyTopChip", hrt, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-22, -14), new Vector2(204, 66), "ui_card_crimson");
+            var eRing = MakeSlicedBox("ERing", eChip, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(8, 0), new Vector2(68, 68), "ui_badge_ring");
             eRing.GetComponent<Image>().type = Image.Type.Simple; eRing.GetComponent<Image>().color = ColCinnabar;
-            MakeIcon("EAv", eRing, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(46, 46), "icon_avatar_wei");
-            _eTileTxt = MakeText("ETiles", eChip, "敌 48", _heavyFont, 30, new Color(1f, 0.78f, 0.72f, 1f), TextAnchor.MiddleRight);
+            MakeIcon("EAv", eRing, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(54, 54), "icon_avatar_wei");
+            _eTileTxt = MakeText("ETiles", eChip, "敌 48", _heavyFont, 31, new Color(1f, 0.82f, 0.76f, 1f), TextAnchor.MiddleRight);
             _eTileTxt.rectTransform.anchorMin = Vector2.zero; _eTileTxt.rectTransform.anchorMax = Vector2.one;
-            _eTileTxt.rectTransform.offsetMin = new Vector2(10, 2); _eTileTxt.rectTransform.offsetMax = new Vector2(-72, 2);
-            AddShadowOutline(_eTileTxt.gameObject, new Color(0.06f, 0.02f, 0.02f, 0.94f));
+            _eTileTxt.rectTransform.offsetMin = new Vector2(10, 2); _eTileTxt.rectTransform.offsetMax = new Vector2(-68, 2);
+            AddShadowOutline(_eTileTxt.gameObject, new Color(0.06f, 0.02f, 0.02f, 0.96f));
 
             // 1B. 超克制低存在感边角微图标（50px 轻隐停靠，不再占满第二排！）
             var guideRt = MakeSlicedBox("GuideBtn", hrt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(16, -86), new Vector2(52, 52), "ui_btn_hud_circle");
@@ -1976,34 +2005,39 @@ namespace SanGuo.Game
             _cutInGo = cutRt.gameObject;
             _cutInGo.SetActive(false);
 
-            // 2C. 建筑点击视察精简浮条（点击已建建筑才呼出，点击空地或 3 秒后自动隐退，绝不常驻遮战场！）
-            var inspRt = MakeSlicedBox("BuildingInspector", hrt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 152), new Vector2(680, 82), "ui_hud_topbar");
-            var iRing = MakeSlicedBox("IRing", inspRt, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(12, 0), new Vector2(56, 56), "ui_badge_ring");
+            // 2C. 建筑点击视察操作栏（带【原地升星 2★/3★】+【拆迁】双钮，让单座兵营/粮仓/塔均有清晰可玩成长！）
+            var inspRt = MakeSlicedBox("BuildingInspector", hrt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 150), new Vector2(780, 88), "ui_hud_topbar");
+            var iRing = MakeSlicedBox("IRing", inspRt, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(12, 0), new Vector2(60, 60), "ui_badge_ring");
             _inspectRingImg = iRing.GetComponent<Image>(); _inspectRingImg.type = Image.Type.Simple; _inspectRingImg.raycastTarget = false;
             var ipGo = new GameObject("IPort"); ipGo.transform.SetParent(iRing, false); StretchFull(ipGo.AddComponent<RectTransform>(), 7f);
             _inspectPortImg = ipGo.AddComponent<Image>(); _inspectPortImg.preserveAspect = true; _inspectPortImg.raycastTarget = false;
             _inspectTitleTxt = MakeText("ITitle", inspRt, "", _heavyFont, 21, ColGoldTrim, TextAnchor.MiddleLeft);
+            _inspectTitleTxt.resizeTextForBestFit = true; _inspectTitleTxt.resizeTextMinSize = 16; _inspectTitleTxt.resizeTextMaxSize = 21;
             _inspectTitleTxt.rectTransform.anchorMin = new Vector2(0, 0.48f); _inspectTitleTxt.rectTransform.anchorMax = new Vector2(1, 1f);
-            _inspectTitleTxt.rectTransform.offsetMin = new Vector2(78, 0); _inspectTitleTxt.rectTransform.offsetMax = new Vector2(-168, -4);
+            _inspectTitleTxt.rectTransform.offsetMin = new Vector2(82, 0); _inspectTitleTxt.rectTransform.offsetMax = new Vector2(-286, -4);
             _inspectStatsTxt = MakeText("IStats", inspRt, "", _boldFont, 18, ColCreamText, TextAnchor.MiddleLeft);
             _inspectStatsTxt.rectTransform.anchorMin = new Vector2(0, 0); _inspectStatsTxt.rectTransform.anchorMax = new Vector2(1, 0.50f);
-            _inspectStatsTxt.rectTransform.offsetMin = new Vector2(78, 4); _inspectStatsTxt.rectTransform.offsetMax = new Vector2(-168, 0);
-            _inspectDemolishBtn = MakeArtButton("DemolishBtn", inspRt, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-10, 0), new Vector2(150, 56), UiBtnStyle.Crimson, "拆迁返金", 20, out _);
+            _inspectStatsTxt.rectTransform.offsetMin = new Vector2(82, 4); _inspectStatsTxt.rectTransform.offsetMax = new Vector2(-286, 0);
+
+            _inspectUpgradeBtn = MakeArtButton("UpgradeBldBtn", inspRt, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-118, 0), new Vector2(162, 60), UiBtnStyle.Gold, "升2★ 80金", 20, out _inspectUpgradeTxt);
+            _inspectUpgradeBtn.onClick.AddListener(() => OnUpgradeBuilding?.Invoke(_inspectedCoord));
+
+            _inspectDemolishBtn = MakeArtButton("DemolishBtn", inspRt, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-12, 0), new Vector2(98, 60), UiBtnStyle.Crimson, "拆迁", 20, out _);
             _inspectDemolishBtn.onClick.AddListener(() => OnDemolishBuilding?.Invoke(_inspectedCoord));
             _inspectGo = inspRt.gameObject;
             _inspectGo.SetActive(false);
 
-            // 3. 左下角极简军饷袋 + 紧致倍速钮（1:1 对标《占城大师》清爽左下角！）
-            var goldBox = MakeSlicedBox("GoldPurse", hrt, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(18, 18), new Vector2(248, 72), "ui_pill_gold");
+            // 3. 左下角扎实破框金币袋 + 雕刻倍速钮（对标《占城大师》厚重触感！）
+            var goldBox = MakeSlicedBox("GoldPurse", hrt, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(26, 20), new Vector2(246, 68), "ui_hud_topbar");
             _goldPurseRt = goldBox;
-            MakeIcon("CoinIcon", goldBox, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(10, 1), new Vector2(46, 46), "icon_coin");
+            MakeIcon("CoinIcon", goldBox, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(-12, 2), new Vector2(60, 60), "icon_coin");
             _goldRateTxt = MakeText("GRate", goldBox, "+3.9/s", _heavyFont, 19, ColJadeBright, TextAnchor.MiddleLeft);
             _goldRateTxt.rectTransform.anchorMin = new Vector2(0, 0.14f); _goldRateTxt.rectTransform.anchorMax = new Vector2(0.56f, 0.86f);
-            _goldRateTxt.rectTransform.offsetMin = new Vector2(62, 0); _goldRateTxt.rectTransform.offsetMax = Vector2.zero;
-            _goldTxt = MakeText("GVal", goldBox, "75", _numFont, 40, ColGoldTrim, TextAnchor.MiddleRight);
-            _goldTxt.rectTransform.anchorMin = new Vector2(0.46f, 0.04f); _goldTxt.rectTransform.anchorMax = new Vector2(1, 0.98f);
-            _goldTxt.rectTransform.offsetMin = Vector2.zero; _goldTxt.rectTransform.offsetMax = new Vector2(-16, 0);
-            AddShadowOutline(_goldTxt.gameObject, new Color(0.08f, 0.04f, 0.02f, 0.94f));
+            _goldRateTxt.rectTransform.offsetMin = new Vector2(56, 0); _goldRateTxt.rectTransform.offsetMax = Vector2.zero;
+            _goldTxt = MakeText("GVal", goldBox, "75", _numFont, 42, ColGoldTrim, TextAnchor.MiddleRight);
+            _goldTxt.rectTransform.anchorMin = new Vector2(0.44f, 0.04f); _goldTxt.rectTransform.anchorMax = new Vector2(1, 0.98f);
+            _goldTxt.rectTransform.offsetMin = Vector2.zero; _goldTxt.rectTransform.offsetMax = new Vector2(-14, 0);
+            AddShadowOutline(_goldTxt.gameObject, new Color(0.08f, 0.04f, 0.02f, 0.96f));
 
             var synBox = MakeSlicedBox("SynergyPill", hrt, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(18, 96), new Vector2(248, 36), "ui_pill_tag");
             _synergyTxt = MakeText("SynTxt", synBox, "", _heavyFont, 18, ColGoldTrim, TextAnchor.MiddleCenter);

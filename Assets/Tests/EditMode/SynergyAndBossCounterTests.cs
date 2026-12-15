@@ -45,12 +45,12 @@ namespace SanGuo.Tests
         }
 
         [Test]
-        public void BuildingDemolish_And_StratagemGoldReroll_WorkCleanly()
+        public void BuildingDemolish_DirectStarUpgrade_And_TroopCounterTriangle_WorkCleanly()
         {
             var prog = SaveMigrator.CreateFreshProgress(1_760_000_000L);
             var sim = BattleSim.CreateForCampaign(MasterCatalog.GetCampaignStage(1), prog, 5511);
 
-            // 建满 1 座新建筑后验证拆迁返 50% 军饷
+            // 1. 建满 1 座新粮仓后验证拆迁返 50% 军饷
             HexCoord builtCoord = default;
             bool built = false;
             foreach (var kv in sim.Grid)
@@ -68,14 +68,29 @@ namespace SanGuo.Tests
             Assert.AreEqual(25, refund);
             Assert.GreaterOrEqual(sim.PlayerGold, goldBefore + 24.9f);
 
-            // 推进至 2:00 触发军师急报并验证广告刷新必出双金策
-            for (int k = 0; k < 650 && !sim.IsPausedForStratagem; k++) sim.Step(0.1f);
-            Assert.IsTrue(sim.IsPausedForStratagem);
-            Assert.IsTrue(sim.RerollStratagemsForGoldViaAd());
-            int goldCount = 0;
-            for (int i = 0; i < sim.PendingStratagemsV10.Count; i++)
-                if (sim.PendingStratagemsV10[i].Tier == Rarity.Legendary) goldCount++;
-            Assert.GreaterOrEqual(goldCount, 2, "广告刷新军师锦囊必须保底 2 张金色传说策！");
+            // 2. 验证任意己方建筑原地花费军饷直升 2★ -> 3★（真实数值阶跃 + 产金速度同步提升！）
+            for (int k = 0; k < 500 && sim.PlayerGold < 260f; k++) sim.Step(0.1f);
+            Assert.IsFalse(sim.IsPausedForStratagem, "无弹窗流式战局绝不可在 2:00 强停打断！");
+            BuildingState gran = null;
+            for (int i = 0; i < sim.Buildings.Count; i++)
+                if (sim.Buildings[i].Faction == Faction.Player && sim.Buildings[i].Kind == BuildingKind.Granary) { gran = sim.Buildings[i]; break; }
+            Assert.IsNotNull(gran);
+            float rate1 = sim.PlayerGoldPerSec;
+            Assert.IsTrue(sim.TryUpgradeBuilding(gran.Coord, out int c2));
+            Assert.AreEqual(75, c2);
+            Assert.AreEqual(2, gran.StarLevel);
+            Assert.Greater(sim.PlayerGoldPerSec, rate1 + 0.5f, "2★ 粮仓产金速率必须显著高于 1★");
+
+            // 3. 验证 6 大兵种原型映射与循环克制三角（骑兵>弓谋>步重>骑兵）
+            Assert.AreEqual(TroopArchetype.Infantry, BattleSim.ResolveTroopArchetype(0, UnitKind.ShuSpear));
+            Assert.AreEqual(TroopArchetype.Archer,   BattleSim.ResolveTroopArchetype(2, UnitKind.ShuArcher));
+            Assert.AreEqual(TroopArchetype.Cavalry,  BattleSim.ResolveTroopArchetype(5, UnitKind.ShuZhaoYun));
+            Assert.AreEqual(TroopArchetype.Heavy,    BattleSim.ResolveTroopArchetype(4, UnitKind.ShuGuanYu));
+            Assert.AreEqual(TroopArchetype.Mage,     BattleSim.ResolveTroopArchetype(15, UnitKind.ShuArcher));
+            Assert.AreEqual(TroopArchetype.Warlord,  BattleSim.ResolveTroopArchetype(22, UnitKind.WeiBoss));
+            Assert.Greater(BattleSim.CounterMultiplier(TroopArchetype.Cavalry, TroopArchetype.Archer), 1.2f);
+            Assert.Greater(BattleSim.CounterMultiplier(TroopArchetype.Infantry, TroopArchetype.Cavalry), 1.2f);
+            Assert.Greater(BattleSim.CounterMultiplier(TroopArchetype.Archer, TroopArchetype.Infantry), 1.15f);
         }
 
         [Test]

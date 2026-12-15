@@ -72,17 +72,16 @@ namespace SanGuo.Tests
         }
 
         [Test]
-        public void BattleSim_StratagemTriggersAtTwoMinutes_AndAppliesAllViaAd()
+        public void BattleSim_NoRoguelikePauseModal_TriggersSeamlessSupplySurgeAtTwoMinutes()
         {
             var sim = new BattleSim(GameDefs.Stages[0], new PlayerProgress(), 202);
-            for (int i = 0; i < 650 && !sim.IsPausedForStratagem && !sim.IsFinished; i++)
+            for (int i = 0; i < 650 && !sim.IsFinished; i++)
+            {
                 sim.Step(0.1f);
-
-            Assert.IsTrue(sim.IsPausedForStratagem,
-                $"2:00 stratagem 3-pick must trigger (elapsed={sim.ElapsedTime:F1}, fin={sim.IsFinished}, pBld={sim.PlayerBuildingCount})");
-            Assert.AreEqual(3, sim.PendingStratagems.Count);
-            Assert.IsTrue(sim.ChooseStratagem(0, takeAllViaAd: true));
-            Assert.IsFalse(sim.IsPausedForStratagem);
+                Assert.IsFalse(sim.IsPausedForStratagem, "Real-time hex battle must NEVER interrupt flow with a roguelike pause modal!");
+            }
+            Assert.IsTrue(sim.IsSupplySurgeActive,
+                $"2:00 seamless supply surge must activate without pausing (elapsed={sim.ElapsedTime:F1}, fin={sim.IsFinished})");
         }
 
         [Test]

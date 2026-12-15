@@ -35,6 +35,7 @@ namespace SanGuo.Game
         sealed class HexTileNodeUi
         {
             public Image Bg;
+            public Image Icon;
             public Text Label;
             public Button Btn;
             public int TileIndex;
@@ -144,21 +145,28 @@ namespace SanGuo.Game
                 {
                     ui.Bg.sprite = GetUiSprite("ui_btn_hud_circle");
                     ui.Bg.color = isSealTile ? new Color(1.00f, 0.86f, 0.28f, 1f)
-                                : tile.Kind == TerritoryTileKind.MysteryVault ? new Color(0.98f, 0.74f, 0.24f, 1f)
-                                : tile.Kind == TerritoryTileKind.GoldVein     ? new Color(0.24f, 0.86f, 0.60f, 1f)
-                                : tile.Kind == TerritoryTileKind.RunePavilion ? new Color(0.30f, 0.74f, 0.98f, 1f)
-                                : new Color(0.24f, 0.78f, 0.56f, 1f);
-                    ui.Label.text = isSealTile ? "玺"
-                                  : tile.Kind == TerritoryTileKind.MysteryVault ? "秘"
-                                  : tile.Kind == TerritoryTileKind.GoldVein     ? "矿"
-                                  : tile.Kind == TerritoryTileKind.RunePavilion ? "攻" : "守";
-                    ui.Label.color = Color.white;
+                                : tile.Kind == TerritoryTileKind.MysteryVault ? new Color(0.96f, 0.74f, 0.24f, 1f)
+                                : tile.Kind == TerritoryTileKind.GoldVein     ? new Color(0.28f, 0.82f, 0.56f, 1f)
+                                : tile.Kind == TerritoryTileKind.RunePavilion ? new Color(0.32f, 0.72f, 0.96f, 1f)
+                                : new Color(0.28f, 0.76f, 0.54f, 1f);
+                    // 1:1 呼应《占城大师》cn1_80 实景领地岛：已光复格直接点亮微缩实体建筑图标（粮仓/连弩营/箭楼/金宝箱/玉玺）！
+                    if (ui.Icon != null)
+                    {
+                        ui.Icon.gameObject.SetActive(true);
+                        ui.Icon.sprite = isSealTile ? GetUiSprite("icon_artifact_seal")
+                                       : tile.Kind == TerritoryTileKind.MysteryVault ? GetUiSprite("icon_chest_gold")
+                                       : tile.Kind == TerritoryTileKind.GoldVein     ? GetArtSprite("Art/Buildings/bld_granary")
+                                       : tile.Kind == TerritoryTileKind.RunePavilion ? GetArtSprite("Art/Buildings/bld_bar_archer")
+                                       : GetArtSprite("Art/Buildings/bld_tower_pagoda");
+                    }
+                    ui.Label.text = "";
                     ui.Btn.interactable = false;
                 }
                 else if (isNext)
                 {
                     ui.Bg.sprite = GetUiSprite("ui_btn_gold");
                     ui.Bg.color = Color.white;
+                    if (ui.Icon != null) ui.Icon.gameObject.SetActive(false);
                     ui.Label.text = "拓";
                     ui.Label.color = Color.white;
                     ui.Btn.interactable = true;
@@ -166,9 +174,14 @@ namespace SanGuo.Game
                 else
                 {
                     ui.Bg.sprite = GetUiSprite("ui_btn_hud_circle");
-                    ui.Bg.color = isSealTile ? new Color(0.84f, 0.62f, 0.22f, 0.98f) : new Color(0.28f, 0.38f, 0.40f, 0.90f);
-                    ui.Label.text = isSealTile ? "玉玺" : (i + 1).ToString();
-                    ui.Label.color = isSealTile ? ColGoldTrim : new Color(0.82f, 0.88f, 0.88f, 0.88f);
+                    ui.Bg.color = isSealTile ? new Color(0.84f, 0.62f, 0.22f, 0.98f) : new Color(0.26f, 0.36f, 0.38f, 0.90f);
+                    if (ui.Icon != null)
+                    {
+                        ui.Icon.gameObject.SetActive(isSealTile);
+                        if (isSealTile) ui.Icon.sprite = GetUiSprite("icon_artifact_seal");
+                    }
+                    ui.Label.text = isSealTile ? "" : (i + 1).ToString();
+                    ui.Label.color = new Color(0.82f, 0.88f, 0.88f, 0.88f);
                     ui.Btn.interactable = false;
                 }
             }
@@ -363,7 +376,7 @@ namespace SanGuo.Game
             hexBgImg.color = new Color(0.82f, 0.96f, 0.92f, 0.42f);
             hexBgImg.raycastTarget = false;
 
-            var legend = MakeText("Legend", mapPanel, "矿·金矿   攻·兵法   守·烽火   秘·奇遇   玉玺·36格赠传奇宝物", _boldFont, 18, new Color(0.94f, 0.96f, 0.90f, 0.94f), TextAnchor.MiddleCenter);
+            var legend = MakeText("Legend", mapPanel, "粮仓·金矿   弩营·兵法   箭楼·烽火   宝箱·奇遇   玉玺·36格赠传奇", _boldFont, 18, new Color(0.94f, 0.96f, 0.90f, 0.94f), TextAnchor.MiddleCenter);
             legend.rectTransform.anchorMin = new Vector2(0, 1); legend.rectTransform.anchorMax = new Vector2(1, 1); legend.rectTransform.pivot = new Vector2(0.5f, 1);
             legend.rectTransform.anchoredPosition = new Vector2(0, -16); legend.rectTransform.sizeDelta = new Vector2(-24, 30);
             AddShadowOutline(legend.gameObject, new Color(0.03f, 0.06f, 0.06f, 0.92f));
@@ -415,11 +428,19 @@ namespace SanGuo.Game
                 nodeRt.gameObject.AddComponent<UiButtonPressFeel>();
                 btn.onClick.AddListener(() => OnUnlockTerritoryV10?.Invoke());
 
+                var icoGo = new GameObject("MiniBld");
+                icoGo.transform.SetParent(nodeRt, false);
+                StretchFull(icoGo.AddComponent<RectTransform>(), 8f);
+                var icoImg = icoGo.AddComponent<Image>();
+                icoImg.preserveAspect = true;
+                icoImg.raycastTarget = false;
+                icoGo.SetActive(false);
+
                 var lbl = MakeText("L", nodeRt, (i + 1).ToString(), _heavyFont, 20, ColCreamText, TextAnchor.MiddleCenter);
                 StretchFull(lbl.rectTransform);
                 AddShadowOutline(lbl.gameObject, new Color(0.04f, 0.04f, 0.04f, 0.94f));
 
-                _tv10HexNodes.Add(new HexTileNodeUi { Bg = img, Label = lbl, Btn = btn, TileIndex = idx });
+                _tv10HexNodes.Add(new HexTileNodeUi { Bg = img, Icon = icoImg, Label = lbl, Btn = btn, TileIndex = idx });
             }
 
             // 底部下一格详情 & 拓土/王城扩建行动卡

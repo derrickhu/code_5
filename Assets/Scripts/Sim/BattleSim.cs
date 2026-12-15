@@ -215,6 +215,7 @@ namespace SanGuo.Sim
         public int ShuSynergyCount { get; private set; }
         public int RangedSynergyCount { get; private set; }
         public bool IsLegendaryWaveActive { get; private set; }
+        public bool IsSupplySurgeActive { get; private set; }
         public bool IsFeverClimax { get; private set; }
         public UnitKind MvpUnitKind { get; private set; } = UnitKind.ShuSpear;
         public int MvpCardId { get; private set; } = 0;
@@ -415,15 +416,23 @@ namespace SanGuo.Sim
                 }
             }
 
-            // 2. 前·中·后期三段节奏拐点：
-            //    - 2:00 军师急报（三选一锦囊）
-            //    - 1:25 传奇名将降临（对标 Hex Warriors LEGENDARY CARDS ARRIVE! 非阻塞横幅 + 神营传奇暴率翻倍）
-            //    - 1:00 最后一分钟「决战狂潮」（双边军饷+40% / 出兵+30%）+ 第二轮军师急报
-            if (_stratagemWavesTriggered == 0 && RemainingTime <= 120f)
+            // 2. 1:1 对标《占城大师》/ Hex Warriors 零弹窗纯实时节奏拐点（彻底取消粗糙割裂的局内三选一暂停弹窗！）：
+            //    - 2:00 军饷补给潮（无暂停即时双方 +40 金 + 前线刷出高阶精锐营格，自然推高局内节奏）
+            //    - 1:25 传奇名将降临（非阻塞斜切横幅 + 神营传奇暴率翻倍）
+            //    - 1:00 最后一分钟「决战狂潮」（双边军饷+40% / 出兵+30%）
+            if (!IsSupplySurgeActive && RemainingTime <= 120f)
             {
-                _stratagemWavesTriggered = 1;
-                TriggerStratagemChoice();
-                if (!IsLivePeerPvp) return;
+                IsSupplySurgeActive = true;
+                PlayerGold += 40f;
+                EnemyGold += 40f;
+                BoostFrontlineOfferToElite();
+                Events.Add(new SimEvent
+                {
+                    Kind = SimEventKind.StratagemApplied,
+                    Faction = Faction.Player,
+                    Value = 40,
+                    Label = "★ 军饷补给潮 · 双方+40金 · 前线刷出精锐营！"
+                });
             }
             if (!IsLegendaryWaveActive && RemainingTime <= 85f)
             {
@@ -447,12 +456,6 @@ namespace SanGuo.Sim
                     Faction = Faction.Player,
                     Label = "决战狂潮 · 军饷+40% · 产兵+30%！"
                 });
-            }
-            if (_stratagemWavesTriggered == 1 && RemainingTime <= 60f)
-            {
-                _stratagemWavesTriggered = 2;
-                TriggerStratagemChoice();
-                if (!IsLivePeerPvp) return;
             }
 
             // 3. 地块闪光衰减
@@ -508,6 +511,9 @@ namespace SanGuo.Sim
                     break;
                 case "merge":
                     TryMergeBarracksInternal(MirrorCoord(new HexCoord(act.q, act.r)), MirrorCoord(new HexCoord(act.q2, act.r2)), Faction.Enemy, false);
+                    break;
+                case "upgrade":
+                    TryUpgradeBuildingInternal(MirrorCoord(new HexCoord(act.q, act.r)), Faction.Enemy, false, out _);
                     break;
                 case "ultimate":
                     TryCastEnemyUltimate();
@@ -627,9 +633,9 @@ namespace SanGuo.Sim
             if (b1.Faction != faction || b2.Faction != faction) return false;
             if (b1.Kind != BuildingKind.Barracks || b2.Kind != BuildingKind.Barracks) return false;
             bool sameCard = (b1.CardId >= 0 && b2.CardId >= 0) ? (b1.CardId == b2.CardId) : (b1.SpawnUnit == b2.SpawnUnit);
-            Rarity b1Rarity = b1.CardId >= 0 ? MasterCatalog.GetCard(b1.CardId).Rarity : GameDefs.Units[b1.SpawnUnit].Rarity;
+            // 任意品质相邻双营均支持 1★→2★ 与 2★→3★ 免费合营升星（既升阶又腾地，彻底释放兵营成长乐趣！）
             bool canMerge2 = b1.StarLevel == 1 && b2.StarLevel == 1 && sameCard;
-            bool canMerge3 = b1.StarLevel == 2 && b2.StarLevel == 2 && sameCard && b1Rarity >= Rarity.Epic;
+            bool canMerge3 = b1.StarLevel == 2 && b2.StarLevel == 2 && sameCard;
             if (!canMerge2 && !canMerge3) return false;
 
             int nextStar = canMerge3 ? 3 : 2;
@@ -637,9 +643,9 @@ namespace SanGuo.Sim
             c2.Building = null;
 
             b1.StarLevel = nextStar;
-            b1.MaxHp *= canMerge3 ? 1.55f : 1.85f;
+            b1.MaxHp *= canMerge3 ? 1.50f : 1.70f;
             b1.Hp = b1.MaxHp;
-            b1.ActionInterval *= canMerge3 ? 0.84f : 0.82f;
+            b1.ActionInterval *= canMerge3 ? 0.85f : 0.84f;
             b1.ActionTimer = b1.ActionInterval * 0.72f;
             b1.SpawnAnim = 1.0f;
 
@@ -929,6 +935,21 @@ namespace SanGuo.Sim
             return found ? best : default;
         }
 
+        void BoostFrontlineOfferToElite()
+        {
+            HexCell bestP = null, bestE = null;
+            foreach (var c in Grid.Values)
+            {
+                if (c.Kind != TileKind.Land || c.Building != null) continue;
+                if (c.Owner == Faction.Player && c.PlayerOffer != SlotOfferKind.None && c.PlayerOffer != SlotOfferKind.Granary50 && c.PlayerOffer != SlotOfferKind.Barracks250)
+                    if (bestP == null || c.Coord.R > bestP.Coord.R) bestP = c;
+                if (c.Owner == Faction.Enemy && c.EnemyOffer != SlotOfferKind.None && c.EnemyOffer != SlotOfferKind.Granary50 && c.EnemyOffer != SlotOfferKind.Barracks250)
+                    if (bestE == null || c.Coord.R < bestE.Coord.R) bestE = c;
+            }
+            if (bestP != null) bestP.PlayerOffer = SlotOfferKind.Barracks100;
+            if (bestE != null) bestE.EnemyOffer = SlotOfferKind.Barracks100;
+        }
+
         void BoostFrontlineOfferToLegendary()
         {
             HexCell best = null;
@@ -1141,7 +1162,9 @@ namespace SanGuo.Sim
                 if (b.Kind == BuildingKind.Granary)
                 {
                     b.ActionTimer -= b.ActionInterval;
-                    int payout = GameDefs.GranaryBasePayout + (b.Faction == Faction.Player ? Progress.GetGranaryBonusPayout() : 0);
+                    int basePay = GameDefs.GranaryBasePayout + (b.Faction == Faction.Player ? Progress.GetGranaryBonusPayout() : 0);
+                    float starPayMult = b.StarLevel >= 3 ? 2.35f : (b.StarLevel >= 2 ? 1.60f : 1.0f);
+                    int payout = (int)Math.Round(basePay * starPayMult);
                     if (b.Faction == Faction.Player) PlayerGold += payout;
                     else EnemyGold += payout;
                     b.Coord.ToWorldXZ(out float bx, out float bz);
@@ -1212,7 +1235,7 @@ namespace SanGuo.Sim
             bool useCard = b.Faction == Faction.Player && b.CardId >= 0 && b.CardId < MasterCatalog.Cards.Length && !MasterCatalog.Cards[b.CardId].IsGranary && !MasterCatalog.Cards[b.CardId].IsTower;
             CardDefV10 cdef = useCard ? MasterCatalog.Cards[b.CardId] : null;
             b.Coord.ToWorldXZ(out float bx, out float bz);
-            float starMult = b.StarLevel >= 2 ? 1.85f : 1.0f;
+            float starMult = b.StarLevel >= 3 ? 2.55f : (b.StarLevel >= 2 ? 1.72f : 1.0f);
             float cardMult = b.Faction == Faction.Player
                 ? (useCard ? (1f + (Progress.GetOwnedCard(b.CardId).Level - 1) * 0.045f) : Progress.GetUnitLevelMult(b.SpawnUnit))
                 : 1f;
@@ -1950,7 +1973,7 @@ namespace SanGuo.Sim
                 }
             }
 
-            // 3. 扫描玩家可 2 合 1（1★→2★）与无双合营（2★史诗/传奇→3★）的相邻同卡兵营对
+            // 3. 扫描玩家可 2 合 1（1★→2★ 与 2★→3★ 全品质支持免费合营升星）的相邻同卡兵营对
             MergePairs.Clear();
             var used = new HashSet<int>();
             for (int i = 0; i < Buildings.Count; i++)
@@ -1958,8 +1981,6 @@ namespace SanGuo.Sim
                 var a = Buildings[i];
                 if (a.Faction != Faction.Player || a.Kind != BuildingKind.Barracks || a.StarLevel > 2 || used.Contains(a.Id))
                     continue;
-                Rarity aRar = a.CardId >= 0 ? MasterCatalog.GetCard(a.CardId).Rarity : GameDefs.Units[a.SpawnUnit].Rarity;
-                if (a.StarLevel == 2 && aRar < Rarity.Epic) continue;
                 for (int d = 0; d < 6; d++)
                 {
                     if (!Grid.TryGetValue(a.Coord.Neighbor(d), out var nb) || nb.Building == null) continue;
@@ -1997,17 +2018,26 @@ namespace SanGuo.Sim
                 if (c.Owner == Faction.Player) pt++;
                 else if (c.Owner == Faction.Enemy) et++;
             }
+            float pGranaryEquiv = 0f, eGranaryEquiv = 0f;
             foreach (var b in Buildings)
             {
                 if (b.Faction == Faction.Player)
                 {
                     pb++;
-                    if (b.Kind == BuildingKind.Granary) pg++;
+                    if (b.Kind == BuildingKind.Granary)
+                    {
+                        pg++;
+                        pGranaryEquiv += b.StarLevel >= 3 ? 2.35f : (b.StarLevel >= 2 ? 1.60f : 1.0f);
+                    }
                 }
                 else if (b.Faction == Faction.Enemy)
                 {
                     eb++;
-                    if (b.Kind == BuildingKind.Granary) eg++;
+                    if (b.Kind == BuildingKind.Granary)
+                    {
+                        eg++;
+                        eGranaryEquiv += b.StarLevel >= 3 ? 2.35f : (b.StarLevel >= 2 ? 1.60f : 1.0f);
+                    }
                 }
             }
             PlayerTileCount = pt;
@@ -2020,8 +2050,8 @@ namespace SanGuo.Sim
             float feverMult = IsFeverClimax ? 1.40f : 1.0f;
             float pGranaryRate = (GameDefs.GranaryBasePayout + Progress.GetGranaryBonusPayout()) / GameDefs.GranaryCycleSec;
             float eGranaryRate = GameDefs.GranaryBasePayout / GameDefs.GranaryCycleSec;
-            PlayerGoldPerSec = (GameDefs.BasePassiveGoldPerSec + pg * pGranaryRate) * feverMult;
-            EnemyGoldPerSec = (GameDefs.BasePassiveGoldPerSec + eg * eGranaryRate) * feverMult;
+            PlayerGoldPerSec = (GameDefs.BasePassiveGoldPerSec + pGranaryEquiv * pGranaryRate) * feverMult;
+            EnemyGoldPerSec = (GameDefs.BasePassiveGoldPerSec + eGranaryEquiv * eGranaryRate) * feverMult;
         }
 
         public void ResolveByScoreNow()

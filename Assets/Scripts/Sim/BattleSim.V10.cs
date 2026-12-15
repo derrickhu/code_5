@@ -11,6 +11,16 @@ namespace SanGuo.Sim
     /// 4. 3★ 无双霸主合营 + 拆迁返 50% 军饷 + 盲盒防非酋保底；
     /// 5. 6 大中立战略据点 + 6 大城主 Boss 机制（3×3 真实克制计算）+ 演武场双曲正切公平封印。
     /// </summary>
+    public enum TroopArchetype
+    {
+        Infantry = 0, // 步兵枪盾营（克骑兵 +25%）
+        Archer   = 1, // 神射连弩营（克步兵/重甲 +20%）
+        Cavalry  = 2, // 战马铁骑厩（克弓箭/谋士 +25%）
+        Heavy    = 3, // 虎将武圣殿（高血破城重斩）
+        Mage     = 4, // 奇门谋士坛（克步兵/重甲 +20% + 灼烧/窃怒）
+        Warlord  = 5, // 无双霸主殿（全能传奇主帅）
+    }
+
     public sealed partial class BattleSim
     {
         public CampaignStageDef CampaignStage { get; private set; }
@@ -207,14 +217,139 @@ namespace SanGuo.Sim
             return targetTier == Rarity.Legendary ? 5 : targetTier == Rarity.Epic ? 4 : targetTier == Rarity.Rare ? 2 : 0;
         }
 
-        /// <summary>3 种防御塔真实差异化攻击：连弩箭塔(高速点射) / 投石霹雳台(火焰范围溅射+灼烧) / 八卦雷塔(3连环闪电链+减速)！</summary>
+        /// <summary>将全部 24 卡 + 敌军兵种精准映射至 6 大建筑外观与兵种克制原型（彻底消除千营一面！）。</summary>
+        public static TroopArchetype ResolveTroopArchetype(int cardId, UnitKind fallbackKind)
+        {
+            switch (cardId)
+            {
+                case 0: case 1: case 6: case 12: case 18: return TroopArchetype.Infantry;
+                case 2: case 7: case 13:                   return TroopArchetype.Archer;
+                case 5: case 9: case 14: case 19:          return TroopArchetype.Cavalry;
+                case 3: case 4: case 8:                    return TroopArchetype.Heavy;
+                case 10: case 15: case 20: case 21:        return TroopArchetype.Mage;
+                case 22:                                   return TroopArchetype.Warlord;
+            }
+            switch (fallbackKind)
+            {
+                case UnitKind.ShuArcher: case UnitKind.WeiArcher:   return TroopArchetype.Archer;
+                case UnitKind.ShuZhaoYun: case UnitKind.WeiCavalry: return TroopArchetype.Cavalry;
+                case UnitKind.ShuGuanYu: case UnitKind.WeiBoss:     return TroopArchetype.Heavy;
+                default:                                            return TroopArchetype.Infantry;
+            }
+        }
+
+        public static string ArchetypeShortName(TroopArchetype a)
+        {
+            switch (a)
+            {
+                case TroopArchetype.Archer:  return "弓弩";
+                case TroopArchetype.Cavalry: return "铁骑";
+                case TroopArchetype.Heavy:   return "重甲";
+                case TroopArchetype.Mage:    return "谋士";
+                case TroopArchetype.Warlord: return "无双";
+                default:                     return "步盾";
+            }
+        }
+
+        /// <summary>真实兵种循环克制（对标 Hex Warriors）：骑兵克远程(+25%) · 步枪克骑兵(+25%) · 弓谋克步重(+20%)！</summary>
+        public static float CounterMultiplier(TroopArchetype atk, TroopArchetype def)
+        {
+            if (atk == TroopArchetype.Cavalry && (def == TroopArchetype.Archer || def == TroopArchetype.Mage)) return 1.25f;
+            if (atk == TroopArchetype.Infantry && def == TroopArchetype.Cavalry) return 1.25f;
+            if ((atk == TroopArchetype.Archer || atk == TroopArchetype.Mage) && (def == TroopArchetype.Infantry || def == TroopArchetype.Heavy)) return 1.20f;
+            return 1.0f;
+        }
+
+        /// <summary>单座建筑原地花费军饷升星（1★→2★ / 2★→3★），与免费相邻 2合1 形成双轨策略成长！</summary>
+        public int GetBuildingUpgradeCost(BuildingState b)
+        {
+            if (b == null || b.Kind == BuildingKind.Citadel || b.StarLevel >= 3) return 0;
+            bool isEcoOrDef = b.Kind == BuildingKind.Granary || b.Kind == BuildingKind.Tower;
+            return b.StarLevel == 1 ? (isEcoOrDef ? 75 : 80) : (isEcoOrDef ? 150 : 160);
+        }
+
+        public bool TryUpgradeBuilding(HexCoord coord, out int costGold) =>
+            TryUpgradeBuildingInternal(coord, Faction.Player, true, out costGold);
+
+        bool TryUpgradeBuildingInternal(HexCoord coord, Faction faction, bool recordOutbound, out int costGold)
+        {
+            costGold = 0;
+            if (IsFinished) return false;
+            if (!Grid.TryGetValue(coord, out var cell) || cell.Building == null) return false;
+            var b = cell.Building;
+            if (b.Faction != faction || b.Kind == BuildingKind.Citadel || b.StarLevel >= 3) return false;
+
+            costGold = GetBuildingUpgradeCost(b);
+            if (costGold <= 0) return false;
+            float gold = faction == Faction.Player ? PlayerGold : EnemyGold;
+            if (gold < costGold) return false;
+
+            if (faction == Faction.Player) PlayerGold -= costGold;
+            else EnemyGold -= costGold;
+
+            int nextStar = b.StarLevel + 1;
+            b.StarLevel = nextStar;
+            b.MaxHp *= nextStar >= 3 ? 1.50f : 1.70f;
+            b.Hp = b.MaxHp;
+            if (b.Kind == BuildingKind.Barracks)
+            {
+                b.ActionInterval *= nextStar >= 3 ? 0.85f : 0.84f;
+                b.ActionTimer = b.ActionInterval * 0.72f;
+                if (faction == Faction.Player || _enemySpawnPaceGuard <= 0f)
+                {
+                    SpawnUnitFromBuilding(b);
+                    if (faction == Faction.Enemy) _enemySpawnPaceGuard = 0.56f;
+                }
+            }
+            else if (b.Kind == BuildingKind.Tower)
+            {
+                b.ActionInterval *= nextStar >= 3 ? 0.85f : 0.82f;
+            }
+            b.SpawnAnim = 1.0f;
+
+            if (faction == Faction.Player)
+            {
+                MergeCountInMatch++;
+                UltimateCharge = Math.Min(100f, UltimateCharge + 10f);
+                if (recordOutbound) RecordLocalAction("upgrade", coord.Q, coord.R);
+            }
+            else
+            {
+                EnemyUltimateCharge = Math.Min(100f, EnemyUltimateCharge + 10f);
+            }
+
+            coord.ToWorldXZ(out float px, out float pz);
+            string bName = b.Kind == BuildingKind.Granary ? "屯田粮仓"
+                         : b.Kind == BuildingKind.Tower ? (b.CardId >= 0 ? MasterCatalog.GetCard(b.CardId).Name : "连弩箭塔")
+                         : (b.CardId >= 0 ? MasterCatalog.GetCard(b.CardId).Name + "营" : GameDefs.Units[b.SpawnUnit].Name + "营");
+            Events.Add(new SimEvent
+            {
+                Kind = SimEventKind.Merged2Star,
+                Faction = faction,
+                X = px, Z = pz,
+                TargetX = px, TargetZ = pz,
+                Rarity = nextStar >= 3 ? Rarity.Legendary : Rarity.Epic,
+                UnitKind = b.SpawnUnit,
+                BuildingKind = b.Kind,
+                StarLevel = nextStar,
+                CardId = b.CardId,
+                Value = costGold,
+                Label = $"{nextStar}★ {bName}升阶!"
+            });
+            RecomputeWallsAndFrontiers();
+            RecountTerritory();
+            return true;
+        }
+
+        /// <summary>3 种防御塔真实差异化攻击：连弩箭塔(高速点射) / 投石霹雳台(火焰范围溅射+灼烧) / 八卦雷塔(3连环闪电链+减速)！支持 1★/2★/3★ 阶跃！</summary>
         void FireTowerAttackV10(BuildingState b, float bx, float bz, UnitState target)
         {
             float lvlMult = b.Faction == Faction.Player
                 ? (b.CardId >= 0 ? (1f + (Progress.GetOwnedCard(b.CardId).Level - 1) * 0.045f) : Progress.GetTowerLevelMult())
                 : 1f;
+            float starDmgMult = b.StarLevel >= 3 ? 2.25f : (b.StarLevel >= 2 ? 1.55f : 1.0f);
             float baseAtk = (b.Faction == Faction.Player && b.CardId >= 0) ? MasterCatalog.GetCard(b.CardId).BaseAtk : 30f;
-            float dmg = baseAtk * (b.Faction == Faction.Player ? Progress.TerritoryAtkMultiplier * lvlMult * PlayerDmgBuff : Stage.EnemyStatMult * EnemyDmgBuff);
+            float dmg = baseAtk * starDmgMult * (b.Faction == Faction.Player ? Progress.TerritoryAtkMultiplier * lvlMult * PlayerDmgBuff : Stage.EnemyStatMult * EnemyDmgBuff);
 
             if (b.Faction == Faction.Player && b.CardId == 17)
             {
@@ -573,12 +708,6 @@ namespace SanGuo.Sim
 
         void ApplyV10UnitModifiersOnSpawn(BuildingState b, UnitState u)
         {
-            if (b.StarLevel >= 3)
-            {
-                u.MaxHp *= 1.55f;
-                u.Hp = u.MaxHp;
-                u.Attack *= 1.55f;
-            }
             if (b.Faction != Faction.Player) return;
 
             int cid = b.CardId >= 0 ? b.CardId : ResolveCardIdForPlayerUnit(b.SpawnUnit);
@@ -639,7 +768,9 @@ namespace SanGuo.Sim
         void MaybeTriggerExtraUnitSpawnV10(BuildingState b, UnitState first)
         {
             if (b.Faction != Faction.Player || Units.Count > 90) return;
-            float prob = PlayerSynergy.ExtraUnitProb + StatAggregator.GetCardRuneValue(Progress, first.CardId, RuneEffectKind.ExtraSpawnChance);
+            float prob = PlayerSynergy.ExtraUnitProb
+                       + StatAggregator.GetCardRuneValue(Progress, first.CardId, RuneEffectKind.ExtraSpawnChance)
+                       + (b.StarLevel >= 3 ? 0.30f : 0f);
             var cdef = MasterCatalog.GetCard(first.CardId);
             bool extra = cdef.SpawnCount >= 2 || (prob > 0.01f && _rng.NextDouble() < prob);
             if (!extra) return;
@@ -674,6 +805,11 @@ namespace SanGuo.Sim
 
         void ApplyV10CombatDamageToUnit(UnitState attacker, UnitState defender, ref float dmg)
         {
+            // 0. 真实兵种循环克制（骑兵克弓谋 +25% · 步枪克骑兵 +25% · 弓谋克步重 +20%）
+            var atkArch = ResolveTroopArchetype(attacker.CardId, attacker.Kind);
+            var defArch = ResolveTroopArchetype(defender.CardId, defender.Kind);
+            dmg *= CounterMultiplier(atkArch, defArch);
+
             // 1. 暴击计算
             bool isCrit = attacker.CritChancePct > 0.01f && _rng.NextDouble() < attacker.CritChancePct;
             if (isCrit) dmg *= 1.65f;

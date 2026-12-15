@@ -889,7 +889,32 @@ namespace SanGuo.Game
                 RefreshLobbyUi();
             };
 
-            // ==================== 7. 局内操作 / 拆迁 / 锦囊重抽 / 当日倍速 / 战败破壁 ====================
+            // ==================== 7. 局内操作 / 升星 / 拆迁 / 当日倍速 / 战败破壁 ====================
+            _hud.OnUpgradeBuilding += coord =>
+            {
+                if (_sim == null || !_sim.Grid.TryGetValue(coord, out var cell) || cell.Building == null) return;
+                int need = _sim.GetBuildingUpgradeCost(cell.Building);
+                if (need <= 0)
+                {
+                    _hud.ShowToastBanner("该建筑已达 3★ 满阶！");
+                    return;
+                }
+                if (_sim.TryUpgradeBuilding(coord, out int spent))
+                {
+                    _hud.SpawnGoldPurseDelta(-spent);
+                    _hud.ShowBuildingInspector(cell.Building, _progress, _sim);
+                    FlushSimEvents();
+                }
+                else
+                {
+                    _audio.Play("sfx_click", 0.5f);
+                    PlatformService.VibrateLight();
+                    int diff = Mathf.Max(1, need - Mathf.FloorToInt(_sim.PlayerGold));
+                    coord.ToWorldXZ(out float bx, out float bz);
+                    _hud.SpawnFloatText(new Vector3(bx, 1.0f, bz), $"升星差 {diff} 金", new Color(1f, 0.46f, 0.36f, 1f), 25);
+                }
+            };
+
             _hud.OnDemolishBuilding += coord =>
             {
                 if (_sim != null && _sim.TryDemolishBuilding(coord, out int refund))
@@ -1342,7 +1367,7 @@ namespace SanGuo.Game
                         {
                             _board.TriggerHexTapRipple(coord, 0.55f);
                             _audio.Play("sfx_click", 0.6f);
-                            _hud.ShowBuildingInspector(cell.Building, _progress);
+                            _hud.ShowBuildingInspector(cell.Building, _progress, _sim);
                         }
                         else if (cell.PlayerOffer != SlotOfferKind.None)
                         {
@@ -1420,9 +1445,10 @@ namespace SanGuo.Game
                         {
                             _audio.PlayMergeStar(ev.StarLevel);
                             PlatformService.VibrateMedium();
-                            string mergeBanner = ev.StarLevel >= 3
-                                ? $"★ 无双觉醒！{ev.Label} 暴击破阵 · 腾出1格！"
-                                : $"★ 合营升星！{ev.Label} 攻血暴涨 · 腾出1格！";
+                            bool isDirectGoldUpgrade = ev.Value > 0;
+                            string mergeBanner = isDirectGoldUpgrade
+                                ? (ev.StarLevel >= 3 ? $"★ 无双满阶！{ev.Label} 攻血暴涨！" : $"★ 原地升阶！{ev.Label} 攻血暴涨！")
+                                : (ev.StarLevel >= 3 ? $"★ 无双觉醒！{ev.Label} 暴击破阵 · 腾出1格！" : $"★ 合营升星！{ev.Label} 攻血暴涨 · 腾出1格！");
                             _hud.ShowToastBanner(mergeBanner);
                             _hud.SpawnCardRevealPopup(new Vector3(ev.X, 0.7f, ev.Z), ev.UnitKind, Rarity.Legendary, ev.StarLevel, ev.CardId);
                         }
@@ -1584,15 +1610,15 @@ namespace SanGuo.Game
             richSess.Progress.OwnedCards[4].Level = 8; // 关羽 Lv.8（前2符文解锁）
             richSess.Progress.OwnedCards[4].RuneLevels[0] = 3;
             richSess.Progress.OwnedCards[4].RuneLevels[1] = 2;
-            // 编入多元 24 卡混编阵容（含投石霹雳台 + 吕布/周瑜/貂蝉/典韦/关羽/赵云）验证真上场与 3D 战场质感！
+            // 编入 6 大兵种原型完整阵容（步盾/连弩/铁骑/重甲/谋士/无双 + 粮仓 + 投石台），直观验真六边形沙盘千营各异的立体辨识度！
             richSess.Progress.ActiveDeck.CardIds[0] = 11; // 屯田粮仓
-            richSess.Progress.ActiveDeck.CardIds[1] = 17; // 投石霹雳台
-            richSess.Progress.ActiveDeck.CardIds[2] = 4;  // 关羽
-            richSess.Progress.ActiveDeck.CardIds[3] = 5;  // 赵云
-            richSess.Progress.ActiveDeck.CardIds[4] = 9;  // 典韦
-            richSess.Progress.ActiveDeck.CardIds[5] = 15; // 周瑜
-            richSess.Progress.ActiveDeck.CardIds[6] = 20; // 貂蝉
-            richSess.Progress.ActiveDeck.CardIds[7] = 22; // 吕布
+            richSess.Progress.ActiveDeck.CardIds[1] = 17; // 霹雳投石台
+            richSess.Progress.ActiveDeck.CardIds[2] = 0;  // 蜀汉枪兵（步兵营）
+            richSess.Progress.ActiveDeck.CardIds[3] = 2;  // 诸葛连弩（神射靶场营）
+            richSess.Progress.ActiveDeck.CardIds[4] = 5;  // 常山赵云（战马铁骑厩）
+            richSess.Progress.ActiveDeck.CardIds[5] = 4;  // 武圣关羽（虎将武圣殿）
+            richSess.Progress.ActiveDeck.CardIds[6] = 15; // 周瑜（奇门谋士坛）
+            richSess.Progress.ActiveDeck.CardIds[7] = 22; // 飞将吕布（无双霸主殿）
             richSess.CommitMutation(MutationFlags.All);
 
             _session = richSess;
@@ -1663,22 +1689,35 @@ namespace SanGuo.Game
             yield return CaptureFrame(Path.Combine(outDir, "12_profile_hub.png"));
             _hud.HideProfileModal();
 
-            // 4. 局内实拍（战役 Boss 关 + 中立据点 + 360° 生产环 + 合营 2★ + 建筑视察拆迁栏）
+            // 4. 局内实拍（战役 Boss 关 + 6 大兵种差异化建筑 + 2★/3★ 鎏金台基战旗 + 零弹窗实时流！）
             var bossStage = MasterCatalog.GetCampaignStage(15);
-            _sim = BattleSim.CreateForCampaign(bossStage, _progress, 4242, false);
+            _sim = BattleSim.CreateForCampaign(bossStage, _progress, 5150, false);
             _board.BindSim(_sim);
             _board.SetLobbyPresentation(false);
             _hud.ShowBattle(_sim, 42);
-            for (int step = 0; step < 340 && !_sim.IsPausedForStratagem && !_sim.IsFinished; step++)
+            bool upgradedOne = false;
+            for (int step = 0; step < 480 && !_sim.IsFinished; step++)
             {
-                if (step < 325) _sim.Events.Clear();
+                if (step < 465) _sim.Events.Clear();
+                if (!upgradedOne && step >= 220 && _sim.PlayerGold >= 80f)
+                {
+                    for (int bi = 0; bi < _sim.Buildings.Count; bi++)
+                    {
+                        var bb = _sim.Buildings[bi];
+                        if (bb.Faction == Faction.Player && bb.Kind == BuildingKind.Barracks && bb.StarLevel == 1)
+                        {
+                            if (_sim.TryUpgradeBuilding(bb.Coord, out _)) { upgradedOne = true; break; }
+                        }
+                    }
+                }
                 if (step % 8 == 2) AuditSmartBuild(preferAdjacentMerge: true, doAutoMerge: false);
                 _sim.Step(0.1f);
-                if (step >= 200 && _sim.MergePairs.Count >= 1) break;
+                if (step >= 320 && upgradedOne && _sim.MergePairs.Count >= 1) break;
             }
             FlushSimEvents();
             _hud.ClearCardReveals();
             _hud.ClearFlyingOrbs();
+            _hud.HideToastBanner();
             _hud.HideBuildingInspector();
             _board.SyncVisuals(0.04f);
             _hud.SyncBattleHud(_sim, 1.5f, false, false);
@@ -1686,29 +1725,26 @@ namespace SanGuo.Game
             yield return CaptureFrame(Path.Combine(outDir, "13_battle_mid.png"));
 
             // 4B. 0.35s L3 活体动效像素差帧
-            _hud.HideBuildingInspector();
             for (int m = 0; m < 7; m++) { _sim.Step(0.05f); _board.SyncVisuals(0.05f); }
             _hud.SyncBattleHud(_sim, 1.5f, false, false);
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "14_battle_motion_delta.png"));
 
-            // 5. 军师 3 选 1 锦囊弹窗（推进至 2:00 必出弹窗，验真双广告钮：观礼刷双金 + 三项全都要）
-            for (int k = 0; k < 520 && !_sim.IsPausedForStratagem && !_sim.IsFinished; k++)
+            // 5. 局内建筑原地升星与拆迁视察栏实拍（已彻底取消打断节奏的局内三选一肉鸽暂停弹窗！）
+            for (int bi = 0; bi < _sim.Buildings.Count; bi++)
             {
-                if (k % 10 == 0) AuditSmartBuild(preferAdjacentMerge: false, doAutoMerge: true);
-                _sim.Step(0.1f);
-                if (!_sim.IsPausedForStratagem) _sim.Events.Clear();
-            }
-            FlushSimEvents();
-            if (!_sim.IsPausedForStratagem && _sim.PendingStratagems.Count == 0)
-            {
-                _sim.RerollStratagemsForGoldViaAd();
-                _hud.ShowStratagemModal(_sim.PendingStratagems);
+                var bb = _sim.Buildings[bi];
+                if (bb.Faction == Faction.Player && bb.Kind == BuildingKind.Barracks && bb.StarLevel >= 2)
+                {
+                    _hud.ShowBuildingInspector(bb, _progress, _sim);
+                    break;
+                }
             }
             _board.SyncVisuals(0.016f);
             _hud.SyncBattleHud(_sim, 1.5f, false, false);
             yield return null;
-            yield return CaptureFrame(Path.Combine(outDir, "15_stratagem_v10.png"));
+            yield return CaptureFrame(Path.Combine(outDir, "15_building_upgrade_bar.png"));
+            _hud.HideBuildingInspector();
 
             // 6. MVP 攻城大捷结算弹窗
             if (_sim.IsPausedForStratagem) { _sim.ChooseStratagem(0, true); _hud.HideStratagemModal(); }

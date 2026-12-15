@@ -173,6 +173,88 @@ namespace SanGuo.Game
             return b.Build("WallCornerTurret");
         }
 
+        /// <summary>构建建筑底座 3D 六边形石砌庭院台基（直接咬合在六边形地砖顶面 y=0，彻底根治「建筑悬浮不粘地」感！）。</summary>
+        public static Mesh BuildHexPlinthMesh(float outerRadius = 0.80f, float height = 0.075f)
+        {
+            float innerR = outerRadius * 0.89f;
+            var verts = new List<Vector3>();
+            var norms = new List<Vector3>();
+            var cols = new List<Color>();
+            var tris = new List<int>();
+
+            Vector3[] topPts = new Vector3[6];
+            Vector3[] botPts = new Vector3[6];
+            for (int i = 0; i < 6; i++)
+            {
+                float ang = (60f * i + 30f) * Mathf.Deg2Rad;
+                float cx = Mathf.Cos(ang);
+                float sz = Mathf.Sin(ang);
+                topPts[i] = new Vector3(cx * innerR, height, sz * innerR);
+                botPts[i] = new Vector3(cx * outerRadius, 0f, sz * outerRadius);
+            }
+
+            // 顶面石砌地坪
+            int cIdx = verts.Count;
+            verts.Add(new Vector3(0f, height, 0f));
+            norms.Add(Vector3.up);
+            cols.Add(new Color(0.95f, 0.94f, 0.90f, 1f));
+            for (int i = 0; i < 6; i++)
+            {
+                verts.Add(topPts[i]);
+                norms.Add(Vector3.up);
+                cols.Add(new Color(0.88f, 0.87f, 0.84f, 1f));
+            }
+            for (int i = 0; i < 6; i++)
+            {
+                tris.Add(cIdx);
+                tris.Add(cIdx + 1 + ((i + 1) % 6));
+                tris.Add(cIdx + 1 + i);
+            }
+
+            // 6 面斜面石台裙边（直接锚定地砖零缝隙！）
+            for (int i = 0; i < 6; i++)
+            {
+                int next = (i + 1) % 6;
+                Vector3 p0 = topPts[i], p1 = topPts[next], p2 = botPts[next], p3 = botPts[i];
+                Vector3 n = Vector3.Cross(p1 - p0, p3 - p0).normalized;
+                if (n.y < 0f) n = -n;
+                int idx = verts.Count;
+                verts.Add(p0); verts.Add(p1); verts.Add(p2); verts.Add(p3);
+                norms.Add(n); norms.Add(n); norms.Add(n); norms.Add(n);
+                var topC = new Color(0.86f, 0.84f, 0.80f, 1f);
+                var botC = new Color(0.42f, 0.41f, 0.40f, 1f);
+                cols.Add(topC); cols.Add(topC); cols.Add(botC); cols.Add(botC);
+                tris.Add(idx); tris.Add(idx + 1); tris.Add(idx + 2);
+                tris.Add(idx); tris.Add(idx + 2); tris.Add(idx + 3);
+            }
+
+            var mesh = new Mesh { name = "GroundedHexPlinth" };
+            mesh.SetVertices(verts);
+            mesh.SetNormals(norms);
+            mesh.SetColors(cols);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>构建 2★ / 3★ 升阶建筑侧翼 3D 鎏金战旗杆（一眼区分建筑星级，零 2D 悬浮贴纸感！）。</summary>
+        public static Mesh BuildUpgradeBannerMesh()
+        {
+            var b = new MeshBuilder();
+            var pole = new Color(0.76f, 0.58f, 0.24f, 1f);
+            var gold = new Color(1.00f, 0.86f, 0.28f, 1f);
+            var flag = new Color(0.96f, 0.28f, 0.18f, 1f);
+            // 底座与旗杆
+            b.AddBox(new Vector3(0f, 0.04f, 0f), new Vector3(0.14f, 0.08f, 0.14f), pole);
+            b.AddBox(new Vector3(0f, 0.36f, 0f), new Vector3(0.055f, 0.62f, 0.055f), pole);
+            // 顶部鎏金枪尖
+            b.AddBox(new Vector3(0f, 0.71f, 0f), new Vector3(0.10f, 0.11f, 0.10f), gold);
+            // 飘扬赤金军旗面
+            b.AddBox(new Vector3(0.14f, 0.50f, 0f), new Vector3(0.24f, 0.26f, 0.045f), flag);
+            b.AddBox(new Vector3(0.14f, 0.63f, 0f), new Vector3(0.26f, 0.05f, 0.055f), gold);
+            return b.Build("UpgradeWarBanner");
+        }
+
         /// <summary>构建带垂直锚点（底部居中 y=0）的 2.5D 立面精灵网格，确保所有手办与建筑脚底零悬浮。</summary>
         public static Mesh BuildBottomAnchoredQuad(float width = 1f, float height = 1f)
         {
@@ -204,8 +286,9 @@ namespace SanGuo.Game
                 {
                     float nx = (x + 0.5f) / size * 2f - 1f;
                     float r2 = nx * nx + ny * ny;
-                    float a = Mathf.Clamp01(Mathf.Exp(-r2 * 3.6f) - 0.03f) * 0.55f;
-                    px[y * size + x] = new Color(0.08f, 0.13f, 0.12f, a);
+                    // 扎实凝实的接地 Contact AO 阴影（边缘柔和、中心紧实，令建筑与令牌真正“粘在地上”！）
+                    float a = Mathf.Clamp01(Mathf.Exp(-r2 * 3.1f) - 0.025f) * 0.72f;
+                    px[y * size + x] = new Color(0.06f, 0.10f, 0.10f, a);
                 }
             }
             tex.SetPixels(px);
