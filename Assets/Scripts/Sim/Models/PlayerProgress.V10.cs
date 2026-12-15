@@ -27,7 +27,12 @@ namespace SanGuo.Sim
         // ==================== 60 关战役 + 无尽 + 60 格领地 + 4 槽真实倒计时军匣 ====================
         public int HighestCampaignStage = 0; // 已通关最高关号 0..60
         public int EndlessFloor = 60;        // 61+ 无尽层
-        public int RoyalExpansionRank = 0;   // 60 格满后「王城扩建」高阶吞吐阀
+        public int RoyalExpansionRank = 0;   // 60 格满后「王城扩建」木材高阶吞吐阀
+        public int MilitaryRank = 0;         // v1.0.7「军衔殿堂」铜钱高阶吞吐阀（0..30，每阶永久 +1.5% 攻血 + 三国官职荣誉！）
+        public int WeeklyEndlessScore = 0;   // v1.0.7「无尽九州词条周赛」本周积分
+        public bool DailyShareRewardClaimed = false;        // 每日首次微信群炫耀战报领 +120 玉璧
+        public bool DailyFriendAssistClaimed = false;       // 每日好友借将助战激活态
+        public bool FriendAssistActiveForNextMatch = false; // 下局开战生效 +10% 友军士气光环
         public long LastIdleClaimUtcSec = 0L;
         public ChestSlotData[] TimedChests;  // 4 槽位真实倒计时军匣
 
@@ -361,6 +366,8 @@ namespace SanGuo.Sim
             dst.EndlessFloor = Math.Max(dst.EndlessFloor, oth.EndlessFloor);
             dst.TerritoryTilesUnlocked = Math.Max(dst.TerritoryTilesUnlocked, oth.TerritoryTilesUnlocked);
             dst.RoyalExpansionRank = Math.Max(dst.RoyalExpansionRank, oth.RoyalExpansionRank);
+            dst.MilitaryRank = Math.Max(dst.MilitaryRank, oth.MilitaryRank);
+            dst.WeeklyEndlessScore = Math.Max(dst.WeeklyEndlessScore, oth.WeeklyEndlessScore);
             dst.Trophies = Math.Max(dst.Trophies, oth.Trophies);
             dst.MatchesWon = Math.Max(dst.MatchesWon, oth.MatchesWon);
             dst.MatchesPlayed = Math.Max(dst.MatchesPlayed, oth.MatchesPlayed);

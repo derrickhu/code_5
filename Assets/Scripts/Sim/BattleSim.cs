@@ -82,6 +82,9 @@ namespace SanGuo.Sim
         public float PendingDmg;
         public float KnockbackX;
         public float KnockbackZ;
+        // v1.0.7 局内武将主动特技冷却与冰封减速状态
+        public float SkillCooldown;
+        public float SlowTimer;
     }
 
     public sealed class ProjectileState
@@ -119,6 +122,19 @@ namespace SanGuo.Sim
         public int NextStarLevel;
     }
 
+    public enum HeroSkillKind
+    {
+        None = 0,
+        QinglongCleave = 1,   // 关羽·青龙扇形顺劈
+        DragonPierce = 2,     // 赵云/铁骑·龙胆穿刺冲锋
+        UnrivaledHalberd = 3, // 吕布/Boss·无双方天横扫吸血
+        ChibiFirestorm = 4,   // 周瑜/火弓·赤壁火雨灼烧
+        FrostThunderNova = 5, // 司马懿/张角·玄冰雷狱减速
+        SiegeRoar = 6,        // 张飞/典韦/甘宁·破城震击
+        JadeSanctuary = 7,    // 白毦/刀盾/水师·玉盾固阵
+        LotusHeal = 8,        // 貂蝉·倾城回春疗伤
+    }
+
     public enum SimEventKind
     {
         Built = 0,
@@ -140,6 +156,8 @@ namespace SanGuo.Sim
         ProjectileHit = 16,
         LandmarkCaptured = 17,
         EmergencyAirdropReady = 18,
+        HeroSkillCast = 19,
+        CounterHit = 20,
     }
 
     public struct SimEvent
@@ -157,6 +175,7 @@ namespace SanGuo.Sim
         public int StarLevel;
         public int CardId;
         public ArtifactId ArtifactId;
+        public HeroSkillKind SkillKind;
         public string Label;
     }
 
@@ -294,10 +313,10 @@ namespace SanGuo.Sim
 
         void BuildMap(int variant)
         {
-            // v0.6.0 零裁切 6.5×13 满屏精致大陆（85 格）：
-            // |xCenter| <= 3.05f -> 最外格边缘 |wx| <= 6.062 < 镜宽 6.42，在 9:16 ~ 21:9 任意手机上 100% 完整显示所有 ?25 问号与边格，绝不截半屏！
+            // v1.0.7 6 大真实地形博弈拓扑（保留 0..2 满屏 >=82 格零裁切，并引入中央双潭、3D 跨江石桥、单桥咽喉、斜峡与八卦星岛！）
             Grid.Clear();
             _bridges.Clear();
+            int v = ((variant % 6) + 6) % 6;
 
             for (int r = -6; r <= 6; r++)
             {
@@ -310,23 +329,68 @@ namespace SanGuo.Sim
                     TileKind kind = TileKind.Land;
                     Faction owner = r < 0 ? Faction.Player : (r > 0 ? Faction.Enemy : Faction.None);
 
-                    if (variant == 0)
+                    if (v == 0)
                     {
-                        // 竞技场一·中原逐鹿：全 85 格无缝满屏平川，零裁切！
+                        // 地形 0 · 中原逐鹿：85 格无缝阔野正面硬刚
                     }
-                    else if (variant == 1)
+                    else if (v == 1)
                     {
-                        // 竞技场二·长坂双丘：左右外沿 1 格险崖水景（83 格），中路超宽正面会战！
-                        if (r == 0 && Math.Abs(xCenter) >= 2.95f)
+                        // 地形 1 · 长坂双丘：中线双潭 (-2,0) & (2,0) 切出中路大道 + 左右包抄走廊（83 格）
+                        if (r == 0 && (q == -2 || q == 2))
                         {
                             kind = TileKind.Water;
                             owner = Faction.None;
                         }
                     }
+                    else if (v == 2)
+                    {
+                        // 地形 2 · 赤壁浅滩：东侧江湾水域 + 中线双 3D 雕栏石桥 (-1,0)/(1,0) 桥头堡争渡（82 格）
+                        if (Math.Abs(r) <= 1 && xCenter >= 2.45f)
+                        {
+                            kind = TileKind.Water;
+                            owner = Faction.None;
+                        }
+                        else if (r == 0 && (q == -1 || q == 1))
+                        {
+                            kind = TileKind.Bridge;
+                            owner = Faction.None;
+                            _bridges.Add(coord);
+                        }
+                    }
+                    else if (v == 3)
+                    {
+                        // 地形 3 · 官渡粮道：葫芦四水锁江，仅留中央咽喉通道 + 两侧 3D 石桥
+                        if (r == 0 && (q == -2 || q == -1 || q == 1 || q == 2))
+                        {
+                            kind = TileKind.Water;
+                            owner = Faction.None;
+                        }
+                        else if ((q == 0 && r == -1) || (q == 0 && r == 1))
+                        {
+                            kind = TileKind.Bridge;
+                            owner = Faction.None;
+                            _bridges.Add(coord);
+                        }
+                    }
+                    else if (v == 4)
+                    {
+                        // 地形 4 · 虎牢雄关：斜向东西险隘双湖，逼出对角线穿插迂回
+                        if ((r == 1 && (q == -2 || q == -1)) || (r == -1 && (q == 1 || q == 2)))
+                        {
+                            kind = TileKind.Water;
+                            owner = Faction.None;
+                        }
+                        else if (r == 0 && (q == -2 || q == 2))
+                        {
+                            kind = TileKind.Bridge;
+                            owner = Faction.None;
+                            _bridges.Add(coord);
+                        }
+                    }
                     else
                     {
-                        // 竞技场三·赤壁浅滩：东侧外沿碧水江湾（82 格），中左阔土对决！
-                        if (Math.Abs(r) <= 1 && xCenter >= 2.45f)
+                        // 地形 5 · 五丈星原：八卦四象水池对称菱形星阵
+                        if ((r == 1 && (q == -2 || q == 1)) || (r == -1 && (q == -1 || q == 2)))
                         {
                             kind = TileKind.Water;
                             owner = Faction.None;
@@ -350,7 +414,7 @@ namespace SanGuo.Sim
             int startCardId = GetStartingPlayerUnitCardIdV10();
             var startCardDef = MasterCatalog.GetCard(startCardId);
             var pStartBar = SpawnBuildingInternal(pBarracks, Faction.Player, BuildingKind.Barracks, startCardDef.VisualUnitKind, 1, false, startCardId);
-            pStartBar.MaxHp = 7000f * Progress.TerritoryHpMultiplier;
+            pStartBar.MaxHp = 5800f * Progress.TerritoryHpMultiplier;
             pStartBar.Hp = pStartBar.MaxHp;
             if (Grid.ContainsKey(pGranary))
                 SpawnBuildingInternal(pGranary, Faction.Player, BuildingKind.Granary, startCardDef.VisualUnitKind, 1, false, 11);
@@ -560,9 +624,10 @@ namespace SanGuo.Sim
             }
             else if (offer == SlotOfferKind.Mystery25)
             {
-                // 1:1 复刻《占城大师》官方指南概率 + 防非酋保底（连空 2 次后第 3 次必出兵营！）
+                // 1:1 复刻《占城大师》官方指南概率 + 防非酋保底（连空 2 次后第 3 次必出兵营！）+ 新手第 1 关首枚盲盒 100% 高光爆名将！
                 double roll = _rng.NextDouble();
-                bool forcePity = faction == Faction.Player && _playerMysteryEmptyStreak >= 2;
+                bool stage1FirstHook = faction == Faction.Player && CampaignStage != null && CampaignStage.StageNumber == 1 && !_stage1FirstMysteryAwarded;
+                bool forcePity = stage1FirstHook || (faction == Faction.Player && _playerMysteryEmptyStreak >= 2);
                 if (!forcePity && roll < 0.65)
                 {
                     if (faction == Faction.Player)
@@ -576,7 +641,9 @@ namespace SanGuo.Sim
                     if (faction == Faction.Player)
                     {
                         _playerMysteryEmptyStreak = 0;
-                        Rarity mTier = roll < 0.77 ? Rarity.Common : (roll < 0.94 ? Rarity.Epic : Rarity.Legendary);
+                        Rarity mTier = stage1FirstHook ? Rarity.Epic
+                                     : (roll < 0.77 ? Rarity.Common : (roll < 0.94 ? Rarity.Epic : Rarity.Legendary));
+                        if (stage1FirstHook) _stage1FirstMysteryAwarded = true;
                         int cid = RollPlayerDeckCardByTierV10(mTier, coord, allowAdjAffinity: false);
                         var cdef = MasterCatalog.GetCard(cid);
                         SpawnBuildingInternal(coord, faction, BuildingKind.Barracks, cdef.VisualUnitKind, 1, true, cid);
@@ -1036,10 +1103,10 @@ namespace SanGuo.Sim
             if (faction == Faction.Player && (CampaignStage != null || IsFairArenaMode))
                 hpMult *= PlayerSynergy.WallAndBldMult;
 
-            float baseHp = kind == BuildingKind.Citadel ? 7000f
+            float baseHp = kind == BuildingKind.Citadel ? 5800f
                          : useV10Card ? cdef.BuildingHp
-                         : kind == BuildingKind.Granary ? 2100f
-                         : kind == BuildingKind.Tower ? 2040f
+                         : kind == BuildingKind.Granary ? 1900f
+                         : kind == BuildingKind.Tower ? 1900f
                          : udef.BuildingHp;
 
             float interval = kind == BuildingKind.Granary ? GameDefs.GranaryCycleSec
@@ -1226,6 +1293,7 @@ namespace SanGuo.Sim
                 IsRanged = def.IsRanged,
                 WalkPhase = 2f,
                 IsMoving = true,
+                SkillCooldown = 2.4f,
             });
         }
 
@@ -1329,6 +1397,25 @@ namespace SanGuo.Sim
                             return;
                     }
                 }
+            }
+
+            // 2B. 对等运用原地金币升星（60s 中盘增援后主动把前排 1★/2★ 兵营升阶，防止玩家升星后单方面碾压 AI！）
+            if (ElapsedTime >= 60f && EnemyGold >= 85f)
+            {
+                BuildingState bestUp = null;
+                int targetMaxStar = ElapsedTime >= 110f ? 2 : 1;
+                for (int i = 0; i < Buildings.Count; i++)
+                {
+                    var eb = Buildings[i];
+                    if (eb.Faction != Faction.Enemy || eb.Kind != BuildingKind.Barracks || eb.StarLevel > targetMaxStar) continue;
+                    int upCost = GetBuildingUpgradeCost(eb);
+                    if (upCost > 0 && EnemyGold >= upCost + 15f)
+                    {
+                        if (bestUp == null || eb.Coord.R < bestUp.Coord.R) bestUp = eb;
+                    }
+                }
+                if (bestUp != null && TryUpgradeBuildingInternal(bestUp.Coord, Faction.Enemy, false, out _))
+                    return;
             }
 
             // 3. 收集所有敌方前沿合法槽位
@@ -1628,6 +1715,8 @@ namespace SanGuo.Sim
                 if (u.HitFlash > 0f) u.HitFlash = Math.Max(0f, u.HitFlash - dt * 4.5f);
                 if (u.AttackAnim > 0f) u.AttackAnim = Math.Max(0f, u.AttackAnim - dt / 0.48f);
                 if (u.AttackTimer > 0f) u.AttackTimer = Math.Max(0f, u.AttackTimer - dt);
+                if (u.SkillCooldown > 0f) u.SkillCooldown = Math.Max(0f, u.SkillCooldown - dt);
+                if (u.SlowTimer > 0f) u.SlowTimer = Math.Max(0f, u.SlowTimer - dt);
                 if (u.HitDelayTimer > 0f)
                 {
                     u.HitDelayTimer -= dt;
@@ -1651,6 +1740,10 @@ namespace SanGuo.Sim
                     {
                         u.AttackTimer = u.AttackCd;
                         u.AttackAnim = 1f;
+                        if (u.SkillCooldown <= 0f && TryCastUnitActiveSkillV10(u, enemyUnit, null))
+                        {
+                            continue;
+                        }
                         if (u.IsRanged)
                         {
                             SpawnProjectile(u.Faction, u.Kind, u.StarLevel, u.X, u.Z, enemyUnit.X, enemyUnit.Z, enemyUnit.Id, 0, u.Attack);
@@ -1680,8 +1773,13 @@ namespace SanGuo.Sim
                     {
                         u.AttackTimer = u.AttackCd;
                         u.AttackAnim = 1f;
-                        // 合围城墙 32% 减伤（凸显连城防守价值，延长阵地拉锯爽感）
-                        float dmg = u.Attack * (IsBuildingWalled(enemyBld) ? 0.68f : 1.0f);
+                        if (u.SkillCooldown <= 0f && TryCastUnitActiveSkillV10(u, null, enemyBld))
+                        {
+                            continue;
+                        }
+                        // 合围城墙 26% 减伤 + 最后60秒决战狂潮攻城破壁 +90%，让中后期强攻能真实破城爆主堡绝杀！
+                        float feverSiege = IsFeverClimax ? 1.90f : 1.0f;
+                        float dmg = u.Attack * (IsBuildingWalled(enemyBld) ? 0.74f : 1.0f) * feverSiege;
                         if (u.IsRanged)
                         {
                             SpawnProjectile(u.Faction, u.Kind, u.StarLevel, u.X, u.Z, bx, bz, 0, enemyBld.Id, dmg);
@@ -1699,7 +1797,7 @@ namespace SanGuo.Sim
                     continue;
                 }
 
-                // 自动跨桥寻路推进（步态周期严格绑定真实地面位移，彻底消除滑步！）
+                // 自动跨桥寻路推进（步态周期严格绑定真实地面位移，冰封减速实时生效，彻底消除滑步！）
                 ComputeWaypoint(u, out float tx, out float tz);
                 float dx = tx - u.X;
                 float dz = tz - u.Z;
@@ -1707,7 +1805,8 @@ namespace SanGuo.Sim
                 if (dist > 0.05f)
                 {
                     float oldX = u.X, oldZ = u.Z;
-                    float step = u.MoveSpeed * dt;
+                    float spdMult = (u.SlowTimer > 0f ? 0.65f : 1.0f) * (ActiveWeeklyAffix == 1 ? 1.20f : 1.0f);
+                    float step = u.MoveSpeed * spdMult * dt;
                     float nx = u.X + (dx / dist) * step;
                     float nz = u.Z + (dz / dist) * step;
                     ApplySoftSeparation(u, i, ref nx, ref nz, dt);
@@ -2059,8 +2158,11 @@ namespace SanGuo.Sim
             if (IsFinished) return;
             RecountTerritory();
             bool pWin = PlayerTileCount >= EnemyTileCount;
+            string winText = PlayerTileCount == EnemyTileCount
+                ? $"势均力敌，我军以兵力占优险胜 ({PlayerTileCount} : {EnemyTileCount})！"
+                : $"决战结束，我方以 {PlayerTileCount} : {EnemyTileCount} 占城大捷！";
             FinishMatch(pWin ? Faction.Player : Faction.Enemy, false,
-                pWin ? $"决战结束，我方以 {PlayerTileCount} : {EnemyTileCount} 占城大捷！"
+                pWin ? winText
                      : $"决战结束，【{Opponent.nickName}】以 {EnemyTileCount} : {PlayerTileCount} 暂占上风！");
         }
 
@@ -2068,14 +2170,17 @@ namespace SanGuo.Sim
         {
             if (IsFinished) return;
             if (EnemyBuildingCount == 0)
-                FinishMatch(Faction.Player, true, $"攻破【{Opponent.nickName}】全城，大获全胜！");
+                FinishMatch(Faction.Player, true, $"破城绝杀！攻破【{Opponent.nickName}】全城大捷！");
             else if (PlayerBuildingCount == 0)
                 FinishMatch(Faction.Enemy, true, $"城池失守于【{Opponent.nickName}】，整军再战！");
             else if (RemainingTime <= 0f)
             {
                 bool pWin = PlayerTileCount >= EnemyTileCount;
+                string winText = PlayerTileCount == EnemyTileCount
+                    ? $"势均力敌，我军以兵力占优险胜 ({PlayerTileCount} : {EnemyTileCount})！"
+                    : $"决战结束，我方以 {PlayerTileCount} : {EnemyTileCount} 占城险胜！";
                 FinishMatch(pWin ? Faction.Player : Faction.Enemy, false,
-                    pWin ? $"决战结束，我方以 {PlayerTileCount} : {EnemyTileCount} 占城险胜！"
+                    pWin ? winText
                          : $"决战结束，【{Opponent.nickName}】以 {EnemyTileCount} : {PlayerTileCount} 暂占上风！");
             }
         }

@@ -649,6 +649,7 @@ namespace SanGuo.Sim
             Progress.MatchesPlayed++;
             Progress.TotalMerges += Math.Max(0, merges);
             Progress.TotalUltimatesCast += Math.Max(0, ultCasts);
+            Progress.FriendAssistActiveForNextMatch = false;
             BumpDailyQuest(QuestGoalType.PlayBattle, 1);
             if (merges > 0) BumpDailyQuest(QuestGoalType.MergeBarracks, merges);
             if (ultCasts > 0) BumpDailyQuest(QuestGoalType.CastUltimate, ultCasts);
@@ -676,6 +677,10 @@ namespace SanGuo.Sim
                         if (stageNum1Based <= 60) Progress.HighestCampaignStage = stageNum1Based;
                         else Progress.EndlessFloor = Math.Max(Progress.EndlessFloor, stageNum1Based);
                     }
+                    if (stageNum1Based > 60)
+                        Progress.WeeklyEndlessScore += 120 + (stageNum1Based - 60) * 18;
+                    else if (isWeekendFair)
+                        Progress.WeeklyEndlessScore += 80;
                     // 章节通关自动解锁标志性宝物
                     if (Progress.HighestCampaignStage >= 10 && Progress.ArtifactLevels[(int)ArtifactId.QingnangWood] <= 0)
                         Progress.ArtifactLevels[(int)ArtifactId.QingnangWood] = 1;
@@ -703,6 +708,63 @@ namespace SanGuo.Sim
             }
             CommitMutation(MutationFlags.All);
             return reward;
+        }
+
+        /// <summary>v1.0.7「军衔殿堂」官职晋升（高阶铜钱吞吐阀：永久 +1.5% 全军攻血 + 三国官职称号）。</summary>
+        public bool TryPromoteMilitaryRank(out string msg)
+        {
+            CheckDailyReset();
+            if (Progress.MilitaryRank >= 30)
+            {
+                msg = "主公已加封【九锡汉中王】最高军衔！";
+                return false;
+            }
+            int cost = EconomyService.MilitaryRankCoinCost(Progress.MilitaryRank);
+            if (Progress.Coins < cost)
+            {
+                msg = $"铜钱不足（晋升需 {cost:N0} 铜钱）";
+                return false;
+            }
+            Progress.Coins -= cost;
+            Progress.MilitaryRank++;
+            string title = EconomyService.MilitaryRankTitle(Progress.MilitaryRank);
+            CommitMutation(MutationFlags.All);
+            msg = $"★ 册封晋升【{title}】({Progress.MilitaryRank}阶)！全军攻血永久 +1.5%！";
+            return true;
+        }
+
+        /// <summary>v1.0.7 每日首次微信群炫耀战报领取 +120 玉璧社交裂变礼。</summary>
+        public bool TryClaimDailyBattleReportShare(out string msg)
+        {
+            CheckDailyReset();
+            if (Progress.DailyShareRewardClaimed)
+            {
+                msg = "战报已发至微信群！今日首享 120 玉璧已入账。";
+                return false;
+            }
+            Progress.DailyShareRewardClaimed = true;
+            GrantReward(RewardSource.DailyQuest, new RewardBundle { Jade = 120, Summary = "微信群战报首享礼" });
+            msg = "★ 战报已分享微信群！立获 +120 玉璧社交嘉奖！";
+            return true;
+        }
+
+        /// <summary>v1.0.7 每日好友助战借将（激活下局 +10% 友军士气攻血光环 + 互赠 150 铜钱）。</summary>
+        public bool TryActivateFriendAssist(string friendName, out string msg)
+        {
+            CheckDailyReset();
+            if (Progress.DailyFriendAssistClaimed)
+            {
+                msg = Progress.FriendAssistActiveForNextMatch
+                    ? "好友助战光环已就绪，下局出征立即生效 +10% 全军攻血！"
+                    : "今日好友助战借将次数已用完，明日 0 点刷新！";
+                return false;
+            }
+            Progress.DailyFriendAssistClaimed = true;
+            Progress.FriendAssistActiveForNextMatch = true;
+            GrantReward(RewardSource.DailyQuest, new RewardBundle { Coins = 150, Summary = "好友助战军饷礼" });
+            string fn = string.IsNullOrEmpty(friendName) ? "盟友" : friendName;
+            msg = $"★ 已借调【{fn}】精锐助战！下局全军攻血 +10% 并获 +150 铜钱！";
+            return true;
         }
 
         public bool TryClaimVictoryDoubleWoodViaAd(int baseWood, out int bonusWood, out string msg)

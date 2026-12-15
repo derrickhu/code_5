@@ -14,6 +14,7 @@ namespace SanGuo.Game
     {
         public event Action OnUnlockTerritoryV10;
         public event Action OnRoyalExpansionV10;
+        public event Action OnPromoteMilitaryRank;
         public event Action<bool> OnClaimIdleTerritory; // doubledByAd
         public event Action<int> OnClaimDailyQuest;
         public event Action<int> OnClaimDailyActiveChest;
@@ -26,7 +27,8 @@ namespace SanGuo.Game
         GameObject _terrV10Modal;
         Text _tv10TitleTxt, _tv10BuffTxt, _tv10WoodTxt;
         Text _tv10IdleTxt, _tv10NextTileNameTxt, _tv10NextTileDescTxt, _tv10UnlockBtnTxt;
-        Button _tv10Idle1xBtn, _tv10Idle2xBtn, _tv10UnlockBtn;
+        Text _tv10RankTxt, _tv10RankBtnTxt;
+        Button _tv10Idle1xBtn, _tv10Idle2xBtn, _tv10UnlockBtn, _tv10RankBtn;
         readonly List<HexTileNodeUi> _tv10HexNodes = new List<HexTileNodeUi>();
         readonly List<Image> _tv10RoadLines = new List<Image>();
         int _tv10NextPulseIdx = -1;
@@ -122,6 +124,27 @@ namespace SanGuo.Game
             }
             if (_tv10Idle1xBtn != null) _tv10Idle1xBtn.interactable = !idle.IsEmpty;
             if (_tv10Idle2xBtn != null) _tv10Idle2xBtn.interactable = !idle.IsEmpty && p.DailyOffline2xCount < 2;
+
+            // 军衔殿堂（铜钱高阶吞吐阀）状态刷新
+            if (_tv10RankTxt != null)
+            {
+                string rTitle = EconomyService.MilitaryRankTitle(p.MilitaryRank);
+                _tv10RankTxt.text = $"军衔【{rTitle}】{p.MilitaryRank}/30阶 · 永久攻血 +{(p.MilitaryRank * 1.5f):F1}%";
+            }
+            if (_tv10RankBtn != null && _tv10RankBtnTxt != null)
+            {
+                if (p.MilitaryRank >= 30)
+                {
+                    _tv10RankBtnTxt.text = "已封顶";
+                    _tv10RankBtn.interactable = false;
+                }
+                else
+                {
+                    int rCost = EconomyService.MilitaryRankCoinCost(p.MilitaryRank);
+                    _tv10RankBtnTxt.text = $"晋升 ({rCost:N0}币)";
+                    _tv10RankBtn.interactable = p.Coins >= rCost;
+                }
+            }
 
             // 60 格真实螺旋六边形节点着色 + 黄金征服连线 + 第 36 格传国玉玺标记
             _tv10NextPulseIdx = unlocked < 60 ? unlocked : -1;
@@ -366,7 +389,7 @@ namespace SanGuo.Game
 
             // 60 格交互式螺旋六边形沙盘视口（铺皇家青瓷六边形暗纹 + 鎏金征服路线 + 玉质发光地块！）
             var mapPanel = MakeSlicedBox("Hex60Canvas", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(0, -14), new Vector2(912, 868), "ui_card_mahogany");
+                new Vector2(0, 6), new Vector2(912, 824), "ui_card_mahogany");
             mapPanel.gameObject.AddComponent<RectMask2D>();
             var hexBgGo = new GameObject("MapHexWaterBg");
             hexBgGo.transform.SetParent(mapPanel, false);
@@ -443,20 +466,30 @@ namespace SanGuo.Game
                 _tv10HexNodes.Add(new HexTileNodeUi { Bg = img, Icon = icoImg, Label = lbl, Btn = btn, TileIndex = idx });
             }
 
-            // 底部下一格详情 & 拓土/王城扩建行动卡
+            // 底部下一格详情 & 拓土/王城扩建行动卡 + 军衔殿堂铜钱晋升条
             var actBox = MakeSlicedBox("TerrActionCard", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
-                new Vector2(0, 32), new Vector2(912, 260), "ui_panel_parchment_inner");
+                new Vector2(0, 26), new Vector2(912, 294), "ui_panel_parchment_inner");
 
-            _tv10NextTileNameTxt = MakeText("NName", actBox, "下一待光复地块", _heavyFont, 28, ColDarkInk, TextAnchor.MiddleCenter);
+            var rankStrip = MakeSlicedBox("MilitaryRankBar", actBox, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1),
+                new Vector2(0, -12), new Vector2(868, 64), "ui_card_gold");
+            _tv10RankTxt = MakeText("RankT", rankStrip, "军衔【义军百夫长】0/30阶 · 永久攻血 +0.0%", _heavyFont, 21, ColCreamText, TextAnchor.MiddleLeft);
+            _tv10RankTxt.rectTransform.anchorMin = Vector2.zero; _tv10RankTxt.rectTransform.anchorMax = Vector2.one;
+            _tv10RankTxt.rectTransform.offsetMin = new Vector2(18, 2); _tv10RankTxt.rectTransform.offsetMax = new Vector2(-248, 2);
+            AddShadowOutline(_tv10RankTxt.gameObject, new Color(0.06f, 0.03f, 0.01f, 0.92f));
+            _tv10RankBtn = MakeArtButton("PromoteRankBtn", rankStrip, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f),
+                new Vector2(-10, 0), new Vector2(228, 50), UiBtnStyle.Jade, "晋升 (4,200币)", 20, out _tv10RankBtnTxt);
+            _tv10RankBtn.onClick.AddListener(() => OnPromoteMilitaryRank?.Invoke());
+
+            _tv10NextTileNameTxt = MakeText("NName", actBox, "下一待光复地块", _heavyFont, 26, ColDarkInk, TextAnchor.MiddleCenter);
             _tv10NextTileNameTxt.rectTransform.anchorMin = new Vector2(0, 1); _tv10NextTileNameTxt.rectTransform.anchorMax = new Vector2(1, 1); _tv10NextTileNameTxt.rectTransform.pivot = new Vector2(0.5f, 1);
-            _tv10NextTileNameTxt.rectTransform.anchoredPosition = new Vector2(0, -18); _tv10NextTileNameTxt.rectTransform.sizeDelta = new Vector2(-40, 40);
+            _tv10NextTileNameTxt.rectTransform.anchoredPosition = new Vector2(0, -84); _tv10NextTileNameTxt.rectTransform.sizeDelta = new Vector2(-40, 36);
 
-            _tv10NextTileDescTxt = MakeText("NDesc", actBox, "", _boldFont, 23, new Color(0.24f, 0.34f, 0.28f, 1f), TextAnchor.MiddleCenter);
+            _tv10NextTileDescTxt = MakeText("NDesc", actBox, "", _boldFont, 21, new Color(0.24f, 0.34f, 0.28f, 1f), TextAnchor.MiddleCenter);
             _tv10NextTileDescTxt.rectTransform.anchorMin = new Vector2(0, 1); _tv10NextTileDescTxt.rectTransform.anchorMax = new Vector2(1, 1); _tv10NextTileDescTxt.rectTransform.pivot = new Vector2(0.5f, 1);
-            _tv10NextTileDescTxt.rectTransform.anchoredPosition = new Vector2(0, -68); _tv10NextTileDescTxt.rectTransform.sizeDelta = new Vector2(-48, 56);
+            _tv10NextTileDescTxt.rectTransform.anchoredPosition = new Vector2(0, -124); _tv10NextTileDescTxt.rectTransform.sizeDelta = new Vector2(-48, 48);
 
             _tv10UnlockBtn = MakeArtButton("TerrUnlockMainBtn", actBox, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
-                new Vector2(0, 26), new Vector2(760, 96), UiBtnStyle.Jade, "耗木材 · 立即拓土", 32, out _tv10UnlockBtnTxt);
+                new Vector2(0, 18), new Vector2(760, 86), UiBtnStyle.Jade, "耗木材 · 立即拓土", 30, out _tv10UnlockBtnTxt);
             _tv10UnlockBtn.onClick.AddListener(() =>
             {
                 if (_tv10LastSession != null && _tv10LastSession.Progress.TerritoryTilesUnlocked >= 60)

@@ -43,9 +43,13 @@ namespace SanGuo.Sim
         public bool EmergencyAirdropOffered { get; private set; }
         public bool EmergencyAirdropClaimed { get; private set; }
         public int WinStreakGoldBonus { get; private set; }
+        public int ActiveWeeklyAffix { get; private set; } // 0=无, 1=疾风骤雨(移速+20%), 2=金戈铁马(骑兵+25%攻), 3=赤焰连营(灼烧翻倍)
+        public bool HasFriendAssistBoost { get; private set; }
         public readonly List<StratagemDefV10> PendingStratagemsV10 = new List<StratagemDefV10>(3);
 
         int _playerMysteryEmptyStreak;
+        bool _stage1FirstMysteryAwarded;
+        float _counterPopThrottle;
         float _nextUltimatePowerMult = 1f;
         float _landmarkTickTimer;
         float _bossTickTimer;
@@ -66,7 +70,7 @@ namespace SanGuo.Sim
                 c.EnemyStatMult,
                 (int)Math.Round(95f * EconomyService.GetStageEconomyScale(c.StageNumber)),
                 (int)Math.Round(220f * EconomyService.GetStageEconomyScale(c.StageNumber)),
-                c.MapVariant % 3);
+                Math.Max(0, c.ChapterIndex) % 6);
             var opp = new PvpOpponentInfo
             {
                 uid = $"campaign_{c.StageNumber}",
@@ -80,6 +84,12 @@ namespace SanGuo.Sim
             sim.ActiveLandmark = c.Landmark;
             sim.ActiveBossMechanic = c.BossMechanic;
             sim.IsFairArenaMode = false;
+            if (c.StageNumber > 60) sim.ActiveWeeklyAffix = 1 + ((c.StageNumber - 61) % 3);
+            if (progress != null && progress.FriendAssistActiveForNextMatch)
+            {
+                sim.HasFriendAssistBoost = true;
+                sim.PlayerDmgBuff *= 1.10f;
+            }
             if (c.StageNumber <= 2) sim._enemyAiTimer = 9.5f;
             if (progress != null && progress.WinStreak >= 2)
             {
@@ -444,6 +454,7 @@ namespace SanGuo.Sim
             if (MoveHasteTimer > 0f) MoveHasteTimer = Math.Max(0f, MoveHasteTimer - dt);
 
             // 1. 青囊灵木 10s 全局回血光环
+            if (_counterPopThrottle > 0f) _counterPopThrottle = Math.Max(0f, _counterPopThrottle - dt);
             if (QingnangHealTimer > 0f)
             {
                 _healTickTimer += dt;
@@ -760,9 +771,274 @@ namespace SanGuo.Sim
                             + (applySynergy && PlayerSynergy.ShuTier >= 2 ? 0.14f : 0f);
             u.GoldOnHitChance = StatAggregator.GetCardRuneValue(Progress, cid, RuneEffectKind.GoldOnHitChance);
 
-            // 曹魏铁壁/东吴火谋/白毦亲卫自带职业标志特性
+            // 曹魏铁壁/东吴火谋/白毦亲卫自带职业标志特性 + 初始特技冷却错峰 + 军衔殿堂光环
             if (cdef.Id == 1) u.ShieldHp += u.MaxHp * 0.20f;
             if (cdef.Camp == CampKind.Wu && PlayerSynergy.WuTier >= 1) u.BurnDps += 10f * PlayerSynergy.WuTier;
+            if (HasFriendAssistBoost) { u.MaxHp *= 1.10f; u.Hp = u.MaxHp; }
+            if (ActiveWeeklyAffix == 2 && ResolveTroopArchetype(cid, u.Kind) == TroopArchetype.Cavalry) u.Attack *= 1.25f;
+            u.SkillCooldown = 1.6f + (float)_rng.NextDouble() * 1.4f;
+        }
+
+        /// <summary>将全部 24 卡 + 敌方精锐映射至 8 种局内可视主动特技（彻底告别白板平 A 数值怪！）。</summary>
+        public static HeroSkillKind ResolveHeroSkillKind(int cardId, UnitKind fallbackKind)
+        {
+            switch (cardId)
+            {
+                case 4:  return HeroSkillKind.QinglongCleave;   // 武圣关羽：青龙扇形顺劈
+                case 5: case 19: return HeroSkillKind.DragonPierce; // 赵云/西凉铁骑：龙胆冲锋穿刺
+                case 22: return HeroSkillKind.UnrivaledHalberd; // 飞将吕布：无双360°戟斩吸血
+                case 15: case 13: return HeroSkillKind.ChibiFirestorm; // 周瑜/火矢弓：赤壁火雨灼烧
+                case 10: case 21: return HeroSkillKind.FrostThunderNova; // 司马懿/张角：玄冰雷狱减速
+                case 3: case 9: case 14: case 18: return HeroSkillKind.SiegeRoar; // 张飞/典韦/甘宁/黄巾：破城震击
+                case 1: case 6: case 12: return HeroSkillKind.JadeSanctuary; // 白毦/刀盾/水师：玉盾固阵
+                case 20: return HeroSkillKind.LotusHeal;        // 貂蝉：倾城回春疗伤
+            }
+            if (fallbackKind == UnitKind.ShuGuanYu) return HeroSkillKind.QinglongCleave;
+            if (fallbackKind == UnitKind.ShuZhaoYun || fallbackKind == UnitKind.WeiCavalry) return HeroSkillKind.DragonPierce;
+            if (fallbackKind == UnitKind.WeiBoss) return HeroSkillKind.UnrivaledHalberd;
+            return HeroSkillKind.None;
+        }
+
+        bool TryCastUnitActiveSkillV10(UnitState u, UnitState targetUnit, BuildingState targetBld)
+        {
+            HeroSkillKind sk = ResolveHeroSkillKind(u.CardId, u.Kind);
+            if (sk == HeroSkillKind.None) return false;
+
+            float tx = targetUnit != null ? targetUnit.X : u.X + u.FacingX * 1.1f;
+            float tz = targetUnit != null ? targetUnit.Z : u.Z + u.FacingZ * 1.1f;
+            if (targetUnit == null && targetBld != null) targetBld.Coord.ToWorldXZ(out tx, out tz);
+
+            float cd = sk == HeroSkillKind.UnrivaledHalberd ? 3.8f
+                     : sk == HeroSkillKind.ChibiFirestorm || sk == HeroSkillKind.FrostThunderNova ? 4.2f
+                     : sk == HeroSkillKind.LotusHeal || sk == HeroSkillKind.JadeSanctuary ? 4.6f : 3.5f;
+            u.SkillCooldown = cd;
+            string skillName = "";
+            int totalHit = 0;
+
+            switch (sk)
+            {
+                case HeroSkillKind.QinglongCleave:
+                    skillName = "青龙横扫";
+                    for (int i = 0; i < Units.Count && totalHit < 4; i++)
+                    {
+                        var o = Units[i];
+                        if (o.Faction == u.Faction || o.Hp <= 0f) continue;
+                        float dx = o.X - tx, dz = o.Z - tz;
+                        if (dx * dx + dz * dz <= 1.75f * 1.75f)
+                        {
+                            float d = u.Attack * 1.45f;
+                            ApplyV10CombatDamageToUnit(u, o, ref d);
+                            o.HitFlash = 1f;
+                            o.KnockbackX += u.FacingX * 0.42f;
+                            o.KnockbackZ += u.FacingZ * 0.42f;
+                            totalHit++;
+                        }
+                    }
+                    if (totalHit == 0 && targetBld != null)
+                    {
+                        float bd = u.Attack * 1.40f * (IsFeverClimax ? 1.38f : 1f);
+                        ApplyV10CombatDamageToBuilding(u, targetBld, ref bd);
+                        targetBld.HitFlash = 1f;
+                        totalHit = 1;
+                    }
+                    break;
+
+                case HeroSkillKind.DragonPierce:
+                    skillName = "龙胆穿刺";
+                    // 向前突进穿刺击退敌阵
+                    float lx = u.X + u.FacingX * 0.65f, lz = u.Z + u.FacingZ * 0.65f;
+                    if (Grid.ContainsKey(HexCoord.FromWorldXZ(lx, lz))) { u.X = lx; u.Z = lz; }
+                    for (int i = 0; i < Units.Count && totalHit < 3; i++)
+                    {
+                        var o = Units[i];
+                        if (o.Faction == u.Faction || o.Hp <= 0f) continue;
+                        float dx = o.X - tx, dz = o.Z - tz;
+                        if (dx * dx + dz * dz <= 1.65f * 1.65f)
+                        {
+                            float d = u.Attack * 1.50f;
+                            ApplyV10CombatDamageToUnit(u, o, ref d);
+                            o.HitFlash = 1f;
+                            o.KnockbackX += u.FacingX * 0.56f;
+                            o.KnockbackZ += u.FacingZ * 0.56f;
+                            totalHit++;
+                        }
+                    }
+                    if (totalHit == 0 && targetBld != null)
+                    {
+                        float bd = u.Attack * 1.35f * (IsFeverClimax ? 1.38f : 1f);
+                        ApplyV10CombatDamageToBuilding(u, targetBld, ref bd);
+                        targetBld.HitFlash = 1f;
+                        totalHit = 1;
+                    }
+                    break;
+
+                case HeroSkillKind.UnrivaledHalberd:
+                    skillName = "无双戟斩";
+                    float dealtSum = 0f;
+                    for (int i = 0; i < Units.Count && totalHit < 5; i++)
+                    {
+                        var o = Units[i];
+                        if (o.Faction == u.Faction || o.Hp <= 0f) continue;
+                        float dx = o.X - u.X, dz = o.Z - u.Z;
+                        if (dx * dx + dz * dz <= 2.15f * 2.15f)
+                        {
+                            float d = u.Attack * 1.62f;
+                            ApplyV10CombatDamageToUnit(u, o, ref d);
+                            dealtSum += d;
+                            o.HitFlash = 1f;
+                            float len = Math.Max(0.1f, (float)Math.Sqrt(dx * dx + dz * dz));
+                            o.KnockbackX += (dx / len) * 0.48f;
+                            o.KnockbackZ += (dz / len) * 0.48f;
+                            totalHit++;
+                        }
+                    }
+                    if (dealtSum > 0f) u.Hp = Math.Min(u.MaxHp, u.Hp + dealtSum * 0.35f);
+                    if (totalHit == 0 && targetBld != null)
+                    {
+                        float bd = u.Attack * 1.55f * (IsFeverClimax ? 1.38f : 1f);
+                        ApplyV10CombatDamageToBuilding(u, targetBld, ref bd);
+                        targetBld.HitFlash = 1f;
+                        totalHit = 1;
+                    }
+                    break;
+
+                case HeroSkillKind.ChibiFirestorm:
+                    skillName = "赤壁火雨";
+                    float burnScale = ActiveWeeklyAffix == 3 ? 2.0f : 1.0f;
+                    for (int i = 0; i < Units.Count && totalHit < 5; i++)
+                    {
+                        var o = Units[i];
+                        if (o.Faction == u.Faction || o.Hp <= 0f) continue;
+                        float dx = o.X - tx, dz = o.Z - tz;
+                        if (dx * dx + dz * dz <= 1.70f * 1.70f)
+                        {
+                            float d = u.Attack * 1.35f;
+                            ApplyV10CombatDamageToUnit(u, o, ref d);
+                            o.BurnDps = Math.Max(o.BurnDps, 18f * burnScale);
+                            o.BurnTimer = Math.Max(o.BurnTimer, 3.5f);
+                            o.HitFlash = 1f;
+                            totalHit++;
+                        }
+                    }
+                    if (targetBld != null)
+                    {
+                        float bd = u.Attack * 1.30f * (IsFeverClimax ? 1.38f : 1f);
+                        ApplyV10CombatDamageToBuilding(u, targetBld, ref bd);
+                        targetBld.HitFlash = 1f;
+                        totalHit++;
+                    }
+                    break;
+
+                case HeroSkillKind.FrostThunderNova:
+                    skillName = "玄冰雷狱";
+                    for (int i = 0; i < Units.Count && totalHit < 5; i++)
+                    {
+                        var o = Units[i];
+                        if (o.Faction == u.Faction || o.Hp <= 0f) continue;
+                        float dx = o.X - tx, dz = o.Z - tz;
+                        if (dx * dx + dz * dz <= 1.90f * 1.90f)
+                        {
+                            float d = u.Attack * 1.22f;
+                            ApplyV10CombatDamageToUnit(u, o, ref d);
+                            o.SlowTimer = Math.Max(o.SlowTimer, 3.2f);
+                            o.HitFlash = 1f;
+                            totalHit++;
+                        }
+                    }
+                    if (totalHit == 0 && targetBld != null)
+                    {
+                        float bd = u.Attack * 1.25f * (IsFeverClimax ? 1.38f : 1f);
+                        ApplyV10CombatDamageToBuilding(u, targetBld, ref bd);
+                        targetBld.HitFlash = 1f;
+                        totalHit = 1;
+                    }
+                    break;
+
+                case HeroSkillKind.SiegeRoar:
+                    skillName = "破城震击";
+                    if (targetBld != null)
+                    {
+                        float bd = u.Attack * 1.78f * (IsFeverClimax ? 1.38f : 1f);
+                        ApplyV10CombatDamageToBuilding(u, targetBld, ref bd);
+                        targetBld.HitFlash = 1f;
+                        totalHit = 1;
+                    }
+                    else
+                    {
+                        for (int i = 0; i < Units.Count && totalHit < 3; i++)
+                        {
+                            var o = Units[i];
+                            if (o.Faction == u.Faction || o.Hp <= 0f) continue;
+                            float dx = o.X - tx, dz = o.Z - tz;
+                            if (dx * dx + dz * dz <= 1.55f * 1.55f)
+                            {
+                                float d = u.Attack * 1.38f;
+                                ApplyV10CombatDamageToUnit(u, o, ref d);
+                                o.HitFlash = 1f;
+                                o.KnockbackX += u.FacingX * 0.45f;
+                                o.KnockbackZ += u.FacingZ * 0.45f;
+                                totalHit++;
+                            }
+                        }
+                    }
+                    break;
+
+                case HeroSkillKind.JadeSanctuary:
+                    skillName = "玉盾固阵";
+                    int shielded = 0;
+                    for (int i = 0; i < Units.Count && shielded < 3; i++)
+                    {
+                        var a = Units[i];
+                        if (a.Faction != u.Faction || a.Hp <= 0f) continue;
+                        float dx = a.X - u.X, dz = a.Z - u.Z;
+                        if (dx * dx + dz * dz <= 1.80f * 1.80f)
+                        {
+                            a.ShieldHp = Math.Min(a.MaxHp * 0.55f, a.ShieldHp + a.MaxHp * 0.24f);
+                            shielded++;
+                        }
+                    }
+                    tx = u.X; tz = u.Z;
+                    totalHit = shielded;
+                    break;
+
+                case HeroSkillKind.LotusHeal:
+                    skillName = "倾城回春";
+                    int healed = 0;
+                    for (int i = 0; i < Units.Count && healed < 3; i++)
+                    {
+                        var a = Units[i];
+                        if (a.Faction != u.Faction || a.Hp <= 0f) continue;
+                        float dx = a.X - u.X, dz = a.Z - u.Z;
+                        if (dx * dx + dz * dz <= 2.40f * 2.40f)
+                        {
+                            a.Hp = Math.Min(a.MaxHp, a.Hp + a.MaxHp * 0.22f);
+                            a.AttackTimer = Math.Min(a.AttackTimer, a.AttackCd * 0.5f);
+                            healed++;
+                        }
+                    }
+                    tx = u.X; tz = u.Z;
+                    totalHit = healed;
+                    break;
+            }
+
+            if (totalHit > 0)
+            {
+                Events.Add(new SimEvent
+                {
+                    Kind = SimEventKind.HeroSkillCast,
+                    Faction = u.Faction,
+                    UnitKind = u.Kind,
+                    CardId = u.CardId,
+                    StarLevel = u.StarLevel,
+                    SkillKind = sk,
+                    X = u.X, Z = u.Z,
+                    TargetX = tx, TargetZ = tz,
+                    Value = (int)Math.Round(u.Attack * 1.4f),
+                    Label = skillName
+                });
+                return true;
+            }
+            return false;
         }
 
         void MaybeTriggerExtraUnitSpawnV10(BuildingState b, UnitState first)
@@ -808,11 +1084,27 @@ namespace SanGuo.Sim
             // 0. 真实兵种循环克制（骑兵克弓谋 +25% · 步枪克骑兵 +25% · 弓谋克步重 +20%）
             var atkArch = ResolveTroopArchetype(attacker.CardId, attacker.Kind);
             var defArch = ResolveTroopArchetype(defender.CardId, defender.Kind);
-            dmg *= CounterMultiplier(atkArch, defArch);
+            float counterM = CounterMultiplier(atkArch, defArch);
+            dmg *= counterM;
 
             // 1. 暴击计算
             bool isCrit = attacker.CritChancePct > 0.01f && _rng.NextDouble() < attacker.CritChancePct;
             if (isCrit) dmg *= 1.65f;
+
+            // 节流触发可视【克制! / 暴击!】艺术跳字事件，让玩家真切感知兵种克制与暴击爽感！
+            if ((counterM > 1.05f || isCrit) && _counterPopThrottle <= 0f && attacker.Faction == Faction.Player)
+            {
+                _counterPopThrottle = 0.55f;
+                Events.Add(new SimEvent
+                {
+                    Kind = SimEventKind.CounterHit,
+                    Faction = attacker.Faction,
+                    TargetX = defender.X,
+                    TargetZ = defender.Z,
+                    Value = (int)Math.Round(dmg),
+                    Label = isCrit ? $"暴击 -{Math.Round(dmg)}" : $"克制 -{Math.Round(dmg)}"
+                });
+            }
 
             // 2. Boss 许褚玄铁金身（物理直伤 -45%，高穿甲与东吴灼烧真伤完美克制！）
             if (defender.Faction == Faction.Enemy && ActiveBossMechanic == BossMechanicKind.IronArmor)

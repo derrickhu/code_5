@@ -419,24 +419,60 @@ def main():
     )))
 
     # 3. 4 Tactile Cards (Luminous Jade / Royal Teal / Radiant Gold / Crimson)
-    items.append(("ui_card_jade", build_bevel_button(
+    def add_ornate_filigree(im: Image.Image, gold_col, corner_size=26, double_frame=False, jewel_glow=False) -> Image.Image:
+        """v1.0.7 为高阶品质卡片/卡匣叠加手绘鎏金云纹包角、金属铆钉与内衬星芒质感（告别纯色渐变块！）。"""
+        w, h = im.size
+        ov = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(ov)
+        if jewel_glow:
+            # 顶部柔和星芒光晕与斜向光泽带
+            cx, cy = w // 2, int(h * 0.28)
+            for rad in range(min(w, h) // 2, 8, -10):
+                a = int(14 * (1.0 - rad / (min(w, h) * 0.52)))
+                if a > 0:
+                    d.ellipse([cx - rad, cy - rad, cx + rad, cy + rad], fill=(gold_col[0], gold_col[1], gold_col[2], a))
+        m = 10
+        if double_frame:
+            d.rounded_rectangle([m, m, w - 1 - m, h - 1 - m], radius=16, outline=(gold_col[0], gold_col[1], gold_col[2], 215), width=3)
+            d.rounded_rectangle([m + 5, m + 5, w - 6 - m, h - 6 - m], radius=12, outline=(gold_col[0], gold_col[1], gold_col[2], 125), width=1)
+        # 四角雕花包角与铆钉
+        c = corner_size
+        corners = [
+            (m + 2, m + 2, 1, 1),
+            (w - 1 - m - 2, m + 2, -1, 1),
+            (m + 2, h - 1 - m - 2, 1, -1),
+            (w - 1 - m - 2, h - 1 - m - 2, -1, -1),
+        ]
+        for x0, y0, sx, sy in corners:
+            d.line([(x0, y0 + sy * c), (x0, y0), (x0 + sx * c, y0)], fill=gold_col, width=4)
+            d.line([(x0 + sx * 6, y0 + sy * (c - 6)), (x0 + sx * 6, y0 + sy * 6), (x0 + sx * (c - 6), y0 + sy * 6)],
+                   fill=(gold_col[0], gold_col[1], gold_col[2], 185), width=2)
+            # 角落鎏金铆钉珠
+            rx, ry = x0 + sx * 8, y0 + sy * 8
+            d.ellipse([rx - 3, ry - 3, rx + 3, ry + 3], fill=(255, 248, 212, 245), outline=(92, 54, 14, 220))
+        # 顶边中点小菱形纹章
+        mx = w // 2
+        d.polygon([(mx, m - 2), (mx + 7, m + 4), (mx, m + 10), (mx - 7, m + 4)], fill=(255, 242, 180, 235), outline=(88, 50, 12, 220))
+        return Image.alpha_composite(im, ov)
+
+    items.append(("ui_card_jade", add_ornate_filigree(build_bevel_button(
         "ui_card_jade", 288, 168, 22,
         outline_col=(12, 52, 42, 255), lip_top=(22, 86, 70, 255), lip_bot=(14, 60, 48, 255),
         face_stops=[(0.0, (54, 142, 118, 250)), (0.55, (36, 104, 88, 250)), (1.0, (24, 76, 66, 252))],
         inner_rim_col=(166, 248, 212, 220), gloss_alpha=56
-    )))
+    ), (162, 238, 204, 200), corner_size=18, double_frame=False, jewel_glow=False)))
     items.append(("ui_card_mahogany", build_bevel_button(
         "ui_card_mahogany", 288, 168, 22,
         outline_col=(14, 34, 40, 255), lip_top=(26, 58, 66, 255), lip_bot=(18, 40, 46, 255),
         face_stops=[(0.0, (44, 88, 96, 250)), (0.55, (30, 64, 72, 250)), (1.0, (20, 46, 54, 252))],
         inner_rim_col=(172, 226, 224, 185), gloss_alpha=46
     )))
-    items.append(("ui_card_gold", build_bevel_button(
+    items.append(("ui_card_gold", add_ornate_filigree(build_bevel_button(
         "ui_card_gold", 288, 168, 22,
         outline_col=(56, 30, 8, 255), lip_top=(128, 78, 22, 255), lip_bot=(88, 50, 14, 255),
-        face_stops=[(0.0, (152, 98, 34, 252)), (0.55, (112, 68, 22, 252)), (1.0, (80, 48, 16, 254))],
-        inner_rim_col=(255, 228, 132, 240), gloss_alpha=64
-    )))
+        face_stops=[(0.0, (164, 108, 38, 252)), (0.55, (118, 72, 24, 252)), (1.0, (82, 48, 16, 254))],
+        inner_rim_col=(255, 228, 132, 240), gloss_alpha=68
+    ), (255, 226, 132, 240), corner_size=24, double_frame=True, jewel_glow=True)))
     items.append(("ui_card_crimson", build_bevel_button(
         "ui_card_crimson", 288, 168, 22,
         outline_col=(54, 14, 14, 255), lip_top=(92, 26, 22, 255), lip_bot=(62, 16, 14, 255),
@@ -482,25 +518,25 @@ def main():
     items.append(("ui_btn_close", build_close_btn("ui_btn_close", 112)))
     items.append(("ui_prod_ring", build_prod_ring("ui_prod_ring", 128)))
 
-    # 6. v0.4.0 Flagship Extensions: Rarity Cards, Bottom Nav Dock, Circular Medallions, Arrow & Hero Cut-In
-    items.append(("ui_card_rare", build_bevel_button(
+    # 6. v1.0.7 Flagship Ornate Rarity Cards (雕花包角 + 品质星芒 + 贵气阶梯拉满！)
+    items.append(("ui_card_rare", add_ornate_filigree(build_bevel_button(
         "ui_card_rare", 288, 168, 22,
         outline_col=(14, 34, 62, 255), lip_top=(24, 72, 128, 255), lip_bot=(16, 48, 92, 255),
-        face_stops=[(0.0, (48, 124, 186, 252)), (0.55, (32, 86, 142, 252)), (1.0, (22, 60, 108, 254))],
-        inner_rim_col=(142, 224, 255, 220), gloss_alpha=54
-    )))
-    items.append(("ui_card_epic", build_bevel_button(
+        face_stops=[(0.0, (54, 134, 198, 252)), (0.55, (32, 86, 146, 252)), (1.0, (20, 56, 104, 254))],
+        inner_rim_col=(148, 228, 255, 230), gloss_alpha=58
+    ), (166, 232, 255, 220), corner_size=20, double_frame=False, jewel_glow=True)))
+    items.append(("ui_card_epic", add_ornate_filigree(build_bevel_button(
         "ui_card_epic", 288, 168, 22,
-        outline_col=(44, 16, 66, 255), lip_top=(96, 36, 138, 255), lip_bot=(66, 22, 98, 255),
-        face_stops=[(0.0, (124, 54, 174, 252)), (0.55, (86, 34, 126, 252)), (1.0, (58, 22, 90, 254))],
-        inner_rim_col=(236, 176, 255, 225), gloss_alpha=58
-    )))
-    items.append(("ui_card_legend", build_bevel_button(
+        outline_col=(44, 14, 68, 255), lip_top=(106, 38, 152, 255), lip_bot=(66, 22, 102, 255),
+        face_stops=[(0.0, (138, 60, 194, 252)), (0.55, (88, 34, 134, 252)), (1.0, (54, 18, 88, 254))],
+        inner_rim_col=(244, 186, 255, 238), gloss_alpha=68
+    ), (244, 194, 255, 240), corner_size=24, double_frame=True, jewel_glow=True)))
+    items.append(("ui_card_legend", add_ornate_filigree(build_bevel_button(
         "ui_card_legend", 288, 168, 22,
-        outline_col=(72, 34, 8, 255), lip_top=(182, 104, 18, 255), lip_bot=(126, 66, 12, 255),
-        face_stops=[(0.0, (242, 178, 52, 254)), (0.52, (194, 118, 24, 254)), (1.0, (132, 72, 16, 254))],
-        inner_rim_col=(255, 246, 184, 245), gloss_alpha=76
-    )))
+        outline_col=(72, 32, 6, 255), lip_top=(196, 114, 20, 255), lip_bot=(132, 68, 12, 255),
+        face_stops=[(0.0, (252, 192, 62, 254)), (0.52, (202, 124, 26, 254)), (1.0, (134, 72, 14, 254))],
+        inner_rim_col=(255, 248, 194, 250), gloss_alpha=84
+    ), (255, 242, 168, 255), corner_size=28, double_frame=True, jewel_glow=True)))
     items.append(("ui_tab_bar", build_panel_modal(
         "ui_tab_bar", 512, 144, 20,
         outer_top=(32, 82, 82, 252), outer_bot=(16, 44, 48, 255),

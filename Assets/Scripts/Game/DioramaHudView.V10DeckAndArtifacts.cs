@@ -178,6 +178,8 @@ namespace SanGuo.Game
                 var oc = p.GetOwnedCard(ui.CardId);
                 bool canUp = session.CanUpgradeCard(ui.CardId);
                 ui.Bg.sprite = GetUiSprite(RarityCardSkin(def.Rarity));
+                if (def.Rarity == Rarity.Legendary) ApplyGoldSheen(ui.Bg);
+                else ui.Bg.material = null;
                 ui.Art.sprite = GetArtSprite(def.SpriteKey);
                 ui.NameTxt.text = def.Name;
                 ui.LvTxt.text = oc.Unlocked ? $"Lv.{oc.Level}" : "未解锁";

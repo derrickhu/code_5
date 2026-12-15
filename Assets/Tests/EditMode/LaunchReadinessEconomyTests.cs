@@ -100,9 +100,9 @@ namespace SanGuo.Tests
             Assert.LessOrEqual(stdAvgAds, 9.0f, $"Standard 日均观影过高 ({stdAvgAds:F2})");
             Assert.AreEqual(0, casual[29].AdsTotal, "Casual 零广告画像应严守 0 观影");
 
-            // 5. 零死货币检查：演武令真实被高频消耗，且无失控千万级货币死水
+            // 5. 零死货币检查：演武令真实被高频消耗，且军衔殿堂高阶铜钱吞吐阀真实消化后期铜钱！
             Assert.GreaterOrEqual(standard[29].TicketsSpent, 60, "演武令必须被真实消费，绝不允许僵尸门票！");
-            Assert.Less(hardcore[29].Coins, 2_000_000, "铜钱库存不得失控通膨！");
+            Assert.Less(hardcore[29].Coins, 1_100_000, "军衔殿堂铜钱吞吐阀应有效消化后期盈余铜钱！");
             Assert.Less(hardcore[29].Wood, 500_000, "木材库存不得失控成死水（王城扩建吞吐阀应消化）！");
         }
 
@@ -240,6 +240,8 @@ namespace SanGuo.Tests
                             session.TryUpgradeArtifact((ArtifactId)a, out _);
                     while (session.TryUnlockNextTerritoryTile(out _, out _)) { }
                     while (session.Progress.TerritoryTilesUnlocked >= 60 && session.TryRoyalExpansion(out _, out _)) { }
+                    while (session.Progress.Coins >= EconomyService.MilitaryRankCoinCost(session.Progress.MilitaryRank) + 2500
+                           && session.TryPromoteMilitaryRank(out _)) { }
                 }
 
                 // 8. 领每日活跃、5 宝箱、观影阶梯箱、7 日目标、成就与奖杯之路

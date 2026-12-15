@@ -79,6 +79,11 @@ namespace SanGuo.Game
         public event Action OnBackToTitle;
         public event Action<bool> OnReplayOrNext;
         public event Action OnClaimDoubleReward;
+        public event Action OnShareBattleReport;
+        public event Action OnActivateFriendAssist;
+
+        Material _goldSheenMat;
+        readonly List<RectTransform> _lobbyEmbers = new List<RectTransform>();
 
         Font _heavyFont;
         Font _boldFont;
@@ -349,6 +354,7 @@ namespace SanGuo.Game
                 "icon_hud_home", "icon_hud_sound_on", "icon_hud_sound_off", "icon_hud_speed",
                 "icon_artifact_wood", "icon_artifact_qimen", "icon_artifact_charm", "icon_artifact_drum", "icon_artifact_seal",
                 "icon_shop", "icon_quests", "icon_scroll", "icon_jade", "icon_ticket", "icon_arena_crest",
+                "icon_gacha_hero_pack", "icon_gacha_artifact_pack",
             };
             foreach (string k in iconKeys)
             {
@@ -358,6 +364,23 @@ namespace SanGuo.Game
         }
 
         Sprite GetUiSprite(string key) => _uiSprites.TryGetValue(key, out var sp) ? sp : _fallbackRounded;
+
+        void ApplyGoldSheen(Image img)
+        {
+            if (img == null) return;
+            if (_goldSheenMat == null)
+            {
+                var sh = Shader.Find("SanGuo/UiGoldSheen");
+                if (sh != null) _goldSheenMat = new Material(sh);
+            }
+            if (_goldSheenMat != null) img.material = _goldSheenMat;
+        }
+
+        public void SpawnCounterPopup(Vector3 worldPos, string text, bool isHeroSkill)
+        {
+            Color col = isHeroSkill ? new Color(1.00f, 0.90f, 0.34f, 1f) : new Color(1.00f, 0.62f, 0.24f, 1f);
+            SpawnFloatText(worldPos + new Vector3(0f, isHeroSkill ? 0.55f : 0.25f, 0f), text, col, isHeroSkill ? 30 : 25);
+        }
 
         Sprite GetArtSprite(string resourcePath)
         {
@@ -615,6 +638,17 @@ namespace SanGuo.Game
                 {
                     float shScale = 1f - (hover / 8f) * 0.055f;
                     _islandShadowRt.localScale = new Vector3(shScale, shScale, 1f);
+                }
+                for (int e = 0; e < _lobbyEmbers.Count; e++)
+                {
+                    var ert = _lobbyEmbers[e];
+                    if (ert == null) continue;
+                    float t = Time.unscaledTime * (0.45f + (e % 3) * 0.14f) + e * 1.15f;
+                    float ex = ((e % 4) - 1.5f) * 195f + Mathf.Sin(t * 1.3f) * 24f;
+                    float ey = -110f + ((t * 54f) % 460f);
+                    ert.anchoredPosition = new Vector2(ex, ey);
+                    float pulse = 0.65f + 0.35f * Mathf.Sin(t * 3.2f);
+                    ert.localScale = new Vector3(pulse, pulse, 1f);
                 }
             }
             if (_startBattleBtnRt != null && _titlePanel != null && _titlePanel.activeSelf)
@@ -1659,6 +1693,27 @@ namespace SanGuo.Game
             _titleArenaIslandImg.preserveAspect = true;
             _titleArenaIslandImg.raycastTarget = false;
 
+            // 0C. 大厅活景微光粒子（8 枚柔和鎏金火星在赤壁岛台周围缓升闪烁，静止 3 秒依然栩栩如生！）
+            _lobbyEmbers.Clear();
+            var glowSpr = Sprite.Create(HexDioramaMeshes.BuildLanternGlowTexture(32), new Rect(0, 0, 32, 32), new Vector2(0.5f, 0.5f));
+            for (int e = 0; e < 8; e++)
+            {
+                var eg = new GameObject($"LobbyEmber_{e}");
+                eg.transform.SetParent(prt, false);
+                var ert = eg.AddComponent<RectTransform>();
+                ert.anchorMin = ert.anchorMax = ert.pivot = new Vector2(0.5f, 0.5f);
+                float ex = ((e % 4) - 1.5f) * 190f + (e >= 4 ? 75f : -40f);
+                float ey = -40f + (e * 62f) % 340f;
+                ert.anchoredPosition = new Vector2(ex, ey);
+                float esz = 18f + (e % 3) * 8f;
+                ert.sizeDelta = new Vector2(esz, esz);
+                var eImg = eg.AddComponent<Image>();
+                eImg.sprite = glowSpr;
+                eImg.color = new Color(1f, 0.88f, 0.44f, 0.58f);
+                eImg.raycastTarget = false;
+                _lobbyEmbers.Add(ert);
+            }
+
             // 1. 顶部左侧紧凑主公名片卡（严格留白右侧避开微信胶囊，点击直达个人中心！）
             var profCard = MakeSlicedBox("ProfileCard", prt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(24, -14), new Vector2(648, 86), "ui_hud_topbar");
             var profBtn = profCard.gameObject.AddComponent<Button>();
@@ -1801,6 +1856,7 @@ namespace SanGuo.Game
 
             var startBtn = MakeArtButton("StartBattleBtn", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 408), new Vector2(468, 124), UiBtnStyle.Jade, "   出征 第1关", 40, out _titleStartBtnTxt);
             _startBattleBtnRt = startBtn.GetComponent<RectTransform>();
+            ApplyGoldSheen(startBtn.GetComponent<Image>());
             MakeIcon("StartSwordIcon", startBtn.transform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(36, 4), new Vector2(64, 64), "icon_swords_vs");
             startBtn.onClick.AddListener(() => OnStartStage?.Invoke(_selectedStageIdx));
 
@@ -2249,10 +2305,15 @@ namespace SanGuo.Game
             _resDoubleBtn.onClick.AddListener(() => { if (!_doubleClaimed) OnClaimDoubleReward?.Invoke(); });
 
             _resPrimaryBtn = MakeArtButton("PrimaryResBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 122), new Vector2(740, 94), UiBtnStyle.Jade, "继续联网匹配", 34, out _resPrimaryBtnTxt);
+            ApplyGoldSheen(_resPrimaryBtn.GetComponent<Image>());
             _resPrimaryBtn.onClick.AddListener(() => OnReplayOrNext?.Invoke(!_lastMatchWon));
 
-            var homeBtn = MakeArtButton("HomeResBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 30), new Vector2(400, 76), UiBtnStyle.Slate, "返回沙盘大厅", 27, out _);
+            var homeBtn = MakeArtButton("HomeResBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-190, 30), new Vector2(356, 76), UiBtnStyle.Slate, "返回沙盘大厅", 26, out _);
             homeBtn.onClick.AddListener(() => OnBackToTitle?.Invoke());
+
+            var shareReportBtn = MakeArtButton("ShareReportResBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(190, 30), new Vector2(356, 76), UiBtnStyle.Gold, "★ 晒战报 +120玉", 25, out _);
+            ApplyGoldSheen(shareReportBtn.GetComponent<Image>());
+            shareReportBtn.onClick.AddListener(() => OnShareBattleReport?.Invoke());
 
             _resultModal.SetActive(false);
         }

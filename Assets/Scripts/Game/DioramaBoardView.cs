@@ -405,6 +405,12 @@ namespace SanGuo.Game
                 "Art/Units/unit_wei_archer_anim",
                 "Art/Units/unit_wei_cavalry_anim",
                 "Art/Units/unit_wei_boss_anim",
+                "Art/Units/unit_qun_lvbu_anim",
+                "Art/Units/unit_wu_zhouyu_anim",
+                "Art/Units/unit_shu_zhangfei_anim",
+                "Art/Units/unit_wei_simayi_anim",
+                "Art/Units/unit_qun_diaochan_anim",
+                "Art/Units/unit_wei_dianwei_anim",
                 "Art/Tokens/tok_mine",
                 "Art/Tokens/tok_mystery",
                 "Art/Tokens/tok_tower",
@@ -420,6 +426,10 @@ namespace SanGuo.Game
                 "Art/Vfx/fx_zhaoyun_dragon",
                 "Art/Vfx/fx_steel_slash",
                 "Art/Vfx/fx_hero_impact",
+                "Art/Vfx/fx_skill_firestorm",
+                "Art/Vfx/fx_skill_frostnova",
+                "Art/Vfx/fx_skill_crimson_cleave",
+                "Art/Vfx/fx_skill_shield_sanctuary",
             };
             foreach (string p in paths)
             {
@@ -827,6 +837,59 @@ namespace SanGuo.Game
                             0.28f, 0.55f, 1.25f, 35f, true, ev.Faction == Faction.Player ? new Color(1f, 0.96f, 0.72f, 0.96f) : new Color(1f, 0.70f, 0.54f, 0.96f));
                         SpawnVfx("fx_hero_impact", hitPos, hitPos + new Vector3(0f, 0.10f, 0f),
                             0.24f, 0.36f, 1.00f, 190f, false, new Color(1f, 0.88f, 0.48f, 0.90f));
+                    }
+                    break;
+                }
+                case SimEventKind.HeroSkillCast:
+                {
+                    Vector3 fromPos = new Vector3(ev.X, 0.92f, ev.Z);
+                    Vector3 hitPos  = new Vector3(ev.TargetX, 0.88f, ev.TargetZ);
+                    AddTrauma(ev.SkillKind == HeroSkillKind.UnrivaledHalberd || ev.SkillKind == HeroSkillKind.ChibiFirestorm ? 0.24f : 0.14f);
+                    TriggerHeroHitStopNear(ev.X, ev.Z, 0.042f);
+                    switch (ev.SkillKind)
+                    {
+                        case HeroSkillKind.QinglongCleave:
+                            SpawnDualPassVfx("fx_guanyu_cleave", Vector3.Lerp(fromPos, hitPos, 0.45f), hitPos + new Vector3(0f, 0.15f, 0f),
+                                0.46f, 1.05f, 2.35f, 45f, true, Color.white);
+                            SpawnDualPassVfx("fx_hero_impact", hitPos, hitPos + new Vector3(0f, 0.14f, 0f),
+                                0.36f, 0.55f, 1.55f, 160f, false, new Color(0.70f, 1f, 0.82f, 0.95f));
+                            break;
+                        case HeroSkillKind.DragonPierce:
+                            SpawnDualPassVfx("fx_zhaoyun_dragon", fromPos, hitPos + new Vector3(0f, 0.12f, 0f),
+                                0.44f, 0.95f, 2.25f, 0f, true, new Color(0.86f, 0.96f, 1f, 1f));
+                            SpawnDualPassVfx("fx_hero_impact", hitPos, hitPos + new Vector3(0f, 0.14f, 0f),
+                                0.34f, 0.50f, 1.48f, -180f, false, new Color(0.68f, 0.94f, 1f, 0.95f));
+                            break;
+                        case HeroSkillKind.UnrivaledHalberd:
+                            SpawnDualPassVfx("fx_skill_crimson_cleave", fromPos, fromPos + new Vector3(0f, 0.18f, 0.15f),
+                                0.52f, 1.15f, 2.75f, 125f, false, Color.white);
+                            SpawnDualPassVfx("fx_hero_impact", hitPos, hitPos + new Vector3(0f, 0.18f, 0f),
+                                0.42f, 0.65f, 1.85f, -150f, false, new Color(1f, 0.52f, 0.34f, 0.96f));
+                            break;
+                        case HeroSkillKind.ChibiFirestorm:
+                            SpawnDualPassVfx("fx_skill_firestorm", hitPos + new Vector3(0f, 0.45f, 0f), hitPos + new Vector3(0f, 0.10f, 0f),
+                                0.62f, 0.72f, 2.55f, 75f, false, Color.white);
+                            SpawnVfx("fx_chibi_fire", hitPos, hitPos + new Vector3(0f, 0.25f, 0f),
+                                0.52f, 0.85f, 2.10f, -60f, false, new Color(1f, 0.72f, 0.36f, 0.90f));
+                            break;
+                        case HeroSkillKind.FrostThunderNova:
+                            SpawnDualPassVfx("fx_skill_frostnova", hitPos, hitPos + new Vector3(0f, 0.12f, 0f),
+                                0.64f, 0.68f, 2.65f, -65f, false, Color.white);
+                            SpawnVfx("fx_hero_impact", hitPos, hitPos + new Vector3(0f, 0.18f, 0f),
+                                0.38f, 0.55f, 1.65f, 140f, false, new Color(0.62f, 0.92f, 1f, 0.92f));
+                            break;
+                        case HeroSkillKind.SiegeRoar:
+                            SpawnDualPassVfx("fx_skill_crimson_cleave", Vector3.Lerp(fromPos, hitPos, 0.5f), hitPos,
+                                0.44f, 0.85f, 2.10f, -40f, true, new Color(1f, 0.86f, 0.46f, 1f));
+                            SpawnVfx("fx_clash_burst", hitPos, hitPos + new Vector3(0f, 0.16f, 0f),
+                                0.40f, 0.55f, 1.75f, 150f, false, new Color(1f, 0.80f, 0.34f, 0.96f));
+                            break;
+                        case HeroSkillKind.JadeSanctuary:
+                        case HeroSkillKind.LotusHeal:
+                            Color auraC = ev.SkillKind == HeroSkillKind.LotusHeal ? new Color(1f, 0.76f, 0.90f, 0.96f) : Color.white;
+                            SpawnDualPassVfx("fx_skill_shield_sanctuary", fromPos + new Vector3(0f, -0.35f, 0f), fromPos + new Vector3(0f, 0.22f, 0f),
+                                0.68f, 0.82f, 2.25f, 45f, false, auraC);
+                            break;
                     }
                     break;
                 }
@@ -1668,9 +1731,13 @@ namespace SanGuo.Game
                 float flipX = uv.HasAnimSheet
                     ? uv.CommittedFlipX
                     : (u.Faction == Faction.Player ? uv.CommittedFlipX : -uv.CommittedFlipX);
-                float marchTilt = (!attacking && !uv.HasAnimSheet && u.IsMoving) ? Mathf.Sin(u.WalkPhase * Mathf.PI * 0.5f) * 5.2f : 0f;
-                uv.SpriteTf.localScale = new Vector3(baseSz * uv.Aspect * flipX * atkScaleX, baseSz * atkScaleY, 1f);
+                float stridePulse = (!attacking && !uv.HasAnimSheet && u.IsMoving) ? Mathf.Sin(u.WalkPhase * Mathf.PI * 0.5f) : 0f;
+                float marchTilt = stridePulse * 3.8f;
+                float squashX = (!attacking && !uv.HasAnimSheet && u.IsMoving) ? (1f + Mathf.Abs(stridePulse) * 0.055f) : 1f;
+                float squashY = (!attacking && !uv.HasAnimSheet && u.IsMoving) ? (1f - Mathf.Abs(stridePulse) * 0.045f) : 1f;
+                uv.SpriteTf.localScale = new Vector3(baseSz * uv.Aspect * flipX * atkScaleX * squashX, baseSz * atkScaleY * squashY, 1f);
                 uv.SpriteTf.rotation = _cam.transform.rotation * Quaternion.Euler(0f, 0f, (atkLeanDeg + marchTilt) * flipX);
+                uv.SpriteMat.SetColor("_Color", u.SlowTimer > 0f ? new Color(0.68f, 0.90f, 1.00f, 1f) : Color.white);
                 uv.SpriteMat.SetFloat("_Flash", u.HitFlash * 0.36f);
                 uv.SpriteMat.SetFloat("_GoldRim", u.StarLevel >= 3 ? 0.96f : (u.StarLevel >= 2 ? 0.72f : (cardRar >= Rarity.Epic ? 0.34f : 0f)));
 

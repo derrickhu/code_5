@@ -25,6 +25,7 @@ namespace SanGuo.Game
         readonly Image[] _campChapterBgs = new Image[6];
         readonly List<StageNodeUi> _campStageNodes = new List<StageNodeUi>();
         Text _campIntelTitleTxt, _campIntelPowerTxt, _campIntelLandmarkTxt, _campIntelBossTxt, _campIntelRewardTxt;
+        Image _campBossPortImg;
         Button _campCounterBtn, _campSweepBtn, _campBattleBtn, _campEndlessBtn;
         Text _campSweepBtnTxt, _campEndlessBtnTxt;
         int _campChapterIdx;
@@ -151,7 +152,21 @@ namespace SanGuo.Game
             if (_campIntelPowerTxt != null)
                 _campIntelPowerTxt.text = $"推荐战力：{sel.RecommendedPower:N0}   |   我方当前：{(powerOk ? "<color=#228B4E>" : "<color=#C43426>")}{curPow:N0}</color>   |   演武令：{p.ArenaTickets}";
             if (_campIntelLandmarkTxt != null)
-                _campIntelLandmarkTxt.text = $"中立战略据点：{LandmarkDisplayDesc(sel.Landmark)}";
+            {
+                string[] terrainTags = { "中原阔野·85格", "长坂双潭·两翼包抄", "赤壁双桥·3D石桥争渡", "官渡咽喉·单桥锁江", "虎牢斜峡·双湖险隘", "五丈八卦·四象星阵" };
+                string tTag = terrainTags[Math.Max(0, sel.ChapterIndex) % terrainTags.Length];
+                _campIntelLandmarkTxt.text = $"地形【{tTag}】 · 据点：{LandmarkDisplayDesc(sel.Landmark)}";
+            }
+            if (_campBossPortImg != null)
+            {
+                string bossArt = sel.ChapterIndex == 0 ? "Art/Units/unit_wei_soldier"
+                               : sel.ChapterIndex == 1 ? "Art/Units/unit_wei_cavalry"
+                               : sel.ChapterIndex == 2 ? "Art/Units/unit_wei_dianwei"
+                               : sel.ChapterIndex == 3 ? "Art/Units/unit_qun_xiliang"
+                               : sel.ChapterIndex == 4 ? "Art/Units/unit_qun_lvbu"
+                               : "Art/Units/unit_wei_simayi";
+                _campBossPortImg.sprite = GetArtSprite(bossArt);
+            }
             if (_campIntelBossTxt != null)
                 _campIntelBossTxt.text = sel.IsBossStage
                     ? $"⚠ 城主 Boss【{sel.BossName}】：{sel.BossHint}（推荐：{MasterCatalog.CampName(sel.RecommendedCamp)} + {MasterCatalog.GetArtifact(sel.RecommendedArtifact).Name}）"
@@ -169,10 +184,11 @@ namespace SanGuo.Game
 
             if (_campEndlessBtn != null)
             {
-                bool endlessOpen = p.HighestCampaignStage >= 60;
+                bool endlessOpen = p.HighestCampaignStage >= 20;
                 _campEndlessBtn.gameObject.SetActive(endlessOpen);
+                var affix = EconomyService.GetWeeklyEndlessAffix(session.TodayDayKey);
                 if (_campEndlessBtnTxt != null)
-                    _campEndlessBtnTxt.text = $"★ 无尽群雄争霸 · 挑战第 {Math.Max(61, p.EndlessFloor + 1)} 层";
+                    _campEndlessBtnTxt.text = $"★ 无尽词条周赛【{affix.Name}】 · 第 {Math.Max(61, p.EndlessFloor + 1)} 层 · 积分 {p.WeeklyEndlessScore}";
             }
         }
 
@@ -374,9 +390,18 @@ namespace SanGuo.Game
             StretchFull(_campIntelLandmarkTxt.rectTransform, 14f);
 
             var bossCard = MakeSlicedBox("BossCard", intelBox, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1),
-                new Vector2(0, -220), new Vector2(852, 134), "ui_card_stat_ivory");
-            _campIntelBossTxt = MakeText("BossT", bossCard, "", _boldFont, 22, new Color(0.54f, 0.16f, 0.10f, 1f), TextAnchor.MiddleCenter);
-            StretchFull(_campIntelBossTxt.rectTransform, 16f);
+                new Vector2(0, -220), new Vector2(852, 138), "ui_card_stat_ivory");
+            var bossFrame = MakeSlicedBox("BossPortFrame", bossCard, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f),
+                new Vector2(14, 0), new Vector2(114, 114), "ui_card_crimson");
+            var bpGo = new GameObject("BossPort");
+            bpGo.transform.SetParent(bossFrame, false);
+            StretchFull(bpGo.AddComponent<RectTransform>(), 8f);
+            _campBossPortImg = bpGo.AddComponent<Image>();
+            _campBossPortImg.preserveAspect = true;
+            _campBossPortImg.raycastTarget = false;
+            _campIntelBossTxt = MakeText("BossT", bossCard, "", _boldFont, 21, new Color(0.54f, 0.16f, 0.10f, 1f), TextAnchor.MiddleLeft);
+            _campIntelBossTxt.rectTransform.anchorMin = Vector2.zero; _campIntelBossTxt.rectTransform.anchorMax = Vector2.one;
+            _campIntelBossTxt.rectTransform.offsetMin = new Vector2(144, 10); _campIntelBossTxt.rectTransform.offsetMax = new Vector2(-16, -10);
 
             _campIntelRewardTxt = MakeText("IRew", intelBox, "", _heavyFont, 23, new Color(0.14f, 0.34f, 0.22f, 1f), TextAnchor.MiddleCenter);
             _campIntelRewardTxt.rectTransform.anchorMin = new Vector2(0, 1); _campIntelRewardTxt.rectTransform.anchorMax = new Vector2(1, 1); _campIntelRewardTxt.rectTransform.pivot = new Vector2(0.5f, 1);

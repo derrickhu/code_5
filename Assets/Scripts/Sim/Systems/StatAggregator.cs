@@ -143,13 +143,21 @@ namespace SanGuo.Sim
                 breakdown.ArtifactPower += 180 + Math.Max(0, lv - 1) * 120;
             }
 
-            // 4. 王城扩建高阶吞吐阀光环（60 格满后生效）
+            // 4. 王城扩建（木材吞吐阀）+ 军衔殿堂（铜钱高阶吞吐阀）全局光环
             if (prog.RoyalExpansionRank > 0)
             {
                 float royalPct = Math.Min(0.60f, prog.RoyalExpansionRank * 0.02f);
                 ctx.GlobalAtkMult += royalPct;
                 ctx.GlobalHpMult += royalPct;
-                breakdown.RoyalPower = prog.RoyalExpansionRank * 160;
+                breakdown.RoyalPower += prog.RoyalExpansionRank * 160;
+            }
+            if (prog.MilitaryRank > 0)
+            {
+                int mr = Math.Min(30, prog.MilitaryRank);
+                float rankPct = mr * 0.015f;
+                ctx.GlobalAtkMult += rankPct;
+                ctx.GlobalHpMult += rankPct;
+                breakdown.RoyalPower += mr * 220;
             }
 
             // 5. 阵营×职业羁绊战力评分

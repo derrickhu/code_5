@@ -699,6 +699,50 @@ namespace SanGuo.Game
                 else _hud.ShowToastBanner(msg);
             };
 
+            _hud.OnPromoteMilitaryRank += () =>
+            {
+                if (_session.TryPromoteMilitaryRank(out var msg))
+                {
+                    _audio.Play("sfx_unlock_ceremony", 0.94f);
+                    PlatformService.VibrateMedium();
+                    RefreshLobbyUi();
+                    _hud.ShowToastBanner(msg);
+                }
+                else
+                {
+                    _audio.Play("sfx_click", 0.5f);
+                    _hud.ShowToastBanner(msg);
+                }
+            };
+
+            _hud.OnShareBattleReport += () =>
+            {
+                _audio.Play("sfx_epic_pull", 0.90f);
+                PlatformService.ShareToFriend();
+                if (_session.TryClaimDailyBattleReportShare(out var msg))
+                {
+                    RefreshLobbyUi();
+                    _hud.ShowToastBanner(msg);
+                }
+                else _hud.ShowToastBanner(msg);
+            };
+
+            _hud.OnActivateFriendAssist += () =>
+            {
+                if (_session.TryActivateFriendAssist("微信盟友", out var msg))
+                {
+                    _audio.Play("sfx_unlock_ceremony", 0.88f);
+                    PlatformService.VibrateLight();
+                    RefreshLobbyUi();
+                    _hud.ShowToastBanner(msg);
+                }
+                else
+                {
+                    _audio.Play("sfx_click", 0.55f);
+                    _hud.ShowToastBanner(msg);
+                }
+            };
+
             _hud.OnOpenQuestHub += () =>
             {
                 if (!EnsureFeatureOrToast(FeatureId.QuestHub)) return;
@@ -1412,6 +1456,7 @@ namespace SanGuo.Game
                             {
                                 _audio.DuckBgm(0.8f, 0.35f);
                                 _audio.Play("sfx_epic_pull", 0.9f);
+                                _audio.PlayHeroVoiceForCard(ev.CardId, ev.UnitKind);
                                 PlatformService.VibrateMedium();
                                 _hud.ShowToastBanner($"★ 欧气爆棚！建出【{ev.Label}】！");
                             }
@@ -1484,10 +1529,24 @@ namespace SanGuo.Game
                             _hud.SpawnFloatText(new Vector3(ev.TargetX, 1.05f, ev.TargetZ), $"-{ev.Value}",
                                 ev.Faction == Faction.Player ? new Color(1f, 0.86f, 0.34f, 1f) : new Color(1f, 0.44f, 0.36f, 1f), 23);
                         break;
+                    case SimEventKind.HeroSkillCast:
+                        _audio.PlayHeroStrike(ev.UnitKind);
+                        if (ev.Faction == Faction.Player)
+                        {
+                            _audio.PlayHeroVoiceForCard(ev.CardId, ev.UnitKind);
+                            if (!string.IsNullOrEmpty(ev.Label))
+                                _hud.SpawnCounterPopup(new Vector3(ev.X, 1.05f, ev.Z), $"★{ev.Label}!", true);
+                        }
+                        break;
+                    case SimEventKind.CounterHit:
+                        if (!string.IsNullOrEmpty(ev.Label))
+                            _hud.SpawnCounterPopup(new Vector3(ev.TargetX, 1.02f, ev.TargetZ), ev.Label, false);
+                        break;
                     case SimEventKind.UltimateCast:
                         if (ev.Faction == Faction.Player)
                         {
                             _audio.PlayArtifactUltimate(ev.ArtifactId);
+                            _audio.PlayHeroVoice(ev.ArtifactId == ArtifactId.ImperialSeal ? "vo_ult_seal" : "vo_ult_chibi", true);
                             PlatformService.VibrateMedium();
                             _hud.ClearCardReveals();
                         }
@@ -1535,6 +1594,7 @@ namespace SanGuo.Game
                         }
                         _audio.DuckBgm(2.2f, 0.22f);
                         _audio.Play(won ? "sfx_victory" : "sfx_defeat", 0.95f);
+                        if (won) _audio.PlayHeroVoice("vo_victory", true);
                         if (won)
                         {
                             _hud.ShowResultModal(_sim, _progress);
@@ -1596,6 +1656,8 @@ namespace SanGuo.Game
             richSess.Progress.Jade = 1680;
             richSess.Progress.Scrolls = 420;
             richSess.Progress.TerritoryTilesUnlocked = 26;
+            richSess.Progress.MilitaryRank = 5;
+            richSess.Progress.WeeklyEndlessScore = 460;
             richSess.Progress.LastIdleClaimUtcSec = fixedNow - 18000L;
             richSess.Progress.LoginDays = 5;
             richSess.Progress.DailyAdWatchCount = 4;
@@ -1689,8 +1751,8 @@ namespace SanGuo.Game
             yield return CaptureFrame(Path.Combine(outDir, "12_profile_hub.png"));
             _hud.HideProfileModal();
 
-            // 4. 局内实拍（战役 Boss 关 + 6 大兵种差异化建筑 + 2★/3★ 鎏金台基战旗 + 零弹窗实时流！）
-            var bossStage = MasterCatalog.GetCampaignStage(15);
+            // 4. 局内实拍（第 3 章赤壁双桥 3D 跨江石桥地形 + 6 大兵种差异化建筑 + 名将主动特技光效 + 2★ 鎏金战旗！）
+            var bossStage = MasterCatalog.GetCampaignStage(25);
             _sim = BattleSim.CreateForCampaign(bossStage, _progress, 5150, false);
             _board.BindSim(_sim);
             _board.SetLobbyPresentation(false);

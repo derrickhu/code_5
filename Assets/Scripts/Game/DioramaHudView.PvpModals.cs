@@ -243,25 +243,30 @@ namespace SanGuo.Game
             AddShadowOutline(hdr.gameObject, new Color(0.08f, 0.03f, 0.02f, 0.95f));
             MakeCloseButton("CloseLbX", box, new Vector2(-18, -18), () => _leaderboardModal.SetActive(false));
 
-            var sub = MakeText("LbSub", box, "云端实时联机段位排行 · 胜 +28 杯", _heavyFont, 26, ColCreamText, TextAnchor.MiddleCenter);
-            sub.rectTransform.anchoredPosition = new Vector2(0, 376);
-            sub.rectTransform.sizeDelta = new Vector2(820, 42);
+            var sub = MakeText("LbSub", box, "20人周末演武小组赛（前5晋级领玉璧） · 胜 +28 杯", _heavyFont, 24, ColGoldTrim, TextAnchor.MiddleCenter);
+            sub.rectTransform.anchoredPosition = new Vector2(0, 386);
+            sub.rectTransform.sizeDelta = new Vector2(840, 40);
 
             _lbRows.Clear();
             for (int i = 0; i < 8; i++)
             {
-                float y = 286f - i * 76f;
-                string cardSkin = i == 0 ? "ui_card_gold" : (i < 3 ? "ui_card_jade" : "ui_card_mahogany");
-                var rowBg = MakeSlicedBox($"LbRow_{i}", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, y), new Vector2(848, 66), cardSkin);
+                float y = 310f - i * 70f;
+                string cardSkin = i == 0 ? "ui_card_legend" : (i < 3 ? "ui_card_jade" : "ui_card_mahogany");
+                var rowBg = MakeSlicedBox($"LbRow_{i}", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, y), new Vector2(848, 62), cardSkin);
                 if (i < 3)
-                    MakeIcon("RankIcon", rowBg, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(18, 2), new Vector2(40, 40), "icon_trophy");
-                var rowTxt = MakeText("Txt", rowBg, "", _heavyFont, 25, ColCreamText, TextAnchor.MiddleLeft);
+                    MakeIcon("RankIcon", rowBg, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(18, 2), new Vector2(38, 38), "icon_trophy");
+                var rowTxt = MakeText("Txt", rowBg, "", _heavyFont, 24, ColCreamText, TextAnchor.MiddleLeft);
                 rowTxt.rectTransform.anchorMin = Vector2.zero; rowTxt.rectTransform.anchorMax = Vector2.one;
                 rowTxt.rectTransform.offsetMin = new Vector2(i < 3 ? 68 : 26, 2); rowTxt.rectTransform.offsetMax = new Vector2(-24, 2);
                 _lbRows.Add(rowTxt);
             }
 
-            var closeBtn = MakeArtButton("CloseLbBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 40), new Vector2(380, 88), UiBtnStyle.Jade, "返回大厅", 30, out _);
+            // 好友助战借将协作条 + 底部返回按钮（驱动微信好友互助留存！）
+            var assistBtn = MakeArtButton("FriendAssistBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-196, 40), new Vector2(390, 84), UiBtnStyle.Gold, "★ 好友借将助战 (+10%攻血)", 23, out _);
+            ApplyGoldSheen(assistBtn.GetComponent<Image>());
+            assistBtn.onClick.AddListener(() => OnActivateFriendAssist?.Invoke());
+
+            var closeBtn = MakeArtButton("CloseLbBtn", box, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(216, 40), new Vector2(336, 84), UiBtnStyle.Jade, "返回大厅", 28, out _);
             closeBtn.onClick.AddListener(() => _leaderboardModal.SetActive(false));
             _leaderboardModal.SetActive(false);
         }

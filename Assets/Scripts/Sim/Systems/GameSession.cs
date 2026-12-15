@@ -60,6 +60,8 @@ namespace SanGuo.Sim
             p.DailyTicketRefillCount = 0;
             p.DailyOffline2xCount = 0;
             p.DailySweepsUsed = 0;
+            p.DailyShareRewardClaimed = false;
+            p.DailyFriendAssistClaimed = false;
 
             // 当日倍速特权严格在 UTC+8 零点清零（杜绝永久放水漏水！）
             p.DailySpeedRvCount = 0;

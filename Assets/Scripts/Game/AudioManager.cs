@@ -32,6 +32,7 @@ namespace SanGuo.Game
         float _lastClashTime;
         float _lastUpgradeTime;
         int _upgradeCombo;
+        float _lastVoiceTime = -10f;
         bool _bgmMuted;
         bool _sfxMuted;
         bool _pausedByLifecycle;
@@ -76,7 +77,10 @@ namespace SanGuo.Game
                 "sfx_arrow", "sfx_clash", "sfx_ultimate_fire", "sfx_stratagem",
                 "sfx_victory", "sfx_defeat",
                 "sfx_gacha_charge", "sfx_gacha_gold_flip", "sfx_chest_open",
-                "sfx_territory_unlock", "sfx_boss_horn", "sfx_unlock_ceremony"
+                "sfx_territory_unlock", "sfx_boss_horn", "sfx_unlock_ceremony",
+                "vo_guanyu", "vo_zhaoyun", "vo_lvbu", "vo_zhouyu",
+                "vo_zhangfei", "vo_simayi", "vo_diaochan", "vo_zhangjiao",
+                "vo_dianwei", "vo_ult_chibi", "vo_ult_seal", "vo_victory"
             };
             for (int i = 0; i < names.Length; i++)
             {
@@ -254,6 +258,41 @@ namespace SanGuo.Game
             DuckBgm(starLevel >= 3 ? 1.4f : 0.95f, 0.28f);
             Play("sfx_merge_star", 0.95f, 0.02f);
             if (starLevel >= 3) Play("sfx_gacha_gold_flip", 0.90f, 0.01f);
+        }
+
+        /// <summary>v1.0.7 12 轨高燃三国名将/大招短语音（内置 4.2s 防重叠冷切 + 自动 BGM Ducking！）。</summary>
+        public void PlayHeroVoice(string voKey, bool force = false)
+        {
+            if (_sfxMuted || _sfx == null || RewardGate.IsAdShowing || string.IsNullOrEmpty(voKey)) return;
+            float now = Time.unscaledTime;
+            if (!force && now - _lastVoiceTime < 4.2f) return;
+            if (!_clips.TryGetValue(voKey, out var clip) || clip == null) return;
+            _lastVoiceTime = now;
+            DuckBgm(1.6f, 0.26f);
+            _sfx.pitch = 1f;
+            _sfx.PlayOneShot(clip, 0.96f);
+        }
+
+        public void PlayHeroVoiceForCard(int cardId, UnitKind fallbackKind = UnitKind.ShuSpear, bool force = false)
+        {
+            string key = null;
+            switch (cardId)
+            {
+                case 4:  key = "vo_guanyu"; break;
+                case 5:  key = "vo_zhaoyun"; break;
+                case 22: key = "vo_lvbu"; break;
+                case 15: key = "vo_zhouyu"; break;
+                case 3:  key = "vo_zhangfei"; break;
+                case 10: key = "vo_simayi"; break;
+                case 20: key = "vo_diaochan"; break;
+                case 21: key = "vo_zhangjiao"; break;
+                case 9:  key = "vo_dianwei"; break;
+                default:
+                    if (fallbackKind == UnitKind.ShuGuanYu) key = "vo_guanyu";
+                    else if (fallbackKind == UnitKind.ShuZhaoYun) key = "vo_zhaoyun";
+                    break;
+            }
+            if (!string.IsNullOrEmpty(key)) PlayHeroVoice(key, force);
         }
 
         public void PlayLandmarkCaptured(bool byPlayer)

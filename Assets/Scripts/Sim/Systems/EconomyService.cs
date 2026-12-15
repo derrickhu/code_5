@@ -61,6 +61,34 @@ namespace SanGuo.Sim
             return 4500 + Math.Max(0, currentRank) * 900;
         }
 
+        /// <summary>v1.0.7「军衔殿堂」铜钱高阶吞吐阀：消化中后期盈余铜钱并赋予永久全军攻血与三国官职荣耀（0..30阶）。</summary>
+        public static int MilitaryRankCoinCost(int currentRank)
+        {
+            int r = Math.Max(0, Math.Min(29, currentRank));
+            return (int)(Math.Round((4200.0 * Math.Pow(1.16, r)) / 100.0) * 100.0);
+        }
+
+        public static string MilitaryRankTitle(int rank)
+        {
+            if (rank >= 28) return "九锡汉中王";
+            if (rank >= 24) return "大司马";
+            if (rank >= 20) return "骠骑大将军";
+            if (rank >= 16) return "车骑将军";
+            if (rank >= 12) return "镇东将军";
+            if (rank >= 8)  return "偏将军";
+            if (rank >= 4)  return "讨逆中郎将";
+            if (rank >= 1)  return "新锐校尉";
+            return "义军百夫长";
+        }
+
+        public static (int AffixId, string Name, string Desc) GetWeeklyEndlessAffix(int dayKey)
+        {
+            int weekIdx = Math.Max(0, (dayKey / 7)) % 3;
+            if (weekIdx == 0) return (1, "疾风骤雨", "全军移速 +20% · 快攻破城积分翻倍！");
+            if (weekIdx == 1) return (2, "金戈铁马", "骑兵攻击 +25% · 铁骑突阵纵横九州！");
+            return (3, "赤焰连营", "灼烧伤害翻倍 · 东吴火攻席卷全城！");
+        }
+
         public static int ChestDurationSec(int tier)
         {
             switch (tier)

@@ -352,5 +352,65 @@ namespace SanGuo.Tests
             Assert.IsTrue(sawMeleeHit, "Peak-frame melee hit must emit UnitHit right on blade contact!");
             Assert.IsTrue(sawUnitDied, "Defeated unit must emit UnitDied for knockback death dissolve + soul orb!");
         }
+
+        [Test]
+        public void SprintP0AndP2_SixTerrains_HeroActiveSkills_And_EndgameSocialLoops_Work()
+        {
+            // 1. 6 大真实地形拓扑均合法生成且 24 秒内中线发生迎头交战
+            for (int v = 0; v < 6; v++)
+            {
+                var st = new StageDef(v, $"地形{v}", $"拓扑{v}", "", 180f, 75, 4.5f, 1.0f, 100, 200, v);
+                var sim = new BattleSim(st, new PlayerProgress(), 700 + v);
+                Assert.GreaterOrEqual(sim.Grid.Count, 76, $"Terrain {v} must remain spacious");
+                int hits = 0;
+                for (int t = 0; t < 260; t++)
+                {
+                    sim.Step(0.1f);
+                    for (int i = 0; i < sim.Events.Count; i++)
+                        if (sim.Events[i].Kind == SimEventKind.UnitHit || sim.Events[i].Kind == SimEventKind.HeroSkillCast) hits++;
+                    sim.Events.Clear();
+                }
+                Assert.GreaterOrEqual(hits, 6, $"Terrain {v} must allow smooth frontline clash (hits={hits})");
+            }
+
+            // 2. 名将主动特技（周瑜火雨 / 吕布无双戟斩 / 关羽顺劈）真实触发 HeroSkillCast 事件
+            var prog = SaveMigrator.CreateFreshProgress(1_760_000_000L);
+            for (int i = 0; i < prog.OwnedCards.Length; i++) prog.OwnedCards[i].Unlocked = true;
+            prog.ActiveDeck.CardIds = new[] { 11, 16, 22, 15, 4, 5, 10, 20 };
+            var skillSim = BattleSim.CreateForCampaign(MasterCatalog.GetCampaignStage(5), prog, 9911);
+            skillSim.TryClaimEmergencyAirdropViaAd();
+            int skillCasts = 0;
+            for (int t = 0; t < 480 && !skillSim.IsFinished; t++)
+            {
+                if (t % 10 == 0)
+                {
+                    var off = skillSim.Grid.Values.FirstOrDefault(c =>
+                        (c.PlayerOffer == SlotOfferKind.Barracks50 || c.PlayerOffer == SlotOfferKind.Barracks100) &&
+                        skillSim.PlayerGold >= GameDefs.OfferCost(c.PlayerOffer));
+                    if (off != null) skillSim.TryBuildAt(off.Coord);
+                }
+                skillSim.Step(0.1f);
+                for (int i = 0; i < skillSim.Events.Count; i++)
+                    if (skillSim.Events[i].Kind == SimEventKind.HeroSkillCast) skillCasts++;
+                skillSim.Events.Clear();
+            }
+            Assert.GreaterOrEqual(skillCasts, 2, $"Flagship heroes must trigger visible active skills in battle (got {skillCasts})");
+
+            // 3. 军衔殿堂铜钱吞吐阀 + 微信群战报首享 + 好友借将助战全闭环
+            var sess = new GameSession(SaveMigrator.CreateFreshProgress(1_760_000_000L), 404);
+            sess.Progress.Coins = 15000;
+            int powBefore = sess.CurrentPower;
+            Assert.IsTrue(sess.TryPromoteMilitaryRank(out _), "Should promote Military Rank using Coins");
+            Assert.AreEqual(1, sess.Progress.MilitaryRank);
+            Assert.Greater(sess.CurrentPower, powBefore);
+
+            int jadeBefore = sess.Progress.Jade;
+            Assert.IsTrue(sess.TryClaimDailyBattleReportShare(out _), "First daily battle report share should award +120 Jade");
+            Assert.AreEqual(jadeBefore + 120, sess.Progress.Jade);
+            Assert.IsFalse(sess.TryClaimDailyBattleReportShare(out _), "Second daily share must not double-grant");
+
+            Assert.IsTrue(sess.TryActivateFriendAssist("赵子龙", out _), "Friend assist should activate +10% next-match aura");
+            Assert.IsTrue(sess.Progress.FriendAssistActiveForNextMatch);
+        }
     }
 }

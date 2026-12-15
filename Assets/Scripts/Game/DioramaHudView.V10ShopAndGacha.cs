@@ -502,21 +502,23 @@ namespace SanGuo.Game
             void BuildBannerCard(float x, string title, string sub, string iconKey, bool isArt)
             {
                 var bc = MakeSlicedBox(isArt ? "BannerArt" : "BannerHero", gachaZone, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
-                    new Vector2(x, 22), new Vector2(424, 360), isArt ? "ui_card_epic" : "ui_card_gold");
-                MakeIcon("BI", bc, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -14), new Vector2(114, 114), iconKey);
-                var bt = MakeText("BT", bc, title, _heavyFont, 32, ColCreamText, TextAnchor.MiddleCenter);
-                bt.rectTransform.anchoredPosition = new Vector2(0, 18); bt.rectTransform.sizeDelta = new Vector2(390, 42);
-                AddShadowOutline(bt.gameObject, new Color(0.06f, 0.03f, 0.02f, 0.95f));
-                var bs = MakeText("BS", bc, sub, _boldFont, 21, new Color(0.94f, 0.96f, 0.90f, 1f), TextAnchor.MiddleCenter);
-                bs.rectTransform.anchoredPosition = new Vector2(0, -24); bs.rectTransform.sizeDelta = new Vector2(390, 44);
+                    new Vector2(x, 22), new Vector2(424, 366), isArt ? "ui_card_epic" : "ui_card_legend");
+                ApplyGoldSheen(bc.GetComponent<Image>());
+                MakeIcon("BI", bc, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -10), new Vector2(158, 158), iconKey);
+                var bt = MakeText("BT", bc, title, _heavyFont, 31, ColCreamText, TextAnchor.MiddleCenter);
+                bt.rectTransform.anchoredPosition = new Vector2(0, -4); bt.rectTransform.sizeDelta = new Vector2(390, 40);
+                AddShadowOutline(bt.gameObject, new Color(0.06f, 0.03f, 0.02f, 0.96f));
+                var bs = MakeText("BS", bc, sub, _boldFont, 20, new Color(0.96f, 0.96f, 0.90f, 1f), TextAnchor.MiddleCenter);
+                bs.rectTransform.anchoredPosition = new Vector2(0, -40); bs.rectTransform.sizeDelta = new Vector2(392, 38);
 
-                var b1 = MakeArtButton("Pull1", bc, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-98, 22), new Vector2(182, 76), UiBtnStyle.Slate, "单抽 80玉", 22, out _);
+                var b1 = MakeArtButton("Pull1", bc, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-98, 18), new Vector2(182, 74), UiBtnStyle.Slate, "单抽 80玉", 22, out _);
                 b1.onClick.AddListener(() => OnGachaPull?.Invoke(isArt, 1));
-                var b10 = MakeArtButton("Pull10", bc, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(98, 22), new Vector2(186, 76), UiBtnStyle.Gold, "十连 720玉", 22, out _);
+                var b10 = MakeArtButton("Pull10", bc, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(98, 18), new Vector2(186, 74), UiBtnStyle.Gold, "十连 720玉", 22, out _);
+                ApplyGoldSheen(b10.GetComponent<Image>());
                 b10.onClick.AddListener(() => OnGachaPull?.Invoke(isArt, 10));
             }
-            BuildBannerCard(-218f, "三国名将卡匣", "必得武将碎片 · 概率出吕布/周瑜/赵云", "icon_deck", false);
-            BuildBannerCard( 218f, "上古宝物玄匣", "抽取 6 大传奇宝物与海量兵法残卷", "icon_artifact_seal", true);
+            BuildBannerCard(-218f, "三国名将卡匣", "必得武将碎片 · 概率出吕布/周瑜/赵云", "icon_gacha_hero_pack", false);
+            BuildBannerCard( 218f, "上古宝物玄匣", "抽取 6 大传奇宝物与海量兵法残卷", "icon_gacha_artifact_pack", true);
 
             _shopModal.SetActive(false);
         }
