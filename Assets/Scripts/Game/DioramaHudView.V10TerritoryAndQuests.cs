@@ -142,30 +142,33 @@ namespace SanGuo.Game
                 ui.Bg.rectTransform.localScale = Vector3.one;
                 if (isOpen)
                 {
-                    ui.Bg.color = isSealTile ? new Color(1.00f, 0.80f, 0.22f, 1f)
-                                : tile.Kind == TerritoryTileKind.MysteryVault ? new Color(0.95f, 0.72f, 0.24f, 1f)
-                                : tile.Kind == TerritoryTileKind.GoldVein     ? new Color(0.26f, 0.78f, 0.56f, 1f)
-                                : tile.Kind == TerritoryTileKind.RunePavilion ? new Color(0.28f, 0.64f, 0.90f, 1f)
-                                : new Color(0.20f, 0.68f, 0.48f, 1f);
+                    ui.Bg.sprite = GetUiSprite("ui_btn_hud_circle");
+                    ui.Bg.color = isSealTile ? new Color(1.00f, 0.86f, 0.28f, 1f)
+                                : tile.Kind == TerritoryTileKind.MysteryVault ? new Color(0.98f, 0.74f, 0.24f, 1f)
+                                : tile.Kind == TerritoryTileKind.GoldVein     ? new Color(0.24f, 0.86f, 0.60f, 1f)
+                                : tile.Kind == TerritoryTileKind.RunePavilion ? new Color(0.30f, 0.74f, 0.98f, 1f)
+                                : new Color(0.24f, 0.78f, 0.56f, 1f);
                     ui.Label.text = isSealTile ? "玺"
                                   : tile.Kind == TerritoryTileKind.MysteryVault ? "秘"
                                   : tile.Kind == TerritoryTileKind.GoldVein     ? "矿"
                                   : tile.Kind == TerritoryTileKind.RunePavilion ? "攻" : "守";
-                    ui.Label.color = isSealTile ? ColDarkInk : ColCreamText;
+                    ui.Label.color = Color.white;
                     ui.Btn.interactable = false;
                 }
                 else if (isNext)
                 {
-                    ui.Bg.color = new Color(1.00f, 0.86f, 0.30f, 1f);
+                    ui.Bg.sprite = GetUiSprite("ui_btn_gold");
+                    ui.Bg.color = Color.white;
                     ui.Label.text = "拓";
-                    ui.Label.color = ColGoldTrim;
+                    ui.Label.color = Color.white;
                     ui.Btn.interactable = true;
                 }
                 else
                 {
-                    ui.Bg.color = isSealTile ? new Color(0.58f, 0.42f, 0.18f, 0.92f) : new Color(0.18f, 0.24f, 0.26f, 0.84f);
+                    ui.Bg.sprite = GetUiSprite("ui_btn_hud_circle");
+                    ui.Bg.color = isSealTile ? new Color(0.84f, 0.62f, 0.22f, 0.98f) : new Color(0.28f, 0.38f, 0.40f, 0.90f);
                     ui.Label.text = isSealTile ? "玉玺" : (i + 1).ToString();
-                    ui.Label.color = isSealTile ? ColGoldTrim : new Color(0.62f, 0.70f, 0.72f, 0.80f);
+                    ui.Label.color = isSealTile ? ColGoldTrim : new Color(0.82f, 0.88f, 0.88f, 0.88f);
                     ui.Btn.interactable = false;
                 }
             }
@@ -348,14 +351,22 @@ namespace SanGuo.Game
             _tv10Idle2xBtn = MakeArtButton("Idle2xBtn", idleBar, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(216, 18), new Vector2(400, 66), UiBtnStyle.Gold, "★ 观礼双倍征收 (2×)", 24, out _);
             _tv10Idle2xBtn.onClick.AddListener(() => OnClaimIdleTerritory?.Invoke(true));
 
-            // 60 格交互式螺旋六边形沙盘视口（自动几何居正 + 黄金拓土路线连线 + RectMask2D 防溢出！）
+            // 60 格交互式螺旋六边形沙盘视口（铺皇家青瓷六边形暗纹 + 鎏金征服路线 + 玉质发光地块！）
             var mapPanel = MakeSlicedBox("Hex60Canvas", box, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 new Vector2(0, -14), new Vector2(912, 868), "ui_card_mahogany");
             mapPanel.gameObject.AddComponent<RectMask2D>();
+            var hexBgGo = new GameObject("MapHexWaterBg");
+            hexBgGo.transform.SetParent(mapPanel, false);
+            StretchFull(hexBgGo.AddComponent<RectTransform>(), 8f);
+            var hexBgImg = hexBgGo.AddComponent<Image>();
+            hexBgImg.sprite = GetUiSprite("ui_lobby_hex_bg");
+            hexBgImg.color = new Color(0.82f, 0.96f, 0.92f, 0.42f);
+            hexBgImg.raycastTarget = false;
 
-            var legend = MakeText("Legend", mapPanel, "图例：矿=金矿  攻=兵法  守=烽火  秘=奇遇  玉玺=36格送传奇宝物  拓=点击拓土", _boldFont, 18, new Color(0.92f, 0.95f, 0.88f, 0.94f), TextAnchor.MiddleCenter);
+            var legend = MakeText("Legend", mapPanel, "矿·金矿   攻·兵法   守·烽火   秘·奇遇   玉玺·36格赠传奇宝物", _boldFont, 18, new Color(0.94f, 0.96f, 0.90f, 0.94f), TextAnchor.MiddleCenter);
             legend.rectTransform.anchorMin = new Vector2(0, 1); legend.rectTransform.anchorMax = new Vector2(1, 1); legend.rectTransform.pivot = new Vector2(0.5f, 1);
-            legend.rectTransform.anchoredPosition = new Vector2(0, -18); legend.rectTransform.sizeDelta = new Vector2(-24, 30);
+            legend.rectTransform.anchoredPosition = new Vector2(0, -16); legend.rectTransform.sizeDelta = new Vector2(-24, 30);
+            AddShadowOutline(legend.gameObject, new Color(0.03f, 0.06f, 0.06f, 0.92f));
 
             _tv10HexNodes.Clear();
             _tv10RoadLines.Clear();
@@ -397,14 +408,14 @@ namespace SanGuo.Game
                 int idx = i;
                 Vector2 pt = rawPts[i] - centerShift;
                 var nodeRt = MakeSlicedBox($"HexTile_{i}", mapPanel, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                    pt, new Vector2(64, 64), "ui_badge_ring");
+                    pt, new Vector2(68, 68), "ui_btn_hud_circle");
                 var img = nodeRt.GetComponent<Image>();
-                img.type = Image.Type.Simple;
+                img.type = Image.Type.Sliced;
                 var btn = nodeRt.gameObject.AddComponent<Button>();
                 nodeRt.gameObject.AddComponent<UiButtonPressFeel>();
                 btn.onClick.AddListener(() => OnUnlockTerritoryV10?.Invoke());
 
-                var lbl = MakeText("L", nodeRt, (i + 1).ToString(), _heavyFont, 18, ColCreamText, TextAnchor.MiddleCenter);
+                var lbl = MakeText("L", nodeRt, (i + 1).ToString(), _heavyFont, 20, ColCreamText, TextAnchor.MiddleCenter);
                 StretchFull(lbl.rectTransform);
                 AddShadowOutline(lbl.gameObject, new Color(0.04f, 0.04f, 0.04f, 0.94f));
 

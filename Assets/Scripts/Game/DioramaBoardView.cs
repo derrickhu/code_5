@@ -73,29 +73,57 @@ namespace SanGuo.Game
         Vector3 _camBasePos;
         float _camBaseOrthoSize = 8.15f;
         Vector2 _camPanOffset;
+        Vector2 _camPanTarget;
         float _shakeTrauma;
         int _lastWallCount = -1;
         bool _showTokens = true;
         float _camZOffset;
 
-        public bool IsCameraPanned => _camPanOffset.sqrMagnitude > 0.04f;
+        public bool IsCameraPanned => _camPanTarget.sqrMagnitude > 0.06f || _camPanOffset.sqrMagnitude > 0.06f;
 
         public void AddCameraPan(Vector2 worldDeltaXZ)
         {
-            _camPanOffset.x = Mathf.Clamp(_camPanOffset.x + worldDeltaXZ.x, -1.9f, 1.9f);
-            _camPanOffset.y = Mathf.Clamp(_camPanOffset.y + worldDeltaXZ.y, -2.8f, 2.8f);
+            _camPanTarget.x = Mathf.Clamp(_camPanTarget.x + worldDeltaXZ.x, -1.9f, 1.9f);
+            _camPanTarget.y = Mathf.Clamp(_camPanTarget.y + worldDeltaXZ.y, -2.8f, 2.8f);
         }
 
         public void ResetCameraPan()
         {
-            _camPanOffset = Vector2.zero;
+            _camPanTarget = Vector2.zero;
+        }
+
+        /// <summary>轻触任意六边形格触发优雅微下压回弹波纹，增强触手可及的实体棋子手感。</summary>
+        public void TriggerHexTapRipple(HexCoord coord, float strength = 0.65f)
+        {
+            if (_tiles.TryGetValue(coord, out var tv))
+                tv.FlipBounce = Mathf.Max(tv.FlipBounce, strength);
+        }
+
+        /// <summary>军饷不足点击扩建格：令牌原地左右急抖 + 瞬闪微红，零弹窗干扰。</summary>
+        public void TriggerTokenDenyShake(HexCoord coord)
+        {
+            if (_tokens.TryGetValue(coord, out var tv))
+                tv.DenyShake = 1.0f;
+            TriggerHexTapRipple(coord, 0.35f);
+        }
+
+        /// <summary>落成建造时向周边 6 格传递一圈细腻棋盘涟漪（Supercell 级实体桌面反馈）。</summary>
+        public void TriggerBuildRipple(HexCoord center)
+        {
+            TriggerHexTapRipple(center, 0.85f);
+            for (int d = 0; d < 6; d++)
+            {
+                var n = center.Neighbor(d);
+                if (_tiles.TryGetValue(n, out var ntv))
+                    ntv.FlipBounce = Mathf.Max(ntv.FlipBounce, 0.42f);
+            }
         }
 
         public void SetLobbyPresentation(bool isLobby)
         {
             _showTokens = !isLobby;
             _camZOffset = 0f;
-            if (isLobby) _camPanOffset = Vector2.zero;
+            if (isLobby) { _camPanOffset = Vector2.zero; _camPanTarget = Vector2.zero; }
             // v0.5.0 旗舰大厅采用专属 3D 悬浮微缩竞技场岛展示台，大厅态自动隐藏底层战斗棋盘令画面零杂乱！
             if (_boardRoot != null) _boardRoot.gameObject.SetActive(!isLobby);
             if (_tokenRoot != null) _tokenRoot.gameObject.SetActive(_showTokens);
@@ -108,10 +136,10 @@ namespace SanGuo.Game
             }
         }
 
-        // v0.5.0 明快阳光青瓷翡翠 vs 清晰朱砂陶红（对标《占城大师》一眼分明高对比，冷暖压制建筑与兵团超清晰！）
-        static readonly Color ColPlayerJade      = new Color(0.56f, 0.79f, 0.62f, 1f);
-        static readonly Color ColEnemyTerracotta = new Color(0.82f, 0.39f, 0.33f, 1f);
-        static readonly Color ColNeutralJade     = new Color(0.73f, 0.80f, 0.71f, 1f);
+        // v1.0.5 明快通透阳光青瓷 vs 暖润朱砂陶红（地面柔和退后，令前景建筑、城墙与名将 100% 锐利跳出！）
+        static readonly Color ColPlayerJade      = new Color(0.60f, 0.83f, 0.69f, 1f);
+        static readonly Color ColEnemyTerracotta = new Color(0.86f, 0.45f, 0.38f, 1f);
+        static readonly Color ColNeutralJade     = new Color(0.76f, 0.84f, 0.78f, 1f);
         static readonly Color ColJadePulse       = new Color(0.32f, 0.98f, 0.68f, 1f);
         static readonly Color ColEnemyPulse      = new Color(0.98f, 0.36f, 0.25f, 1f);
 
@@ -181,6 +209,7 @@ namespace SanGuo.Game
             public Material Mat;
             public Transform Tf;
             public float Aspect;
+            public float DenyShake;
         }
 
         sealed class MergeLinkVisual
@@ -241,36 +270,38 @@ namespace SanGuo.Game
             _waterMat      = new Material(waterSh);
             _baseTileMat   = new Material(tileSh);
             _wallMat       = new Material(wallSh);
-            _wallMat.SetColor("_Color", new Color(0.95f, 0.94f, 0.90f, 1f));
-            _wallMat.SetColor("_ShadowColor", new Color(0.60f, 0.63f, 0.62f, 1f));
-            // 敌方城墙：冷峻玄铁深灰花岗石 + 炽红灯影（与蜀汉明朗汉白玉青瓷石墙 0.95 形成瞬间阵营分野！）
+            // 蜀汉城墙：温润日照汉白玉石灰岩（柔和立体、绝不死白过曝抢戏！）
+            _wallMat.SetColor("_Color", new Color(0.90f, 0.89f, 0.84f, 1f));
+            _wallMat.SetColor("_ShadowColor", new Color(0.65f, 0.68f, 0.67f, 1f));
+            // 敌方城墙：清晰赤铜玄石垒墙（清晰可读立体棱面，彻底告别黑糊一团！）
             _enemyWallMat  = new Material(wallSh);
-            _enemyWallMat.SetColor("_Color", new Color(0.44f, 0.40f, 0.46f, 1f));
-            _enemyWallMat.SetColor("_ShadowColor", new Color(0.24f, 0.21f, 0.26f, 1f));
-            _enemyWallMat.SetColor("_LanternTint", new Color(1.00f, 0.34f, 0.20f, 1f));
+            _enemyWallMat.SetColor("_Color", new Color(0.64f, 0.54f, 0.53f, 1f));
+            _enemyWallMat.SetColor("_ShadowColor", new Color(0.42f, 0.35f, 0.37f, 1f));
+            _enemyWallMat.SetColor("_LanternTint", new Color(1.00f, 0.42f, 0.24f, 1f));
             _baseSpriteMat = new Material(sprSh);
             _baseVfxAddMat = new Material(vfxAddSh);
 
             var softShadowTex = HexDioramaMeshes.BuildSoftShadowTexture();
             _shadowMat = new Material(sprSh) { mainTexture = softShadowTex };
             _islandShadowMat = new Material(sprSh) { mainTexture = softShadowTex };
-            _islandShadowMat.SetColor("_Color", new Color(0.06f, 0.18f, 0.18f, 0.82f));
+            _islandShadowMat.SetColor("_Color", new Color(0.06f, 0.18f, 0.18f, 0.72f));
 
             var lanternTex = HexDioramaMeshes.BuildLanternGlowTexture();
             _lanternMat = new Material(vfxAddSh) { mainTexture = lanternTex };
-            _lanternMat.SetFloat("_Boost", 1.55f);
+            _lanternMat.SetFloat("_Boost", 0.92f);
             _lanternCoreMat = new Material(sprSh) { mainTexture = lanternTex };
-            _lanternCoreMat.SetColor("_Color", new Color(1f, 0.86f, 0.32f, 1f));
+            _lanternCoreMat.SetColor("_Color", new Color(1f, 0.88f, 0.40f, 0.95f));
 
             LoadAllArtTextures();
 
             var ringTex = Resources.Load<Texture2D>("Art/UI/ui_radial_ring");
-            _mergeRingMat = new Material(vfxAddSh) { mainTexture = ringTex != null ? ringTex : lanternTex };
-            _mergeRingMat.SetColor("_Color", new Color(1.0f, 0.86f, 0.24f, 0.95f));
-            _mergeRingMat.SetFloat("_Boost", 1.65f);
-            _mergeBeamMat = new Material(vfxAddSh) { mainTexture = lanternTex };
-            _mergeBeamMat.SetColor("_Color", new Color(1.0f, 0.90f, 0.36f, 0.96f));
-            _mergeBeamMat.SetFloat("_Boost", 1.85f);
+            // 亮底沙盘改用 AlphaBlend 饱和鎏金环与金束（遵循 game-vfx-pipeline 亮底法，绝不 Additive 洗白！）
+            _mergeRingMat = new Material(sprSh) { mainTexture = ringTex != null ? ringTex : lanternTex };
+            _mergeRingMat.SetColor("_Color", new Color(1.0f, 0.78f, 0.10f, 0.88f));
+            _mergeRingMat.SetFloat("_GoldRim", 0.35f);
+            _mergeBeamMat = new Material(sprSh) { mainTexture = lanternTex };
+            _mergeBeamMat.SetColor("_Color", new Color(1.0f, 0.82f, 0.16f, 0.82f));
+            _mergeBeamMat.SetFloat("_GoldRim", 0.35f);
 
             var enemySlotTex = Resources.Load<Texture2D>("Art/UI/icon_enemy_slot");
             _enemyMarkerMat = new Material(sprSh) { mainTexture = enemySlotTex != null ? enemySlotTex : softShadowTex };
@@ -549,14 +580,29 @@ namespace SanGuo.Game
                 go.transform.SetParent(_tileRoot, false);
                 go.transform.position = new Vector3(wx, 0f, wz);
 
-                // 岛屿入水投影（向右下微偏移呼应左上摄影棚暖光源，令瓷玉沙盘瞬间浮出水面！）
-                var wsh = new GameObject("WaterShadow");
-                wsh.transform.SetParent(go.transform, false);
-                wsh.transform.localPosition = new Vector3(0.22f, -0.205f, -0.22f);
-                wsh.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-                wsh.transform.localScale = cell.Kind == TileKind.Bridge ? new Vector3(2.0f, 2.5f, 1f) : new Vector3(2.42f, 2.42f, 1f);
-                wsh.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
-                wsh.AddComponent<MeshRenderer>().sharedMaterial = _islandShadowMat;
+                // 仅在沙盘外围临水边缘格与石桥铺设入水投影（彻底消除 55 个内陆地格缝隙里的黑圈杂影并减 DrawCall！）
+                bool isPerimeter = cell.Kind == TileKind.Bridge;
+                if (!isPerimeter)
+                {
+                    for (int d = 0; d < 6; d++)
+                    {
+                        if (!_sim.Grid.ContainsKey(cell.Coord.Neighbor(d)))
+                        {
+                            isPerimeter = true;
+                            break;
+                        }
+                    }
+                }
+                if (isPerimeter)
+                {
+                    var wsh = new GameObject("WaterShadow");
+                    wsh.transform.SetParent(go.transform, false);
+                    wsh.transform.localPosition = new Vector3(0.20f, -0.205f, -0.20f);
+                    wsh.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                    wsh.transform.localScale = cell.Kind == TileKind.Bridge ? new Vector3(1.9f, 2.4f, 1f) : new Vector3(2.26f, 2.26f, 1f);
+                    wsh.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
+                    wsh.AddComponent<MeshRenderer>().sharedMaterial = _islandShadowMat;
+                }
 
                 var mf = go.AddComponent<MeshFilter>();
                 var mr = go.AddComponent<MeshRenderer>();
@@ -601,8 +647,8 @@ namespace SanGuo.Game
                 go.transform.SetParent(_wallRoot, false);
                 go.transform.position = new Vector3(mx, 0.20f, mz);
                 go.transform.rotation = Quaternion.Euler(0f, angRad * Mathf.Rad2Deg, 0f);
-                // v0.7.0 建筑正前方南向矮垛（0.54× 高度）优雅托举黄金元宝库与翡翠军帐，绝不拦腰截断建筑主体！
-                go.transform.localScale = new Vector3(1f, isSouthFront ? 0.54f : 0.82f, isSouthFront ? 0.72f : 0.84f);
+                // v1.0.5 低矮精雕矮垛：南向矮坎 0.56× 优雅托举城内建筑，背面/侧翼 0.88× 勾勒堡垒轮廓绝不拦腰遮挡！
+                go.transform.localScale = new Vector3(1f, isSouthFront ? 0.56f : 0.88f, isSouthFront ? 0.74f : 0.86f);
 
                 var mf = go.AddComponent<MeshFilter>();
                 mf.sharedMesh = _wallMesh;
@@ -610,8 +656,8 @@ namespace SanGuo.Game
                 Material wMat = w.Faction == Faction.Player ? _wallMat : _enemyWallMat;
                 mr.sharedMaterial = wMat;
 
-                // 120° 城墙拐角实体八角石砌角楼（彻底闭合拐角接缝，呈现顶级微缩堡垒轮廓！）
-                Vector3 halfDir = new Vector3(Mathf.Cos(angRad), 0f, -Mathf.Sin(angRad)) * 0.51f;
+                // 120° 城墙拐角精巧矮角楼（闭合拐角接缝且零遮挡）
+                Vector3 halfDir = new Vector3(Mathf.Cos(angRad), 0f, -Mathf.Sin(angRad)) * 0.50f;
                 for (int end = -1; end <= 1; end += 2)
                 {
                     float cx = mx + halfDir.x * end;
@@ -622,29 +668,29 @@ namespace SanGuo.Game
                         var post = new GameObject("WallCornerTurret");
                         post.transform.SetParent(_wallRoot, false);
                         post.transform.position = new Vector3(cx, 0.20f, cz);
-                        post.transform.localScale = isSouthFront ? new Vector3(0.84f, 0.62f, 0.84f) : new Vector3(0.92f, 0.84f, 0.92f);
+                        post.transform.localScale = isSouthFront ? new Vector3(0.82f, 0.64f, 0.82f) : new Vector3(0.90f, 0.88f, 0.90f);
                         post.AddComponent<MeshFilter>().sharedMesh = _cornerTurretMesh;
                         post.AddComponent<MeshRenderer>().sharedMaterial = wMat;
                         _wallObjs.Add(post);
                     }
                 }
 
-                // 每隔一段玩家长城挂 1 盏实体暖金纸灯笼 + 柔和光晕（1:1 复刻 style_A_battle.png 灵魂微景！）
-                if (w.Faction == Faction.Player && (edgeIdx % 2 == 0))
+                // 仅在玩家北侧/侧翼城墙每隔 3 段点缀 1 盏精致微缩暖灯珠（克制零光斑过曝，不遮建筑主体！）
+                if (w.Faction == Faction.Player && !isSouthFront && (edgeIdx % 3 == 0))
                 {
                     var core = new GameObject("LanternBead");
                     core.transform.SetParent(go.transform, false);
-                    core.transform.localPosition = new Vector3(0f, 0.56f, 0f);
+                    core.transform.localPosition = new Vector3(0f, 0.39f, 0f);
                     core.transform.rotation = _cam.transform.rotation;
-                    core.transform.localScale = new Vector3(0.24f, 0.24f, 1f);
+                    core.transform.localScale = new Vector3(0.14f, 0.14f, 1f);
                     core.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
                     core.AddComponent<MeshRenderer>().sharedMaterial = _lanternCoreMat;
 
                     var lg = new GameObject("AmberLanternHalo");
                     lg.transform.SetParent(go.transform, false);
-                    lg.transform.localPosition = new Vector3(0f, 0.58f, 0f);
+                    lg.transform.localPosition = new Vector3(0f, 0.40f, 0f);
                     lg.transform.rotation = _cam.transform.rotation;
-                    lg.transform.localScale = new Vector3(0.56f, 0.56f, 1f);
+                    lg.transform.localScale = new Vector3(0.28f, 0.28f, 1f);
                     lg.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
                     lg.AddComponent<MeshRenderer>().sharedMaterial = _lanternMat;
                 }
@@ -666,15 +712,16 @@ namespace SanGuo.Game
                     RebuildWalls();
                     break;
                 case SimEventKind.Built:
-                    AddTrauma(0.16f);
+                    AddTrauma(0.14f);
+                    TriggerBuildRipple(HexCoord.FromWorldXZ(ev.X, ev.Z));
                     SpawnVfx("fx_clash_burst", new Vector3(ev.X, 0.55f, ev.Z), new Vector3(ev.X, 0.65f, ev.Z),
-                        0.42f, 0.5f, 1.5f, 140f, false,
+                        0.40f, 0.45f, 1.45f, 140f, false,
                         ev.Rarity >= Rarity.Epic ? new Color(1f, 0.85f, 0.25f, 1f) : new Color(0.75f, 0.96f, 0.82f, 0.9f));
-                    for (int d = 0; d < 4; d++)
+                    for (int d = 0; d < 6; d++)
                     {
-                        float a = d * 1.57f + 0.4f;
-                        SpawnDustPuff(new Vector3(ev.X + Mathf.Cos(a) * 0.35f, 0.26f, ev.Z + Mathf.Sin(a) * 0.28f),
-                            new Vector3(ev.X + Mathf.Cos(a) * 0.85f, 0.42f, ev.Z + Mathf.Sin(a) * 0.70f), 0.38f, 0.42f, 0.85f);
+                        float a = d * 1.0472f + 0.25f;
+                        SpawnDustPuff(new Vector3(ev.X + Mathf.Cos(a) * 0.38f, 0.26f, ev.Z + Mathf.Sin(a) * 0.30f),
+                            new Vector3(ev.X + Mathf.Cos(a) * 0.92f, 0.44f, ev.Z + Mathf.Sin(a) * 0.76f), 0.38f, 0.38f, 0.82f);
                     }
                     break;
                 case SimEventKind.TileFlipped:
@@ -682,11 +729,13 @@ namespace SanGuo.Game
                     if (_tiles.TryGetValue(c, out var tv)) tv.FlipBounce = 1.0f;
                     break;
                 case SimEventKind.Merged2Star:
-                    AddTrauma(0.48f);
+                    AddTrauma(0.46f);
+                    TriggerBuildRipple(HexCoord.FromWorldXZ(ev.X, ev.Z));
+                    TriggerHeroHitStopNear(ev.X, ev.Z, 0.045f);
                     SpawnVfx("fx_merge_dragon", new Vector3(ev.X, 0.38f, ev.Z), new Vector3(ev.X, 0.45f, ev.Z),
-                        0.95f, 0.6f, 2.95f, 95f, false, new Color(1f, 0.92f, 0.42f, 1f));
+                        0.90f, 0.6f, 2.75f, 95f, false, new Color(1f, 0.92f, 0.42f, 1f));
                     SpawnVfx("fx_clash_burst", new Vector3(ev.X, 0.95f, ev.Z), new Vector3(ev.X, 1.25f, ev.Z),
-                        0.55f, 0.4f, 2.2f, -120f, false, new Color(1f, 0.96f, 0.65f, 1f));
+                        0.50f, 0.4f, 2.05f, -120f, false, new Color(1f, 0.96f, 0.65f, 1f));
                     break;
                 case SimEventKind.ArrowFired:
                 {
@@ -1014,6 +1063,9 @@ namespace SanGuo.Game
         void UpdateCameraShake(float dt)
         {
             if (_cam == null) return;
+            // 弹簧阻尼丝滑拖屏与自动居中回弹（告别生硬硬跳）
+            float smooth = 1f - Mathf.Exp(-Mathf.Max(0.001f, dt) * 14f);
+            _camPanOffset = Vector2.Lerp(_camPanOffset, _camPanTarget, smooth);
             if (_shakeTrauma > 0f)
             {
                 _shakeTrauma = Mathf.Max(0f, _shakeTrauma - dt * 1.9f);
@@ -1075,18 +1127,18 @@ namespace SanGuo.Game
                 pair.Primary.ToWorldXZ(out float x1, out float z1);
                 pair.Secondary.ToWorldXZ(out float x2, out float z2);
 
-                ml.RingA.position = new Vector3(x1, 0.29f, z1);
-                ml.RingA.localScale = new Vector3(1.78f * pulse, 1.78f * pulse, 1f);
-                ml.RingB.position = new Vector3(x2, 0.29f, z2);
-                ml.RingB.localScale = new Vector3(1.78f * pulse, 1.78f * pulse, 1f);
+                ml.RingA.position = new Vector3(x1, 0.27f, z1);
+                ml.RingA.localScale = new Vector3(1.42f * pulse, 1.42f * pulse, 1f);
+                ml.RingB.position = new Vector3(x2, 0.27f, z2);
+                ml.RingB.localScale = new Vector3(1.42f * pulse, 1.42f * pulse, 1f);
 
                 float dx = x2 - x1;
                 float dz = z2 - z1;
                 float dist = Mathf.Sqrt(dx * dx + dz * dz);
                 float yaw = -Mathf.Atan2(dz, dx) * Mathf.Rad2Deg;
-                ml.Beam.position = new Vector3((x1 + x2) * 0.5f, 0.42f, (z1 + z2) * 0.5f);
+                ml.Beam.position = new Vector3((x1 + x2) * 0.5f, 0.36f, (z1 + z2) * 0.5f);
                 ml.Beam.rotation = Quaternion.Euler(90f, yaw, 0f);
-                ml.Beam.localScale = new Vector3(Mathf.Max(0.4f, dist * 1.08f), 0.52f * pulse, 1f);
+                ml.Beam.localScale = new Vector3(Mathf.Max(0.4f, dist * 1.02f), 0.26f * pulse, 1f);
             }
         }
 
@@ -1147,10 +1199,20 @@ namespace SanGuo.Game
                 }
 
                 bool afford = _sim.PlayerGold >= GameDefs.OfferCost(cell.PlayerOffer);
-                float sc = afford ? (0.76f + bob * 0.52f) : 0.56f;
+                // 1:1 对标《占城大师》：所有前沿令牌保持清晰饱满轮廓，用下方红/白金价格精准区分买得起，绝不再灰糊成幽灵！
+                float sc = afford ? (0.88f + bob * 0.38f) : 0.76f;
+                float shakeX = 0f;
+                Color tint = afford ? Color.white : new Color(0.86f, 0.87f, 0.88f, 0.94f);
+                if (tv.DenyShake > 0f)
+                {
+                    tv.DenyShake = Mathf.Max(0f, tv.DenyShake - dt * 3.8f);
+                    shakeX = Mathf.Sin(tv.DenyShake * Mathf.PI * 6f) * 0.14f * tv.DenyShake;
+                    tint = Color.Lerp(tint, new Color(1f, 0.48f, 0.44f, 1f), tv.DenyShake * 0.7f);
+                }
+                tv.Tf.localPosition = new Vector3(shakeX, 0f, 0f);
                 tv.Tf.localScale = new Vector3(sc * tv.Aspect, sc, 1f);
-                tv.Mat.SetColor("_Color", afford ? Color.white : new Color(0.58f, 0.62f, 0.64f, 0.66f));
-                tv.Mat.SetFloat("_GoldRim", (afford && cell.PlayerOffer == SlotOfferKind.Barracks250) ? 0.85f : (afford ? 0.25f : 0f));
+                tv.Mat.SetColor("_Color", tint);
+                tv.Mat.SetFloat("_GoldRim", (afford && cell.PlayerOffer == SlotOfferKind.Barracks250) ? 0.72f : (afford ? 0.18f : 0f));
             }
 
             var toRemove = new List<HexCoord>();
@@ -1170,7 +1232,7 @@ namespace SanGuo.Game
             cell.Coord.ToWorldXZ(out float wx, out float wz);
             var root = new GameObject($"Tok_{cell.Coord.Q}_{cell.Coord.R}");
             root.transform.SetParent(_tokenRoot, false);
-            root.transform.position = new Vector3(wx, 0.25f, wz + 0.14f);
+            root.transform.position = new Vector3(wx, 0.26f, wz + 0.12f);
 
             var spr = new GameObject("Icon");
             spr.transform.SetParent(root.transform, false);
@@ -1236,16 +1298,18 @@ namespace SanGuo.Game
                         sy = 1f + bounce;
                     }
                 }
-                float breath = 1f + Mathf.Sin(Time.time * 2.2f + b.Id) * 0.015f;
-                float baseScale = b.Kind == BuildingKind.Citadel ? 1.50f
-                                : b.StarLevel >= 3 ? 1.56f
-                                : b.StarLevel >= 2 ? 1.44f
-                                : b.Kind == BuildingKind.Tower ? 1.62f : 1.26f;
-                bv.SpriteTf.localPosition = new Vector3(0f, 0.08f + dropY, -0.14f);
+                float breath = 1f + Mathf.Sin(Time.time * 2.2f + b.Id) * 0.012f;
+                // v1.0.5 建筑体量精准升级（饱满占满约 75% 六边形格面，匹配《占城大师》/Clash Royale 微缩城堡视觉张力！）
+                float baseScale = b.Kind == BuildingKind.Citadel ? 1.82f
+                                : b.StarLevel >= 3 ? 1.84f
+                                : b.StarLevel >= 2 ? 1.68f
+                                : b.Kind == BuildingKind.Tower ? 1.78f
+                                : b.Kind == BuildingKind.Granary ? 1.48f : 1.54f;
+                bv.SpriteTf.localPosition = new Vector3(0f, 0.10f + dropY, -0.05f);
                 bv.SpriteTf.localScale = new Vector3(baseScale * bv.Aspect * sx, baseScale * sy * breath, 1f);
 
                 bv.SpriteMat.SetFloat("_Flash", Mathf.Min(0.42f, b.HitFlash * 0.42f));
-                bv.SpriteMat.SetFloat("_GoldRim", b.StarLevel >= 3 ? 1.00f : (b.StarLevel >= 2 ? 0.85f : 0f));
+                bv.SpriteMat.SetFloat("_GoldRim", b.StarLevel >= 3 ? 0.85f : (b.StarLevel >= 2 ? 0.58f : 0f));
 
                 // 血条（满血隐藏保持沙盘纯净，掉血立即显露）
                 float hpRatio = Mathf.Clamp01(b.Hp / Mathf.Max(1f, b.MaxHp));
@@ -1280,19 +1344,19 @@ namespace SanGuo.Game
             root.transform.SetParent(_bldRoot, false);
             root.transform.position = new Vector3(wx, 0.23f, wz);
 
-            // 1. 柔和接地 Contact AO 阴影（贴合单格建筑底盘）
+            // 1. 柔和接地 Contact AO 阴影（贴合放大后的单格建筑底盘，沉稳不飘）
             var sh = new GameObject("Shadow");
             sh.transform.SetParent(root.transform, false);
-            sh.transform.localPosition = new Vector3(0.06f, 0.01f, -0.04f);
+            sh.transform.localPosition = new Vector3(0.06f, 0.01f, -0.03f);
             sh.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            sh.transform.localScale = new Vector3(1.16f, 0.98f, 1f);
+            sh.transform.localScale = new Vector3(1.36f, 1.12f, 1f);
             sh.AddComponent<MeshFilter>().sharedMesh = _centerQuadMesh;
             sh.AddComponent<MeshRenderer>().sharedMaterial = _shadowMat;
 
-            // 2. Style A 高精度手办建筑立面（微微抬高 +0.08 坐落石基之上，绝不被前排低墙切割！）
+            // 2. Style A 高精度手办建筑立面（高耸于低矮石垛之上，屋檐与旗帜 100% 锐利无遮挡！）
             var spr = new GameObject("Sprite");
             spr.transform.SetParent(root.transform, false);
-            spr.transform.localPosition = new Vector3(0f, 0.08f, -0.14f);
+            spr.transform.localPosition = new Vector3(0f, 0.10f, -0.05f);
             spr.transform.rotation = _cam.transform.rotation;
             spr.AddComponent<MeshFilter>().sharedMesh = _quadMesh;
             var mr = spr.AddComponent<MeshRenderer>();
@@ -1304,15 +1368,15 @@ namespace SanGuo.Game
             {
                 mat.mainTexture = tex;
                 aspect = tex.width / (float)Mathf.Max(1, tex.height);
-                spr.transform.localScale = new Vector3(1.24f * aspect, 1.24f, 1f);
+                spr.transform.localScale = new Vector3(1.52f * aspect, 1.52f, 1f);
             }
             mr.sharedMaterial = mat;
 
             // 3. 圆形 360° 径向生产环与兵营武将身份圆徽统一由 HUD 高清层精准贴合渲染（像素锐利不锯齿！）
             Transform progFill = null;
 
-            // 4. 头顶血条（受击显现）
-            var hpBar = MakeWorldBar(root.transform, new Vector3(0f, 1.38f, 0.10f), 0.96f, 0.13f,
+            // 4. 头顶血条（受击显现，随建筑加高微抬避免压屋檐）
+            var hpBar = MakeWorldBar(root.transform, new Vector3(0f, 1.62f, 0.10f), 1.00f, 0.13f,
                 new Color(0.10f, 0.10f, 0.12f, 0.88f),
                 b.Faction == Faction.Player ? new Color(0.28f, 0.92f, 0.54f, 1f) : new Color(0.94f, 0.30f, 0.24f, 1f),
                 out var hpFill);

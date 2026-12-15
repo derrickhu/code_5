@@ -247,16 +247,15 @@ namespace SanGuo.Game
             if (_ftueGuideChip == null || session == null) return;
             var p = session.Progress;
             string hint = null;
+            // 仅在真正新手前 3 关内温和提示下一步，绝不在中后期主大厅常驻长段文字条！
             if (p.HighestCampaignStage < 1)
-                hint = "首战指引：点击【立即出征】占领第 1 关，3 分钟轻松开局！";
-            else if (p.TotalCardsUpgraded < 1 && session.IsFeatureUnlocked(FeatureId.Deck))
-                hint = "指引 2：已解锁【牌库】！升级主力名将即可暴涨战力！";
+                hint = "点击下方【出征 第1关】，3 分钟爽快开局！";
+            else if (p.HighestCampaignStage < 3 && p.TotalCardsUpgraded < 1 && session.IsFeatureUnlocked(FeatureId.Deck))
+                hint = "【牌库】已解锁：升级名将立涨战力！";
             else if (p.HighestCampaignStage < 2)
-                hint = "指引 3：乘胜攻克第 2 关，解锁 60 格【九州领地】永久光环！";
-            else if (p.TerritoryTilesUnlocked < 1 && session.IsFeatureUnlocked(FeatureId.Territory))
-                hint = "指引 4：前往【九州】点亮首格领地，永久提升全军攻血！";
-            else if (p.HighestCampaignStage < 3)
-                hint = "指引 5：通关第 3 关即解锁【军需坊市】与【每日军务】海量福利！";
+                hint = "再破第 2 关即可解锁 60 格【九州领地】！";
+            else if (p.HighestCampaignStage < 3 && p.TerritoryTilesUnlocked < 1 && session.IsFeatureUnlocked(FeatureId.Territory))
+                hint = "【九州】已解锁：点亮首格永久加攻血！";
 
             _ftueGuideChip.SetActive(!string.IsNullOrEmpty(hint));
             if (_ftueGuideTxt != null && !string.IsNullOrEmpty(hint)) _ftueGuideTxt.text = hint;
@@ -520,12 +519,12 @@ namespace SanGuo.Game
 
         void BuildFtueAndUnlockBanners(RectTransform root, RectTransform floatLayer)
         {
-            // 非阻塞 15m 新手引导条（贴在 Lobby 奖杯条正上方，完全不遮挡悬浮微缩岛与主操作钮！）
+            // 轻盈非阻塞新手引导条（仅新手首战出现，紧贴奖杯条上方不压岛台！）
             var chip = MakeSlicedBox("FtueGuideChip", _titlePanel.transform, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
-                new Vector2(0, 646), new Vector2(860, 56), "ui_pill_gold");
+                new Vector2(0, 622), new Vector2(596, 46), "ui_pill_gold");
             chip.GetComponent<Image>().raycastTarget = false;
-            _ftueGuideTxt = MakeText("FT", chip, "", _heavyFont, 22, ColGoldTrim, TextAnchor.MiddleCenter);
-            StretchFull(_ftueGuideTxt.rectTransform, 14f);
+            _ftueGuideTxt = MakeText("FT", chip, "", _heavyFont, 20, ColGoldTrim, TextAnchor.MiddleCenter);
+            StretchFull(_ftueGuideTxt.rectTransform, 12f);
             AddShadowOutline(_ftueGuideTxt.gameObject, new Color(0.05f, 0.04f, 0.02f, 0.94f));
             _ftueGuideChip = chip.gameObject;
             _ftueGuideChip.SetActive(false);

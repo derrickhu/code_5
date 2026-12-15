@@ -53,6 +53,7 @@ namespace SanGuo.Game
         float _ultOrbPunch;
         float _displayedGold = -1f;
         readonly List<FlyingOrbUi> _flyingOrbs = new List<FlyingOrbUi>();
+        readonly List<HudDeltaPopUi> _hudDeltaPops = new List<HudDeltaPopUi>();
 
         sealed class FlyingOrbUi
         {
@@ -66,6 +67,18 @@ namespace SanGuo.Game
             public float Delay;
             public float Duration;
             public bool IsSoul;
+            public int GoldGain;
+        }
+
+        sealed class HudDeltaPopUi
+        {
+            public GameObject Go;
+            public RectTransform Rt;
+            public Text Label;
+            public Vector2 StartPos;
+            public Color BaseColor;
+            public float Age;
+            public float Duration;
         }
 
         void BuildProfileAndJuiceSystems(RectTransform phoneRoot, RectTransform floatLayer)
@@ -164,8 +177,8 @@ namespace SanGuo.Game
             _powerSurgeTxt.text = $"★ 全军战力  {fromPower}  (+{_surgeDelta})";
         }
 
-        /// <summary>从指定世界坐标的粮仓飞出 3 枚闪烁金铜钱，沿丝滑贝塞尔弧线跃入左下角军饷袋并触发钱袋弹跳！</summary>
-        public void SpawnFlyingCoinArc(Vector3 worldPos, int coinCount = 3)
+        /// <summary>从指定世界坐标的粮仓飞出 3 枚闪烁金铜钱，沿丝滑贝塞尔弧线跃入左下角军饷袋并弹出 +N 金飘字！</summary>
+        public void SpawnFlyingCoinArc(Vector3 worldPos, int coinCount = 3, int totalGoldGain = 0)
         {
             if (_juiceLayer == null || _goldPurseRt == null || _flyingOrbs.Count > 28) return;
             Vector2 start = PortraitViewport.WorldToPhoneLocal(worldPos + new Vector3(0f, 0.65f, 0f));
@@ -173,27 +186,64 @@ namespace SanGuo.Game
             if (PortraitViewport.PhoneRoot != null)
             {
                 var r = PortraitViewport.PhoneRoot.rect;
-                end = new Vector2(r.xMin + 95f, r.yMin + 64f);
+                end = new Vector2(r.xMin + 95f, r.yMin + 56f);
             }
             for (int i = 0; i < coinCount; i++)
             {
                 var go = new GameObject("FlyCoin");
                 go.transform.SetParent(_juiceLayer, false);
                 var rt = go.AddComponent<RectTransform>();
-                rt.sizeDelta = new Vector2(28f, 28f);
+                rt.sizeDelta = new Vector2(26f, 26f);
                 rt.anchoredPosition = start;
                 var img = go.AddComponent<Image>();
                 img.sprite = GetUiSprite("icon_coin");
                 img.preserveAspect = true;
                 img.raycastTarget = false;
-                Vector2 mid = Vector2.Lerp(start, end, 0.45f) + new Vector2((i - 1) * 78f - 42f, 130f + i * 28f);
+                Vector2 mid = Vector2.Lerp(start, end, 0.45f) + new Vector2((i - 1) * 72f - 38f, 126f + i * 24f);
                 _flyingOrbs.Add(new FlyingOrbUi
                 {
                     Go = go, Rt = rt, Img = img,
                     P0 = start, Ctrl = mid, P2 = end,
-                    Age = 0f, Delay = i * 0.065f, Duration = 0.56f, IsSoul = false
+                    Age = 0f, Delay = i * 0.06f, Duration = 0.52f, IsSoul = false,
+                    GoldGain = (i == coinCount - 1) ? totalGoldGain : 0
                 });
             }
+        }
+
+        /// <summary>在左下角军饷袋正上方弹出清爽 +N / -N 收支微动效（对标顶级休闲体验手感！）。</summary>
+        public void SpawnGoldPurseDelta(int delta)
+        {
+            if (_juiceLayer == null || PortraitViewport.PhoneRoot == null || delta == 0) return;
+            while (_hudDeltaPops.Count >= 5)
+            {
+                if (_hudDeltaPops[0].Go != null) Destroy(_hudDeltaPops[0].Go);
+                _hudDeltaPops.RemoveAt(0);
+            }
+            var r = PortraitViewport.PhoneRoot.rect;
+            Vector2 startPos = new Vector2(r.xMin + 178f + ((_hudDeltaPops.Count % 2) * 24f - 12f), r.yMin + 92f);
+            bool gain = delta > 0;
+            Color col = gain ? new Color(1.0f, 0.90f, 0.30f, 1f) : new Color(1.0f, 0.54f, 0.42f, 1f);
+
+            var go = new GameObject("GoldDeltaPop");
+            go.transform.SetParent(_juiceLayer, false);
+            var rt = go.AddComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(140f, 38f);
+            rt.anchoredPosition = startPos;
+            var txt = go.AddComponent<Text>();
+            txt.font = _numFont ?? _heavyFont;
+            txt.fontSize = gain ? 28 : 26;
+            txt.alignment = TextAnchor.MiddleCenter;
+            txt.color = col;
+            txt.text = gain ? $"+{delta}" : $"{delta}";
+            txt.raycastTarget = false;
+            AddShadowOutline(go, new Color(0.05f, 0.03f, 0.02f, 0.96f));
+
+            _goldPursePunch = Mathf.Max(_goldPursePunch, gain ? 1.0f : 0.65f);
+            _hudDeltaPops.Add(new HudDeltaPopUi
+            {
+                Go = go, Rt = rt, Label = txt, StartPos = startPos, BaseColor = col,
+                Age = 0f, Duration = 0.72f
+            });
         }
 
         /// <summary>敌兵阵亡瞬间飞出赤金星芒，弧线汇入右下角【赤壁火船】大招勋章充能！</summary>
@@ -231,6 +281,9 @@ namespace SanGuo.Game
             for (int i = 0; i < _flyingOrbs.Count; i++)
                 if (_flyingOrbs[i].Go != null) Destroy(_flyingOrbs[i].Go);
             _flyingOrbs.Clear();
+            for (int i = 0; i < _hudDeltaPops.Count; i++)
+                if (_hudDeltaPops[i].Go != null) Destroy(_hudDeltaPops[i].Go);
+            _hudDeltaPops.Clear();
             _displayedGold = -1f;
         }
 
@@ -270,7 +323,11 @@ namespace SanGuo.Game
                 if (t >= 1f)
                 {
                     if (o.IsSoul) _ultOrbPunch = 1.0f;
-                    else _goldPursePunch = 1.0f;
+                    else
+                    {
+                        _goldPursePunch = 1.0f;
+                        if (o.GoldGain > 0) SpawnGoldPurseDelta(o.GoldGain);
+                    }
                     if (o.Go != null) Destroy(o.Go);
                     _flyingOrbs.RemoveAt(i);
                     continue;
@@ -296,6 +353,27 @@ namespace SanGuo.Game
             if (_ultOrbPunch > 0f)
             {
                 _ultOrbPunch = Mathf.Max(0f, _ultOrbPunch - dt * 5.0f);
+            }
+
+            // 4. 军饷袋收支 +N / -N 轻盈上浮微动效
+            for (int i = _hudDeltaPops.Count - 1; i >= 0; i--)
+            {
+                var p = _hudDeltaPops[i];
+                p.Age += dt;
+                float t = Mathf.Clamp01(p.Age / p.Duration);
+                if (t >= 1f)
+                {
+                    if (p.Go != null) Destroy(p.Go);
+                    _hudDeltaPops.RemoveAt(i);
+                    continue;
+                }
+                float ease = 1f - (1f - t) * (1f - t);
+                p.Rt.anchoredPosition = p.StartPos + new Vector2(0f, ease * 54f);
+                float sc = t < 0.16f ? Mathf.Lerp(0.65f, 1.18f, t / 0.16f) : Mathf.Lerp(1.18f, 0.96f, (t - 0.16f) / 0.84f);
+                p.Rt.localScale = new Vector3(sc, sc, 1f);
+                var c = p.BaseColor;
+                c.a = t < 0.62f ? 1f : Mathf.Clamp01((1f - t) / 0.38f);
+                p.Label.color = c;
             }
         }
 

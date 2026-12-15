@@ -12,11 +12,11 @@ namespace SanGuo.Game
     /// </summary>
     public static class HexDioramaMeshes
     {
-        /// <summary>构建带柔和圆润釉面倒角与水下基座裙边的尖顶六边形 3D 网格。</summary>
-        public static Mesh BuildBeveledHexMesh(float outerRadius = 0.965f, float topHeight = 0.22f, float skirtBottom = -0.45f)
+        /// <summary>构建带柔和圆润釉面倒角与水下基座裙边的尖顶六边形 3D 网格（v1.0.5 紧致拼缝告别黑框笼感）。</summary>
+        public static Mesh BuildBeveledHexMesh(float outerRadius = 0.992f, float topHeight = 0.22f, float skirtBottom = -0.45f)
         {
-            float innerR = outerRadius * 0.855f;
-            float bevelY = topHeight - 0.068f;
+            float innerR = outerRadius * 0.915f;
+            float bevelY = topHeight - 0.032f;
             var verts = new List<Vector3>();
             var norms = new List<Vector3>();
             var uvs = new List<Vector2>();
@@ -136,40 +136,40 @@ namespace SanGuo.Game
             return b.Build("CarvedStoneBridge");
         }
 
-        /// <summary>构建带 3 齿长城垛口与暖色灯笼底座的 3D 迷你长城墙段。</summary>
-        public static Mesh BuildGreatWallSegmentMesh(float length = 1.04f)
+        /// <summary>构建精巧低矮、立体感强的 3D 迷你长城石墙（贴合《占城大师》矮垛比例，完整衬托建筑绝不拦腰遮挡）。</summary>
+        public static Mesh BuildGreatWallSegmentMesh(float length = 1.03f)
         {
             var b = new MeshBuilder();
-            var body = new Color(0.84f, 0.83f, 0.79f, 1f);
-            var cap  = new Color(0.93f, 0.92f, 0.88f, 1f);
-            // 墙基 + 墙体
-            b.AddBox(new Vector3(0f, 0.08f, 0f), new Vector3(length, 0.16f, 0.24f), new Color(0.72f, 0.71f, 0.68f, 1f));
-            b.AddBox(new Vector3(0f, 0.28f, 0f), new Vector3(length, 0.32f, 0.18f), body);
-            // 顶部 3 齿精雕石垛口
+            var body = new Color(0.86f, 0.85f, 0.81f, 1f);
+            var cap  = new Color(0.94f, 0.93f, 0.89f, 1f);
+            // 紧凑墙基 + 低矮精雕墙体（总高仅 0.35，让城内建筑主体 100% 挺拔清晰）
+            b.AddBox(new Vector3(0f, 0.055f, 0f), new Vector3(length, 0.11f, 0.23f), new Color(0.76f, 0.75f, 0.72f, 1f));
+            b.AddBox(new Vector3(0f, 0.185f, 0f), new Vector3(length, 0.19f, 0.18f), body);
+            // 顶部 3 齿精雕微缩垛口
             for (int k = -1; k <= 1; k++)
-                b.AddBox(new Vector3(k * (length * 0.32f), 0.49f, 0f), new Vector3(length * 0.22f, 0.12f, 0.20f), cap);
+                b.AddBox(new Vector3(k * (length * 0.31f), 0.315f, 0f), new Vector3(length * 0.22f, 0.085f, 0.19f), cap);
             // 端点小石柱
-            b.AddBox(new Vector3(-length * 0.49f, 0.32f, 0f), new Vector3(0.24f, 0.56f, 0.24f), cap);
-            b.AddBox(new Vector3( length * 0.49f, 0.32f, 0f), new Vector3(0.24f, 0.56f, 0.24f), cap);
+            b.AddBox(new Vector3(-length * 0.485f, 0.19f, 0f), new Vector3(0.22f, 0.36f, 0.22f), cap);
+            b.AddBox(new Vector3( length * 0.485f, 0.19f, 0f), new Vector3(0.22f, 0.36f, 0.22f), cap);
             return b.Build("MiniatureGreatWall");
         }
 
-        /// <summary>构建 120° 城墙拐角立柱哨塔（彻底填合相邻六边形城墙拐角缝隙，复刻顶级微缩堡垒质感！）。</summary>
+        /// <summary>构建 120° 城墙拐角精巧石砌矮角楼（填合六边形拐角并避免遮挡前方建筑与兵团）。</summary>
         public static Mesh BuildWallCornerTurretMesh()
         {
             var b = new MeshBuilder();
-            var baseCol = new Color(0.74f, 0.73f, 0.70f, 1f);
-            var bodyCol = new Color(0.88f, 0.87f, 0.83f, 1f);
+            var baseCol = new Color(0.78f, 0.77f, 0.74f, 1f);
+            var bodyCol = new Color(0.90f, 0.89f, 0.85f, 1f);
             var capCol  = new Color(0.95f, 0.94f, 0.90f, 1f);
-            // 坚实方柱基座 + 中身 + 翘角顶冠
-            b.AddBox(new Vector3(0f, 0.14f, 0f), new Vector3(0.32f, 0.28f, 0.32f), baseCol);
-            b.AddBox(new Vector3(0f, 0.39f, 0f), new Vector3(0.27f, 0.30f, 0.27f), bodyCol);
-            b.AddBox(new Vector3(0f, 0.57f, 0f), new Vector3(0.33f, 0.09f, 0.33f), capCol);
+            // 紧凑方柱基座 + 中身 + 顶冠（总高 0.43）
+            b.AddBox(new Vector3(0f, 0.09f, 0f), new Vector3(0.26f, 0.18f, 0.26f), baseCol);
+            b.AddBox(new Vector3(0f, 0.24f, 0f), new Vector3(0.22f, 0.18f, 0.22f), bodyCol);
+            b.AddBox(new Vector3(0f, 0.355f, 0f), new Vector3(0.27f, 0.065f, 0.27f), capCol);
             // 4 个微缩垛齿
-            b.AddBox(new Vector3(-0.11f, 0.65f, -0.11f), new Vector3(0.09f, 0.09f, 0.09f), capCol);
-            b.AddBox(new Vector3( 0.11f, 0.65f, -0.11f), new Vector3(0.09f, 0.09f, 0.09f), capCol);
-            b.AddBox(new Vector3(-0.11f, 0.65f,  0.11f), new Vector3(0.09f, 0.09f, 0.09f), capCol);
-            b.AddBox(new Vector3( 0.11f, 0.65f,  0.11f), new Vector3(0.09f, 0.09f, 0.09f), capCol);
+            b.AddBox(new Vector3(-0.085f, 0.41f, -0.085f), new Vector3(0.07f, 0.065f, 0.07f), capCol);
+            b.AddBox(new Vector3( 0.085f, 0.41f, -0.085f), new Vector3(0.07f, 0.065f, 0.07f), capCol);
+            b.AddBox(new Vector3(-0.085f, 0.41f,  0.085f), new Vector3(0.07f, 0.065f, 0.07f), capCol);
+            b.AddBox(new Vector3( 0.085f, 0.41f,  0.085f), new Vector3(0.07f, 0.065f, 0.07f), capCol);
             return b.Build("WallCornerTurret");
         }
 

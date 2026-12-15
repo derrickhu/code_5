@@ -61,40 +61,40 @@ Shader "SanGuo/CeladonHexTile"
                 float3 H = normalize(L + V);
 
                 float ndl = saturate(dot(N, L));
-                float halfLambert = ndl * 0.50 + 0.50;
+                // Soft sunlit ambient fill so bevel edges stay delicate same-hue porcelain (zero dark charcoal seams!)
+                float halfLambert = ndl * 0.28 + 0.72;
                 // Velvety Song-celadon glaze highlight (soft satin sheen, zero harsh plastic)
-                float spec = pow(saturate(dot(N, H)), 18.0) * 0.18;
-                float fresnel = pow(1.0 - saturate(dot(N, V)), 2.8) * 0.20;
+                float spec = pow(saturate(dot(N, H)), 20.0) * 0.12;
+                float fresnel = pow(1.0 - saturate(dot(N, V)), 3.0) * 0.14;
 
-                // Subtle porcelain glaze crackle / warm ceramic depth gradient
-                float ceramicVar = sin(i.worldPos.x * 1.9 + i.worldPos.z * 1.4) * 0.022;
-                float isTop = smoothstep(0.55, 0.88, N.y);
+                // Subtle porcelain glaze depth variation
+                float ceramicVar = sin(i.worldPos.x * 1.9 + i.worldPos.z * 1.4) * 0.014;
+                float isTop = smoothstep(0.45, 0.85, N.y);
 
-                // Museum carved celadon inner-bevel rim + subtle recessed frame groove
-                float innerGroove = smoothstep(0.68, 0.74, i.uv.y) * (1.0 - smoothstep(0.75, 0.80, i.uv.y));
-                float bevelHighlight = smoothstep(0.76, 0.85, i.uv.y) * (1.0 - smoothstep(0.87, 0.95, i.uv.y));
-                // Subtle center domed sheen (like real fired celadon tile)
-                float domeSheen = (1.0 - smoothstep(0.0, 0.62, i.uv.y)) * 0.06;
+                // Ultra-delicate same-hue porcelain hairline crease (recedes cleanly behind buildings & units!)
+                float innerGroove = smoothstep(0.75, 0.79, i.uv.y) * (1.0 - smoothstep(0.80, 0.84, i.uv.y));
+                float bevelHighlight = smoothstep(0.79, 0.87, i.uv.y) * (1.0 - smoothstep(0.88, 0.94, i.uv.y));
+                float domeSheen = (1.0 - smoothstep(0.0, 0.65, i.uv.y)) * 0.045;
 
                 fixed3 baseCol = (_Color.rgb + ceramicVar) * i.vcol.rgb;
-                fixed3 topCol = baseCol * fixed3(1.03, 1.02, 0.99);
-                fixed3 sideCol = baseCol * _SideTint.rgb;
+                fixed3 topCol = baseCol * fixed3(1.02, 1.01, 0.99);
+                fixed3 sideCol = baseCol * fixed3(0.85, 0.87, 0.88);
                 fixed3 lit = lerp(sideCol, topCol, isTop) * halfLambert;
 
-                // Warm rim highlight on bevel + carved celadon groove shadow
-                lit += _RimColor.rgb * ((bevelHighlight * 0.20 + fresnel + spec + domeSheen) * isTop);
-                lit *= (1.0 - innerGroove * 0.11 * isTop);
+                // Warm rim highlight on bevel + whisper-light celadon groove
+                lit += _RimColor.rgb * ((bevelHighlight * 0.16 + fresnel + spec + domeSheen) * isTop);
+                lit *= (1.0 - innerGroove * 0.045 * isTop);
 
-                // Rich ceramic contact shadow toward water line (gives chunky museum weight)
-                float skirtAO = lerp(0.58, 1.0, smoothstep(-0.36, 0.04, i.worldPos.y));
+                // Clean ceramic skirt depth at water line (never black cracks between interior hexes!)
+                float skirtAO = lerp(0.76, 1.0, smoothstep(-0.38, 0.02, i.worldPos.y));
                 lit *= skirtAO;
 
-                // Refined buildable frontier highlight: crisp luminous jade-gold rim ONLY (keeps center serene & readable!)
+                // Refined buildable frontier highlight: crisp luminous warm-gold hairline rim
                 if (_BuildableGlow > 0.001)
                 {
-                    float rimOnly = smoothstep(0.62, 0.84, i.uv.y) * isTop;
-                    lit = lerp(lit, fixed3(0.96, 0.94, 0.70), rimOnly * _BuildableGlow * 0.72);
-                    lit += fixed3(0.05, 0.08, 0.06) * _BuildableGlow * isTop;
+                    float rimOnly = smoothstep(0.70, 0.86, i.uv.y) * isTop;
+                    lit = lerp(lit, fixed3(1.0, 0.96, 0.72), rimOnly * _BuildableGlow * 0.76);
+                    lit += fixed3(0.06, 0.08, 0.05) * _BuildableGlow * isTop;
                 }
 
                 // Live 3D emerald jade capture flash (1:1 homage to style_A_battle.png glowing flipped hexes!)

@@ -345,7 +345,7 @@ namespace SanGuo.Game
             // 当前 8 卡出战槽（2行×4列）
             var activeZone = MakeSlicedBox("Active8Zone", dpRt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1),
                 new Vector2(0, -130), new Vector2(910, 290), "ui_panel_parchment_inner");
-            var azLbl = MakeText("AzL", activeZone, "当前出战 8 卡（点槽位再点下方武将即可换阵，或直接点卡强化）", _boldFont, 20, ColDarkInk, TextAnchor.MiddleCenter);
+            var azLbl = MakeText("AzL", activeZone, "出战阵容 8/8 · 点槽换阵 · 再点查看详情与强化", _boldFont, 20, ColDarkInk, TextAnchor.MiddleCenter);
             azLbl.rectTransform.anchorMin = new Vector2(0, 1); azLbl.rectTransform.anchorMax = new Vector2(1, 1); azLbl.rectTransform.pivot = new Vector2(0.5f, 1);
             azLbl.rectTransform.anchoredPosition = new Vector2(0, -8); azLbl.rectTransform.sizeDelta = new Vector2(-24, 28);
 

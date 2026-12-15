@@ -79,7 +79,7 @@ namespace SanGuo.Game
 
             _net = gameObject.AddComponent<PvpNetworkClient>();
             PlatformService.HapticEnabled = _progress.HapticEnabled;
-            Camera cam = PortraitViewport.Init(transform, 6.42f);
+            Camera cam = PortraitViewport.Init(transform, 6.20f);
             _audio = AudioManager.Create(transform, _progress.BgmMuted, _progress.SfxMuted);
             _audio.SetBgmMode(BgmMode.Lobby);
 
@@ -1328,14 +1328,19 @@ namespace SanGuo.Game
 
                 if (_board.TryPickHexAtScreen(upPos, out HexCoord coord))
                 {
+                    int offerCost = (_sim.Grid.TryGetValue(coord, out var preCell) && preCell.PlayerOffer != SlotOfferKind.None)
+                        ? GameDefs.OfferCost(preCell.PlayerOffer) : 0;
                     if (_sim.TryBuildAt(coord))
                     {
+                        _hud.HideBuildingInspector();
+                        if (offerCost > 0) _hud.SpawnGoldPurseDelta(-offerCost);
                         FlushSimEvents();
                     }
                     else if (_sim.Grid.TryGetValue(coord, out var cell))
                     {
                         if (cell.Building != null && cell.Building.Faction == Faction.Player)
                         {
+                            _board.TriggerHexTapRipple(coord, 0.55f);
                             _audio.Play("sfx_click", 0.6f);
                             _hud.ShowBuildingInspector(cell.Building, _progress);
                         }
@@ -1344,12 +1349,24 @@ namespace SanGuo.Game
                             int need = GameDefs.OfferCost(cell.PlayerOffer);
                             if (_sim.PlayerGold < need)
                             {
-                                _audio.Play("sfx_click", 0.45f);
+                                _board.TriggerTokenDenyShake(coord);
+                                _audio.Play("sfx_click", 0.52f);
+                                PlatformService.VibrateLight();
                                 coord.ToWorldXZ(out float x, out float z);
-                                _hud.SpawnFloatText(new Vector3(x, 0.8f, z), $"军饷不足（需{need}）", new Color(1f, 0.56f, 0.44f, 1f));
+                                int shortBy = Mathf.Max(1, need - Mathf.FloorToInt(_sim.PlayerGold));
+                                _hud.SpawnFloatText(new Vector3(x, 0.85f, z), $"差 {shortBy} 金", new Color(1f, 0.46f, 0.36f, 1f), 25);
                             }
                         }
+                        else
+                        {
+                            _board.TriggerHexTapRipple(coord, 0.32f);
+                            _hud.HideBuildingInspector();
+                        }
                     }
+                }
+                else
+                {
+                    _hud.HideBuildingInspector();
                 }
             }
         }
@@ -1395,8 +1412,7 @@ namespace SanGuo.Game
                         if (ev.Faction == Faction.Player)
                         {
                             _audio.Play("sfx_coin", 0.50f, 0.08f);
-                            _hud.SpawnFlyingCoinArc(new Vector3(ev.X, 0.5f, ev.Z), 3);
-                            _hud.SpawnFloatText(new Vector3(ev.X, 1.15f, ev.Z), $"+{ev.Value}金", new Color(1f, 0.88f, 0.34f, 1f));
+                            _hud.SpawnFlyingCoinArc(new Vector3(ev.X, 0.5f, ev.Z), 3, ev.Value);
                         }
                         break;
                     case SimEventKind.Merged2Star:
@@ -1662,16 +1678,8 @@ namespace SanGuo.Game
             }
             FlushSimEvents();
             _hud.ClearCardReveals();
-            // 展示玩家一座已建建筑的视察+拆迁栏
-            for (int i = 0; i < _sim.Buildings.Count; i++)
-            {
-                var b = _sim.Buildings[i];
-                if (b.Faction == Faction.Player && b.Kind == BuildingKind.Barracks)
-                {
-                    _hud.ShowBuildingInspector(b, _progress);
-                    break;
-                }
-            }
+            _hud.ClearFlyingOrbs();
+            _hud.HideBuildingInspector();
             _board.SyncVisuals(0.04f);
             _hud.SyncBattleHud(_sim, 1.5f, false, false);
             yield return null;

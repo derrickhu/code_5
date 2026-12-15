@@ -12,7 +12,7 @@ namespace SanGuo.EditorTools
     /// </summary>
     public sealed class ArtImporter : AssetPostprocessor
     {
-        public override uint GetVersion() => 4;
+        public override uint GetVersion() => 5;
 
         // 2× Retina (PPU=200) 精确 9-Slice 切边表（Vector4 = left, bottom, right, top；物理像素加倍，逻辑尺寸 1:1 保持不变，边缘锐度翻倍！）
         static readonly Dictionary<string, Vector4> UiBorders = new Dictionary<string, Vector4>
@@ -76,15 +76,36 @@ namespace SanGuo.EditorTools
         {
             if (!assetPath.Contains("/Resources/Art/")) return;
             var ti = (TextureImporter)assetImporter;
+            string lowerPath = assetPath.Replace('\\', '/').ToLowerInvariant();
+            bool isWorldMiniature =
+                lowerPath.Contains("/resources/art/buildings/") ||
+                lowerPath.Contains("/resources/art/tokens/") ||
+                (lowerPath.Contains("/resources/art/units/") && !lowerPath.EndsWith("_anim.png"));
+
             ti.textureType = TextureImporterType.Sprite;
             ti.spriteImportMode = SpriteImportMode.Single;
-            ti.mipmapEnabled = false;
+            // 世界沙盘微缩建筑/兵种/地块令牌在手机端需缩小 4~6 倍渲染：开启 Mipmap + Trilinear + 4x Aniso + 负 MipBias 彻底消除锯齿闪烁与发糊
+            // 2D UI 皮肤、封面与帧图集仍保持 mipmapEnabled=false 确保像素级锐利且零帧间渗色
+            ti.mipmapEnabled = isWorldMiniature;
+            if (isWorldMiniature)
+            {
+                ti.mipmapFilter = TextureImporterMipFilter.KaiserFilter;
+                ti.mipMapsPreserveCoverage = true;
+                ti.filterMode = FilterMode.Trilinear;
+                ti.anisoLevel = 4;
+                ti.mipMapBias = -0.45f;
+            }
+            else
+            {
+                ti.filterMode = FilterMode.Bilinear;
+                ti.anisoLevel = 1;
+                ti.mipMapBias = 0f;
+            }
             ti.alphaIsTransparency = true;
             ti.npotScale = TextureImporterNPOTScale.None;
             ti.textureCompression = TextureImporterCompression.Uncompressed;
             ti.maxTextureSize = 2048;
             ti.wrapMode = TextureWrapMode.Clamp;
-            ti.filterMode = FilterMode.Bilinear;
 
             string key = System.IO.Path.GetFileNameWithoutExtension(assetPath);
             if (UiBorders.TryGetValue(key, out Vector4 border))

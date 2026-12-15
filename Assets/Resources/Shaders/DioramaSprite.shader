@@ -44,13 +44,13 @@ Shader "SanGuo/DioramaSprite"
             fixed4 frag(v2f i) : SV_Target
             {
                 fixed4 c = tex2D(_MainTex, i.uv) * i.color;
-                if (c.a < 0.02) discard;
+                if (c.a < 0.04) discard;
 
-                // 2★ 金龙合营暖金光辉脉动
+                // 2★/3★ 金龙合营暖金光辉脉动（保建筑精细屋檐纹理不过曝）
                 if (_GoldRim > 0.001)
                 {
-                    float pulse = 0.55 + 0.45 * sin(_Time.y * 4.5 + i.uv.y * 12.0);
-                    c.rgb += fixed3(0.32, 0.24, 0.06) * (_GoldRim * pulse);
+                    float pulse = 0.50 + 0.50 * sin(_Time.y * 4.2 + i.uv.y * 10.0);
+                    c.rgb += fixed3(0.20, 0.15, 0.03) * (_GoldRim * pulse);
                 }
 
                 // 半透明保纹理暖金受击闪（绝不糊白成纸片）

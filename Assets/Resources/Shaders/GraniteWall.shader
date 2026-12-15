@@ -41,26 +41,26 @@ Shader "SanGuo/GraniteWall"
                 float3 L = normalize(float3(-0.56, 0.80, 0.34));
                 float ndl = saturate(dot(N, L));
 
-                // Crisp carved miniature stone masonry joints (horizontal courses + staggered vertical mortar)
-                float row = floor(i.wp.y * 14.0);
-                float hJoint = smoothstep(0.06, 0.14, frac(i.wp.y * 14.0));
-                float colCoord = (i.wp.x + i.wp.z) * 7.5 + row * 0.5;
+                // Crisp carved miniature stone masonry joints scaled for sleek low-profile ramparts
+                float row = floor(i.wp.y * 20.0);
+                float hJoint = smoothstep(0.05, 0.13, frac(i.wp.y * 20.0));
+                float colCoord = (i.wp.x + i.wp.z) * 8.5 + row * 0.5;
                 float vJoint = smoothstep(0.05, 0.12, frac(colCoord));
-                float stoneHue = 0.94 + 0.08 * frac(sin(floor(colCoord) * 12.9898 + row * 78.233) * 43758.5453);
-                float masonry = lerp(0.84, 1.0, min(hJoint, vJoint)) * stoneHue;
+                float stoneHue = 0.96 + 0.05 * frac(sin(floor(colCoord) * 12.9898 + row * 78.233) * 43758.5453);
+                float masonry = lerp(0.88, 1.0, min(hJoint, vJoint)) * stoneHue;
 
-                fixed3 col = lerp(_ShadowColor.rgb, _Color.rgb, smoothstep(0.0, 0.88, ndl * 0.78 + 0.22));
+                fixed3 col = lerp(_ShadowColor.rgb, _Color.rgb, smoothstep(0.0, 0.88, ndl * 0.70 + 0.30));
                 // Subtle warm sunlight crisp rim on top stone faces
-                float topFace = smoothstep(0.65, 0.92, N.y);
-                col *= lerp(1.0, 1.08, topFace);
+                float topFace = smoothstep(0.62, 0.90, N.y);
+                col *= lerp(1.0, 1.10, topFace);
                 col *= i.vc.rgb * masonry;
 
-                // Grounded contact AO where wall meets porcelain hex tile
-                col *= lerp(0.68, 1.0, saturate((i.wp.y - 0.18) * 3.8));
+                // Clean subtle contact AO where wall meets porcelain hex tile (never muddy black)
+                col *= lerp(0.82, 1.0, saturate((i.wp.y - 0.16) * 4.5));
 
-                // Warm amber paper-lantern grazing light along upper crenellations
-                float upperMask = smoothstep(0.32, 0.66, i.wp.y);
-                col += _LanternTint.rgb * (_LanternStrength * upperMask * 0.24);
+                // Delicate warm lantern grazing along crenellations
+                float upperMask = smoothstep(0.28, 0.52, i.wp.y);
+                col += _LanternTint.rgb * (_LanternStrength * upperMask * 0.12);
 
                 return fixed4(col, 1.0);
             }
