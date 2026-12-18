@@ -113,10 +113,25 @@ namespace SanGuo.Sim
 
         public static RewardBundle ComputeStageRewards(int stageNum1Based, bool isFirstClear, bool isSweep, LiveOpsTuning tuning = null)
         {
+            return ComputeStageRewardsWithScales(
+                stageNum1Based, isFirstClear, isSweep,
+                tuning != null ? LiveOpsEvaluator.ClampScale(tuning.coinScale) : 1f,
+                tuning != null ? LiveOpsEvaluator.ClampScale(tuning.woodScale) : 1f,
+                tuning != null ? LiveOpsEvaluator.ClampScale(tuning.scrollScale) : 1f);
+        }
+
+        public static RewardBundle ComputeStageRewards(int stageNum1Based, bool isFirstClear, bool isSweep, LiveOpsConfigPayload liveOps, long nowUtcSec)
+        {
+            return ComputeStageRewardsWithScales(
+                stageNum1Based, isFirstClear, isSweep,
+                LiveOpsEvaluator.GetEffectiveCoinScale(liveOps, nowUtcSec),
+                LiveOpsEvaluator.GetEffectiveWoodScale(liveOps, nowUtcSec),
+                LiveOpsEvaluator.GetEffectiveScrollScale(liveOps, nowUtcSec));
+        }
+
+        static RewardBundle ComputeStageRewardsWithScales(int stageNum1Based, bool isFirstClear, bool isSweep, float cMult, float wMult, float sMult)
+        {
             float scale = GetStageEconomyScale(stageNum1Based);
-            float cMult = tuning != null ? LiveOpsEvaluator.ClampScale(tuning.coinScale) : 1f;
-            float wMult = tuning != null ? LiveOpsEvaluator.ClampScale(tuning.woodScale) : 1f;
-            float sMult = tuning != null ? LiveOpsEvaluator.ClampScale(tuning.scrollScale) : 1f;
 
             float mult = isFirstClear ? 1.55f : (isSweep ? 0.85f : 1.0f);
             bool isBoss = stageNum1Based <= 60 && (stageNum1Based % 5 == 0);

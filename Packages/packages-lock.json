@@ -29,6 +29,14 @@
       "source": "embedded",
       "dependencies": {}
     },
+    "com.studio.test-harness": {
+      "version": "file:com.studio.test-harness",
+      "depth": 0,
+      "source": "embedded",
+      "dependencies": {
+        "com.unity.ugui": "1.0.0"
+      }
+    },
     "com.unity.ext.nunit": {
       "version": "1.0.6",
       "depth": 1,

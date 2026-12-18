@@ -10,7 +10,9 @@ const COL_ROOMS = `${GAME_KEY}_pvp_rooms`;
 const COL_PROFILES = `${GAME_KEY}_pvp_profiles`;
 const COL_GHOSTS = `${GAME_KEY}_pvp_ghosts`;
 const COL_SAVES = `${GAME_KEY}_playerData`;
+const COL_SAVE_HISTORY = `${GAME_KEY}_playerData_history`;
 const COL_LIVEOPS = `${GAME_KEY}_liveopsConfig`;
+const SNAPSHOT_INTERVAL_MS = 6 * 3600 * 1000;
 const MAX_SAVE_BYTES = Number(process.env.SAVE_MAX_BYTES) || 262144;
 const PUBLISH_VERIFY_URL = (
   process.env.PUBLISH_VERIFY_URL ||
@@ -186,6 +188,98 @@ async function handleLiveOpsConfig() {
   return { ...payload, serverUtcSec: Math.floor(now / 1000) };
 }
 
+function parseSaveSnapshot(rawSave) {
+  if (typeof rawSave !== 'string' || !rawSave) return null;
+  try {
+    const s = JSON.parse(rawSave);
+    if (!s || typeof s !== 'object') return null;
+    const owned = Array.isArray(s.OwnedCards) ? s.OwnedCards : [];
+    let unlockedCards = 0;
+    let sumCardLevels = 0;
+    for (const c of owned) {
+      if (c && c.Unlocked) {
+        unlockedCards++;
+        sumCardLevels += Math.max(1, Number(c.Level || 1));
+      }
+    }
+    return {
+      stage: Math.max(0, Number(s.HighestCampaignStage || 0)),
+      endlessFloor: Math.max(0, Number(s.EndlessFloor || 0)),
+      tiles: Math.max(0, Number(s.TerritoryTilesUnlocked || 0)),
+      royalRank: Math.max(0, Number(s.RoyalExpansionRank || 0)),
+      militaryRank: Math.max(0, Number(s.MilitaryRank || 0)),
+      matchesWon: Math.max(0, Number(s.MatchesWon || 0)),
+      totalBattles: Math.max(0, Number(s.TotalBattles || 0)),
+      loginDays: Math.max(1, Number(s.LoginDays || 1)),
+      gachaPulls: Math.max(0, Number(s.GachaPullCount || 0)),
+      seasonPassExp: Math.max(0, Number(s.SeasonPassExp || 0)),
+      unlockedCards,
+      sumCardLevels,
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+function detectProgressRegression(existingPayload, incomingPayload) {
+  const prev = parseSaveSnapshot(existingPayload && existingPayload.save);
+  const next = parseSaveSnapshot(incomingPayload && incomingPayload.save);
+  if (!prev || !next) return null;
+
+  const hasSubstantialPrev =
+    prev.stage >= 2 ||
+    prev.tiles >= 2 ||
+    prev.totalBattles >= 2 ||
+    prev.militaryRank >= 1 ||
+    prev.sumCardLevels >= 12;
+  if (!hasSubstantialPrev) return null;
+
+  if (next.stage < prev.stage) {
+    return `HighestCampaignStage 回退(${prev.stage} -> ${next.stage})`;
+  }
+  if (next.tiles < prev.tiles) {
+    return `TerritoryTilesUnlocked 回退(${prev.tiles} -> ${next.tiles})`;
+  }
+  if (next.militaryRank < prev.militaryRank) {
+    return `MilitaryRank 回退(${prev.militaryRank} -> ${next.militaryRank})`;
+  }
+  if (next.royalRank < prev.royalRank) {
+    return `RoyalExpansionRank 回退(${prev.royalRank} -> ${next.royalRank})`;
+  }
+  if (next.totalBattles + 1 < prev.totalBattles) {
+    return `TotalBattles 回退(${prev.totalBattles} -> ${next.totalBattles})`;
+  }
+  if (next.sumCardLevels + 2 < prev.sumCardLevels) {
+    return `CardLevels 总和回退(${prev.sumCardLevels} -> ${next.sumCardLevels})`;
+  }
+  return null;
+}
+
+async function maybeWriteSnapshot(userId, platform, existingDoc, reason, forceSnapshot = false) {
+  if (!existingDoc || existingDoc.wiped || !existingDoc.payload || !existingDoc.payload.save) return false;
+  const now = Date.now();
+  const lastSnap = Number(existingDoc.lastSnapshotAt || 0);
+  if (!forceSnapshot && lastSnap > 0 && now - lastSnap < SNAPSHOT_INTERVAL_MS) return false;
+  try {
+    const snap = parseSaveSnapshot(existingDoc.payload.save);
+    await getDb().collection(COL_SAVE_HISTORY).add({
+      userId,
+      platform: existingDoc.platform || platform,
+      reason: String(reason || 'rolling_6h'),
+      schemaVersion: existingDoc.schemaVersion || 0,
+      updatedAt: Number(existingDoc.updatedAt || 0),
+      wipeEpoch: Number(existingDoc.wipeEpoch || 0),
+      summary: snap || {},
+      payload: existingDoc.payload,
+      createdAt: now,
+    });
+    return true;
+  } catch (err) {
+    console.warn(`[${GAME_KEY}-api] snapshot skipped (${reason}):`, err && err.message ? err.message : err);
+    return false;
+  }
+}
+
 function validateSaveAntiCheat(rawSave) {
   if (typeof rawSave !== 'string' || !rawSave) return;
   try {
@@ -272,6 +366,7 @@ async function handleSavePush(req) {
     const prevUpdatedAt = Number(existing.updatedAt) || 0;
     if (!existing.wiped && (updatedAt < prevUpdatedAt || baseRemoteUpdatedAt < prevUpdatedAt)) {
       throw httpError(409, 'STALE_UPDATE', `服务端已有更新版本 remote=${prevUpdatedAt} > local=${updatedAt}`, {
+        reason: 'TIMESTAMP_STALE',
         wipeEpoch: serverWipeEpoch,
         remote: {
           schemaVersion: existing.schemaVersion || 0,
@@ -283,6 +378,25 @@ async function handleSavePush(req) {
         },
       });
     }
+    // 四层防回档铁律 #3：服务端单调进度防回退熔断（复用 409 STALE_UPDATE + reason:'PROGRESS_REGRESSION' 让线上旧端亦可自动自愈）
+    if (!existing.wiped) {
+      const regression = detectProgressRegression(existing.payload, payload);
+      if (regression) {
+        throw httpError(409, 'STALE_UPDATE', `拒绝异常进度回退覆写: ${regression}`, {
+          reason: 'PROGRESS_REGRESSION',
+          detail: regression,
+          wipeEpoch: serverWipeEpoch,
+          remote: {
+            schemaVersion: existing.schemaVersion || 0,
+            updatedAt: prevUpdatedAt,
+            wipeEpoch: serverWipeEpoch,
+            wiped: false,
+            payload: existing.payload || {},
+            payloadKeys: Array.isArray(existing.payloadKeys) ? existing.payloadKeys : Object.keys(existing.payload || {}),
+          },
+        });
+      }
+    }
   }
 
   const nextWipeEpoch = forceOverwrite ? Math.max(serverWipeEpoch + 1, clientWipeEpoch) : Math.max(serverWipeEpoch, clientWipeEpoch);
@@ -290,6 +404,24 @@ async function handleSavePush(req) {
     ? { ...payload }
     : { ...(existing && existing.payload ? existing.payload : {}), ...payload };
   const now = Date.now();
+  const prevSnap = existing ? parseSaveSnapshot(existing.payload && existing.payload.save) : null;
+  const nextSnap = parseSaveSnapshot(mergedPayload && mergedPayload.save);
+  const isMilestoneJump = Boolean(
+    prevSnap && nextSnap && (
+      nextSnap.stage - prevSnap.stage >= 5 ||
+      nextSnap.tiles - prevSnap.tiles >= 10 ||
+      nextSnap.militaryRank - prevSnap.militaryRank >= 3
+    )
+  );
+  const snapWritten = existing
+    ? await maybeWriteSnapshot(
+        userId,
+        platform,
+        existing,
+        forceOverwrite ? 'pre_force_overwrite' : isMilestoneJump ? 'milestone' : 'rolling_6h',
+        forceOverwrite || isMilestoneJump
+      )
+    : false;
   const docData = {
     userId,
     platform,
@@ -301,11 +433,12 @@ async function handleSavePush(req) {
     clientFingerprint,
     payload: mergedPayload,
     payloadKeys: Object.keys(mergedPayload),
+    lastSnapshotAt: snapWritten ? now : Number((existing && existing.lastSnapshotAt) || 0),
     lastWriteAt: now,
   };
   if (existing && existing._id) {
     await col.doc(existing._id).update(docData);
-    return { userId, updatedAt, wipeEpoch: nextWipeEpoch, savedAt: now, mode: 'update', sizeBytes: size };
+    return { userId, updatedAt, wipeEpoch: nextWipeEpoch, savedAt: now, mode: 'update', sizeBytes: size, snapshotWritten: snapWritten };
   }
   const addRes = await col.add(docData);
   return { userId, updatedAt, wipeEpoch: nextWipeEpoch, savedAt: now, mode: 'insert', sizeBytes: size, _id: addRes && (addRes.id || addRes._id) };
@@ -321,6 +454,9 @@ async function handleSaveWipe(req) {
   const col = getDb().collection(COL_SAVES);
   const existingRes = await col.where({ userId }).limit(10).get();
   const docs = (existingRes && Array.isArray(existingRes.data)) ? existingRes.data : [];
+  if (docs[0]) {
+    await maybeWriteSnapshot(userId, platform, docs[0], 'pre_wipe', true);
+  }
   let maxEpoch = 0;
   for (const d of docs) {
     const ep = Number(d.wipeEpoch || 0);
@@ -491,7 +627,30 @@ async function handleHealth() {
     const res = await db.collection(COL_ROOMS).where({ status: 'waiting' }).limit(20).get();
     waitingRooms = (res.data || []).filter((r) => now - Number(r.createdAt || 0) < 30000).length;
   } catch (_) {}
-  return { ok: true, game: GAME_KEY, service: 'pvp-online-v1', serverUtcMs: Date.now(), waitingRooms };
+  return {
+    ok: true,
+    game: GAME_KEY,
+    service: 'sanguozc-liveops-v2',
+    apiVersion: '2.0.0',
+    features: ['save', 'save-anti-regression', 'save-history', 'liveops-v2', 'pvp', 'season-leaderboard'],
+    serverUtcMs: Date.now(),
+    waitingRooms,
+  };
+}
+
+async function handleSeasonLeaderboard(body) {
+  const rows = await fetchLeaderboard();
+  const cfg = await handleLiveOpsConfig();
+  const season = cfg.season || { seasonId: 'S1_CHIBI_2026', title: 'S1 · 赤壁烽火' };
+  const limit = Math.max(1, Math.min(20, Number((body && body.limit) || 20)));
+  return {
+    ok: true,
+    seasonId: season.seasonId || 'S1_CHIBI_2026',
+    seasonTitle: season.title || 'S1 · 赤壁烽火',
+    bracketSize: 20,
+    rows: rows.slice(0, limit),
+    serverUtcSec: Math.floor(Date.now() / 1000),
+  };
 }
 
 async function handleProfile(body) {
@@ -824,6 +983,7 @@ exports.main = async (event) => {
   try {
     if (reqPath === '/' || reqPath === '/health') return respond(200, await handleHealth());
     if ((method === 'GET' || method === 'POST') && reqPath === '/liveops/config') return respond(200, { ok: true, data: await handleLiveOpsConfig() });
+    if ((method === 'GET' || method === 'POST') && reqPath === '/leaderboard/season') return respond(200, { ok: true, data: await handleSeasonLeaderboard(body) });
     if (method === 'POST' && reqPath === '/save/pull') return respond(200, { ok: true, data: await handleSavePull(req) });
     if (method === 'POST' && reqPath === '/save/push') return respond(200, { ok: true, data: await handleSavePush(req) });
     if (method === 'POST' && reqPath === '/save/wipe') return respond(200, { ok: true, data: await handleSaveWipe(req) });

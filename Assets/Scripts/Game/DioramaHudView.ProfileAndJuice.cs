@@ -481,10 +481,11 @@ namespace SanGuo.Game
             verGo.transform.SetParent(box, false);
             var vRt = verGo.AddComponent<RectTransform>();
             vRt.anchorMin = vRt.anchorMax = vRt.pivot = new Vector2(0.5f, 0);
-            vRt.anchoredPosition = new Vector2(0, 42);
-            vRt.sizeDelta = new Vector2(820, 52);
+            vRt.anchoredPosition = new Vector2(0, 38);
+            vRt.sizeDelta = new Vector2(820, 58);
             var vBtn = verGo.AddComponent<Button>();
-            vBtn.transition = Selectable.Transition.None;
+            ApplyCrispButtonColors(vBtn);
+            verGo.AddComponent<UiButtonPressFeel>();
             vBtn.onClick.AddListener(() =>
             {
                 if (_verTapTrigger.RecordTap(Time.unscaledTime))

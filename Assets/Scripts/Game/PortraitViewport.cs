@@ -202,8 +202,9 @@ namespace SanGuo.Game
                 PhoneRoot.anchorMax = Vector2.one;
                 PhoneRoot.pivot = new Vector2(0.5f, 0.5f);
                 PhoneRoot.localScale = Vector3.one;
-                PhoneRoot.offsetMin = new Vector2(0f, BottomSafeDesignPx);
-                PhoneRoot.offsetMax = new Vector2(0f, -TopSafeDesignPx);
+                // PhoneRoot 全面屏全出血通顶通底（零顶部黑边空洞！），胶囊与底栏安全区由 DioramaHudView.ApplySafeAreaInsets 精准推让交互层！
+                PhoneRoot.offsetMin = Vector2.zero;
+                PhoneRoot.offsetMax = Vector2.zero;
             }
 
             SafeAreaChanged?.Invoke();

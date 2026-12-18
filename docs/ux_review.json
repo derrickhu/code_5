@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "project": "code_5",
+  "gameName": "三国占城令",
+  "reviewedAt": "2026-12-19T01:12:00+08:00",
+  "version": "1.0.8-rc",
+  "reviewer": "L4 Player-Perspective UX Critic (44-screen dual-res visual verification)",
+  "dimensions": [
+    {
+      "id": "first_impression",
+      "name": "首10秒视觉高级感与世界观氛围",
+      "before": 3.4,
+      "after": 4.6,
+      "evidence": "01_00_loading_screen 48字忠告/CADPA8+/著作权人零缺字；02_00_ftue_start 19.5:9全面屏通顶无黑边空洞，3D青玉悬浮岛配接地投影与鎏金余烬质感扎实。"
+    },
+    {
+      "id": "clarity_legibility",
+      "name": "信息层级清晰度与手机端可读性",
+      "before": 2.6,
+      "after": 4.5,
+      "evidence": "全站字号统一>=22px且所有按钮>=56px热区；04_deck24_roster 8槽名将短名无挤压；06_artifact_hall 紫/金卡文字加焦墨描边对比度显著提升；11_season_pass 10阶战令双轨一目了然。"
+    },
+    {
+      "id": "combat_feel_vitality",
+      "name": "实战视觉层次、打击反馈与舞台活力",
+      "before": 3.5,
+      "after": 4.6,
+      "evidence": "15_battle_chibi_mid 3D雕栏跨江双桥清晰分路，8大名将技纯黑反预乘双Pass光学特效在亮草地零黑晕，技能飘字垂直错位防叠不压产兵环，0.35s 动效活力通过。"
+    },
+    {
+      "id": "art_cohesion",
+      "name": "单一主美画风统一与材质工艺",
+      "before": 3.3,
+      "after": 4.6,
+      "evidence": "全21名武将100%统一为4.5头身博物馆彩绘手办比例，6套4x2序列帧+8向旧帧+6种差异化兵营建筑与奢华双卡匣风格一致，audit_art_standard.py 159/159 0错0警。"
+    },
+    {
+      "id": "ftue_restraint",
+      "name": "前3分钟上手直觉与界面克制感",
+      "before": 3.6,
+      "after": 4.4,
+      "evidence": "00_ftue_start 锁标<=5字、未解锁0红点泄漏、引导条随安全区与奖杯条保持清晰净空；19_first_battle_guide 首战100金建仓→首盒必爆紫将无阻塞推进。"
+    },
+    {
+      "id": "longterm_liveops_respect",
+      "name": "长线追求、商业化体面度与社交动机",
+      "before": 3.5,
+      "after": 4.3,
+      "evidence": "新增14日纯IAA S1赤壁演武战令、30阶军衔殿堂消化88% D30铜钱、60格领地王城扩建、20人周末演武与微信晒战报+120玉；全游零强弹窗、零无版号内购。"
+    }
+  ],
+  "constructiveProposals": [
+    "v1.1 软启动后接入微信开放数据域真好友群榜，强化 D8 社交裂变回流",
+    "v1.2 为 S2 官渡赛季准备首批 ArtCdn 按需图包（4名新名将 + 2套主题皮肤）",
+    "广告位过审后借 GameOS 48h 漏斗微调 L1-L3 首观破冰转化率"
+  ]
+}

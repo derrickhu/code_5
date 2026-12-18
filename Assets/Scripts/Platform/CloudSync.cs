@@ -30,6 +30,7 @@ namespace SanGuo.Platform
         public static event Action WipedRemotely;
         public static event Action StateChanged;
         public static bool IsWiping => _it != null && _it._wiping;
+        public static bool IsFrozenForReload => _it != null && _it._cloudReloading;
 
         static CloudSync _it;
         static bool _armed;
@@ -41,6 +42,7 @@ namespace SanGuo.Platform
         bool _ready;
         bool _syncing;
         bool _wiping;
+        bool _cloudReloading;
         bool _pending;
         bool _pendingForceOverwrite;
         bool _disabled;
@@ -85,11 +87,20 @@ namespace SanGuo.Platform
             It.StartCoroutine(It.RunStartup(ready));
         }
 
+        /// <summary>四层防回档铁律 #1：重进/切换账号重载前冻结全部本地写盘与云上行，防止安卓微信 onHide 反写内存旧空档。</summary>
+        public static void FreezeWritesForReload()
+        {
+            if (_it == null) return;
+            _it._cloudReloading = true;
+            _it._pushAt = -1f;
+            _it._pending = false;
+        }
+
         public static void Touch()
         {
             if (!_armed || SaveManager.Volatile || !SaveManager.Enabled) return;
             var s = It;
-            if (s._wiping) return;
+            if (s._wiping || s._cloudReloading) return;
             s._m.updatedAt = Math.Max(CloudBackend.NowMs(), s._m.updatedAt + 1);
             s._m.dirty = true;
             s.WriteMeta();
@@ -101,7 +112,7 @@ namespace SanGuo.Platform
         {
             if (!_armed || SaveManager.Volatile) return;
             var s = It;
-            if (s._wiping || !s._ready || s._auth == Authority.CacheOnly) return;
+            if (s._wiping || s._cloudReloading || !s._ready || s._auth == Authority.CacheOnly) return;
             s._pushAt = -1f;
             s.StartCoroutine(s.Push(reason, true));
         }
@@ -364,7 +375,7 @@ namespace SanGuo.Platform
 
         IEnumerator Push(string reason, bool force)
         {
-            if (_wiping) yield break;
+            if (_wiping || _cloudReloading) yield break;
             if (!_ready || (!force && _disabled)) yield break;
             if (_auth == Authority.CacheOnly || _syncing)
             {

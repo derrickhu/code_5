@@ -452,7 +452,8 @@ namespace SanGuo.Sim
                 Summary = q.Title
             };
             GrantReward(RewardSource.DailyQuest, reward);
-            msg = $"完成【{q.Title}】，活跃 +{q.ActivePoints}！";
+            GrantSeasonExp(30);
+            msg = $"完成【{q.Title}】，活跃 +{q.ActivePoints} · 赛季军功 +30！";
             return true;
         }
 
@@ -479,7 +480,8 @@ namespace SanGuo.Sim
                 Summary = $"每日活跃 {need} 宝箱",
             };
             GrantReward(RewardSource.DailyActiveChest, reward);
-            msg = $"★ 领取【每日活跃 {need} 宝箱】！";
+            GrantSeasonExp(35);
+            msg = $"★ 领取【每日活跃 {need} 宝箱】！赛季军功 +35";
             return true;
         }
 
@@ -568,8 +570,80 @@ namespace SanGuo.Sim
                     return true;
                 }
             }
+            // 2. 检查 CloudBase 远程热更密令（无需发新客户端即可发节日/渠道/达人专属兑换码）
+            if (LiveOpsEvaluator.TryFindRemoteGiftCode(LiveOps, code, NowUtcSec, out var rg))
+            {
+                if (Progress.ClaimedRemoteGiftCodes == null) Progress.ClaimedRemoteGiftCodes = new List<string>();
+                if (Progress.ClaimedRemoteGiftCodes.Contains(code)) { msg = "该远程密令已兑换过"; return false; }
+                Progress.ClaimedRemoteGiftCodes.Add(code);
+                int c = Math.Max(0, Math.Min(LiveOpsEvaluator.MaxSafeRewardQty, rg.coins));
+                int w = Math.Max(0, Math.Min(LiveOpsEvaluator.MaxSafeRewardQty, rg.wood));
+                int j = Math.Max(0, Math.Min(LiveOpsEvaluator.MaxSafeRewardQty, rg.jade));
+                int s = Math.Max(0, Math.Min(LiveOpsEvaluator.MaxSafeRewardQty, rg.scrolls));
+                GrantReward(RewardSource.GiftCode, new RewardBundle
+                {
+                    Coins = c, Wood = w, Jade = j, Scrolls = s, Summary = string.IsNullOrEmpty(rg.title) ? "活动密令礼" : rg.title
+                });
+                msg = $"★ 兑换【{rg.title}】成功：+{c}币 +{w}木 +{j}玉！";
+                return true;
+            }
             msg = "密令无效，请核对后重试";
             return false;
+        }
+
+        // ==================== 6b. 长线 14 日纯 IAA 赛季演武战令 ====================
+
+        public void GrantSeasonExp(int baseExp)
+        {
+            if (baseExp <= 0) return;
+            SeasonPassService.EnsureSeasonSynced(Progress, LiveOps);
+            float mult = LiveOpsEvaluator.GetEffectiveBattlePassExpScale(LiveOps);
+            int delta = Math.Max(1, (int)Math.Round(baseExp * mult));
+            int maxExp = SeasonPassService.MaxTiers * SeasonPassService.GetExpPerTier(LiveOps);
+            Progress.SeasonPassExp = Math.Min(maxExp, Progress.SeasonPassExp + delta);
+        }
+
+        public bool TryUnlockSeasonPassAdvanceViaAd(out string msg)
+        {
+            CheckDailyReset();
+            SeasonPassService.EnsureSeasonSynced(Progress, LiveOps);
+            if (Progress.SeasonPassAdvUnlocked)
+            {
+                msg = "本季赤壁进阶战令已激活！";
+                return false;
+            }
+            Progress.SeasonPassAdvUnlocked = true;
+            RecordAdWatched("season_pass_unlock");
+            CommitMutation(MutationFlags.All);
+            msg = $"★ 已激活【{SeasonPassService.GetActiveSeasonTitle(LiveOps)}】进阶战令！十阶赤壁豪礼全解锁！";
+            return true;
+        }
+
+        public bool TryClaimSeasonPassTier(int tier1Based, bool advanced, out RewardBundle reward, out string msg)
+        {
+            CheckDailyReset();
+            SeasonPassService.EnsureSeasonSynced(Progress, LiveOps);
+            reward = null;
+            if (tier1Based < 1 || tier1Based > SeasonPassService.MaxTiers) { msg = "战令档位无效"; return false; }
+            int reached = SeasonPassService.EvaluateReachedTier(Progress.SeasonPassExp, LiveOps);
+            if (tier1Based > reached) { msg = $"军功未达第 {tier1Based} 阶（当前第 {reached} 阶）"; return false; }
+            int bit = 1 << (tier1Based - 1);
+            if (advanced)
+            {
+                if (!Progress.SeasonPassAdvUnlocked) { msg = "请先通过观礼激活进阶赤壁战令！"; return false; }
+                if ((Progress.SeasonPassAdvMask & bit) != 0) { msg = "该阶进阶奖励已领取"; return false; }
+                Progress.SeasonPassAdvMask |= bit;
+                reward = SeasonPassService.Tiers[tier1Based - 1].AdvReward;
+            }
+            else
+            {
+                if ((Progress.SeasonPassFreeMask & bit) != 0) { msg = "该阶免费奖励已领取"; return false; }
+                Progress.SeasonPassFreeMask |= bit;
+                reward = SeasonPassService.Tiers[tier1Based - 1].FreeReward;
+            }
+            GrantReward(RewardSource.SeasonPass, reward);
+            msg = $"★ 领取【战令第 {tier1Based} 阶{(advanced ? "进阶" : "免费")}礼】！";
+            return true;
         }
 
         // ==================== 7. 演武令扣券 / 战役扫荡 / 当日倍速特权 / 战斗结算 / 战败破壁诊断 ====================
@@ -618,7 +692,7 @@ namespace SanGuo.Sim
             Progress.ArenaTickets--;
             Progress.TotalArenaTicketsSpent++;
             Progress.DailySweepsUsed++;
-            reward = EconomyService.ComputeStageRewards(stageNum1Based, false, true, LiveOps?.tuning);
+            reward = EconomyService.ComputeStageRewards(stageNum1Based, false, true, LiveOps, NowUtcSec);
             GrantReward(RewardSource.CampaignSweep, reward);
             msg = $"★ 扫荡第 {stageNum1Based} 关：+{reward.Coins}币 +{reward.Wood}木 +{reward.Scrolls}残卷！";
             return true;
@@ -657,6 +731,7 @@ namespace SanGuo.Sim
             RewardBundle reward;
             if (won)
             {
+                GrantSeasonExp(45);
                 Progress.MatchesWon++;
                 Progress.WinStreak++;
                 if (Progress.WinStreak > Progress.BestWinStreak) Progress.BestWinStreak = Progress.WinStreak;
@@ -687,7 +762,7 @@ namespace SanGuo.Sim
                     if (Progress.HighestCampaignStage >= 20 && Progress.ArtifactLevels[(int)ArtifactId.QimenTeleport] <= 0)
                         Progress.ArtifactLevels[(int)ArtifactId.QimenTeleport] = 1;
 
-                    reward = EconomyService.ComputeStageRewards(stageNum1Based, firstClear, false, LiveOps?.tuning);
+                    reward = EconomyService.ComputeStageRewards(stageNum1Based, firstClear, false, LiveOps, NowUtcSec);
                     GrantReward(RewardSource.CampaignVictory, reward);
                     Events.EmitStageCleared(stageNum1Based, firstClear);
                 }
@@ -695,6 +770,7 @@ namespace SanGuo.Sim
             }
             else
             {
+                GrantSeasonExp(20);
                 Progress.WinStreak = 0;
                 if (isArena) Progress.Trophies = Math.Max(800, Progress.Trophies - 14);
                 float scale = EconomyService.GetStageEconomyScale(Math.Max(1, stageNum1Based));

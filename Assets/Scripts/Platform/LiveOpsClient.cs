@@ -114,6 +114,11 @@ namespace SanGuo.Platform
         static void EnsureNonNull(LiveOpsConfigPayload p)
         {
             if (p.tuning == null) p.tuning = new LiveOpsTuning();
+            if (p.season == null) p.season = new LiveOpsSeasonDef();
+            if (p.balanceOverrides == null) p.balanceOverrides = new LiveOpsBalanceOverrides();
+            if (p.balanceOverrides.cardOverrides == null) p.balanceOverrides.cardOverrides = Array.Empty<LiveOpsCardOverride>();
+            if (p.remoteGiftCodes == null) p.remoteGiftCodes = Array.Empty<LiveOpsRemoteGiftCode>();
+            if (p.experiments == null) p.experiments = Array.Empty<LiveOpsExperimentDef>();
             if (p.ads == null) p.ads = new LiveOpsAdUnits { enabled = true, allowPreFilingFreeClaim = true };
             if (p.events == null) p.events = Array.Empty<LiveOpsEventDef>();
             if (p.disabledFeatures == null) p.disabledFeatures = Array.Empty<string>();

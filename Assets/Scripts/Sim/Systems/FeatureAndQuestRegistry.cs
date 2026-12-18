@@ -202,6 +202,7 @@ namespace SanGuo.Sim
                 if ((p.AchievementClaimedMask & (1 << i)) == 0 && QuestGoalRegistry.ReadCumulative(p, a.Goal) >= a.Target)
                     return true;
             }
+            if (SeasonPassService.HasAnyClaimable(p)) return true;
             return false;
         }
     }

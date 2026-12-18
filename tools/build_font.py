@@ -18,16 +18,28 @@ EXTRA = (
     "×÷＋－±％‰✓!?+-:/%."
     "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
     "三国占城令青瓷微缩沙盘赤壁双桥虎牢单关官渡三路合营军师急报"
+    "抵制不良游戏拒绝盗版游戏注意自我保护谨防受骗上当适度游戏益脑沉迷游戏伤身合理安排时间享受健康生活"
+    "著作权人深圳幸运呱科技有限公司软著登记号审批文号出版服务单位适龄提示"
+    "讨逆中郎将骠骑大将军九锡汉中王赛季战令赤壁烽火晒战报观礼激活进阶"
 )
 
 
 def collect_chars() -> str:
     chars = set(chr(c) for c in range(0x20, 0x7F))
     chars.update(EXTRA)
-    for p in (ROOT / "Assets" / "Scripts").rglob("*.cs"):
-        txt = p.read_text(encoding="utf-8", errors="ignore")
-        for ch in re.findall(r"[^\x00-\x7F]", txt):
-            chars.add(ch)
+    scan_paths = [
+        ROOT / "Assets" / "Scripts",
+        ROOT / "cloudfunctions" / "sanguozc-api",
+        ROOT.parent / "publish_sdk" / "packages" / "sdk-unity" / "Runtime",
+    ]
+    for base in scan_paths:
+        if not base.exists():
+            continue
+        for pat in ("*.cs", "*.json"):
+            for p in base.rglob(pat):
+                txt = p.read_text(encoding="utf-8", errors="ignore")
+                for ch in re.findall(r"[^\x00-\x7F]", txt):
+                    chars.add(ch)
     return "".join(sorted(chars))
 
 

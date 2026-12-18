@@ -30,6 +30,12 @@ namespace SanGuo.Sim
         public int RoyalExpansionRank = 0;   // 60 格满后「王城扩建」木材高阶吞吐阀
         public int MilitaryRank = 0;         // v1.0.7「军衔殿堂」铜钱高阶吞吐阀（0..30，每阶永久 +1.5% 攻血 + 三国官职荣誉！）
         public int WeeklyEndlessScore = 0;   // v1.0.7「无尽九州词条周赛」本周积分
+        public string SeasonId = "S1_CHIBI_2026"; // v1.0.8 长线 14 日赛季战令当前赛季 ID
+        public int SeasonPassExp = 0;        // 赛季军功经验（100/阶，满 10 阶）
+        public int SeasonPassFreeMask = 0;   // bit 0..9 免费军功轨已领掩码
+        public bool SeasonPassAdvUnlocked = false; // 观礼激活纯 IAA 进阶赤壁战令
+        public int SeasonPassAdvMask = 0;    // bit 0..9 进阶赤壁轨已领掩码
+        public List<string> ClaimedRemoteGiftCodes = new List<string>(); // 远程热更密令防重领记录
         public bool DailyShareRewardClaimed = false;        // 每日首次微信群炫耀战报领 +120 玉璧
         public bool DailyFriendAssistClaimed = false;       // 每日好友借将助战激活态
         public bool FriendAssistActiveForNextMatch = false; // 下局开战生效 +10% 友军士气光环
@@ -175,6 +181,8 @@ namespace SanGuo.Sim
                     for (int i = 0; i < Math.Min(oldQ.Length, DailyQuestProgress.Length); i++)
                         DailyQuestProgress[i] = Math.Max(0, oldQ[i]);
             }
+            if (string.IsNullOrEmpty(SeasonId)) SeasonId = "S1_CHIBI_2026";
+            if (ClaimedRemoteGiftCodes == null) ClaimedRemoteGiftCodes = new List<string>();
             if (ShopOffers == null || ShopOffers.Length < 6)
                 ShopOffers = EconomyService.BuildDailyShopOffers(this, new Random((int)(nowUtcSec % 99991L) + 17));
 
@@ -368,6 +376,20 @@ namespace SanGuo.Sim
             dst.RoyalExpansionRank = Math.Max(dst.RoyalExpansionRank, oth.RoyalExpansionRank);
             dst.MilitaryRank = Math.Max(dst.MilitaryRank, oth.MilitaryRank);
             dst.WeeklyEndlessScore = Math.Max(dst.WeeklyEndlessScore, oth.WeeklyEndlessScore);
+            if (string.Equals(dst.SeasonId, oth.SeasonId, StringComparison.Ordinal))
+            {
+                dst.SeasonPassExp = Math.Max(dst.SeasonPassExp, oth.SeasonPassExp);
+                dst.SeasonPassFreeMask |= oth.SeasonPassFreeMask;
+                dst.SeasonPassAdvUnlocked = dst.SeasonPassAdvUnlocked || oth.SeasonPassAdvUnlocked;
+                dst.SeasonPassAdvMask |= oth.SeasonPassAdvMask;
+            }
+            if (oth.ClaimedRemoteGiftCodes != null)
+            {
+                if (dst.ClaimedRemoteGiftCodes == null) dst.ClaimedRemoteGiftCodes = new List<string>();
+                for (int i = 0; i < oth.ClaimedRemoteGiftCodes.Count; i++)
+                    if (!dst.ClaimedRemoteGiftCodes.Contains(oth.ClaimedRemoteGiftCodes[i]))
+                        dst.ClaimedRemoteGiftCodes.Add(oth.ClaimedRemoteGiftCodes[i]);
+            }
             dst.Trophies = Math.Max(dst.Trophies, oth.Trophies);
             dst.MatchesWon = Math.Max(dst.MatchesWon, oth.MatchesWon);
             dst.MatchesPlayed = Math.Max(dst.MatchesPlayed, oth.MatchesPlayed);

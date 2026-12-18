@@ -108,6 +108,7 @@ namespace SanGuo.Sim
         GiftCode = 14,
         RewardedAdBonus = 15,
         FutureIapReserved = 16,
+        SeasonPass = 17,
     }
 
     public enum TerritoryTileKind

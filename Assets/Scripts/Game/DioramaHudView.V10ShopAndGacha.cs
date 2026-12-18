@@ -183,8 +183,8 @@ namespace SanGuo.Game
             }
 
             _gachaBannerTxt.text = hasFakeOut
-                ? "★ 天命逆转  传奇名将降临 ★"
-                : (hasLegend ? "★ 金光冲霄  无双传奇出世 ★" : (isArtifactBanner ? "宝物玄匣  招贤礼成" : "名将卡匣  点将礼成"));
+                ? "天命逆转  传奇名将降临"
+                : (hasLegend ? "金光冲霄  无双传奇出世" : (isArtifactBanner ? "宝物玄匣  招贤礼成" : "名将卡匣  点将礼成"));
             _gachaBannerTxt.color = hasLegend ? ColGoldTrim : ColJadeBright;
             _gachaSubTxt.text = hasFakeOut
                 ? "紫光骤裂化赤金！恭喜主公触发高光天命反转！"
@@ -229,22 +229,25 @@ namespace SanGuo.Game
                 artImg.preserveAspect = true;
                 artImg.raycastTarget = false;
 
-                var nTxt = MakeText("N", card, it.DisplayName, _heavyFont, items.Count == 1 ? 30 : 18, ColCreamText, TextAnchor.MiddleCenter);
+                string dispName = it.DisplayName ?? "";
+                int dotIdx = dispName.IndexOf('·');
+                if (items.Count > 1 && dotIdx > 0) dispName = dispName.Substring(0, dotIdx);
+                var nTxt = MakeText("N", card, dispName, _heavyFont, items.Count == 1 ? 30 : 22, ColCreamText, TextAnchor.MiddleCenter);
                 nTxt.rectTransform.anchorMin = new Vector2(0, 0); nTxt.rectTransform.anchorMax = new Vector2(1, 0);
                 nTxt.rectTransform.pivot = new Vector2(0.5f, 0);
-                nTxt.rectTransform.anchoredPosition = new Vector2(0, items.Count == 1 ? 62 : 44);
-                nTxt.rectTransform.sizeDelta = new Vector2(-14, 46);
+                nTxt.rectTransform.anchoredPosition = new Vector2(0, items.Count == 1 ? 62 : 46);
+                nTxt.rectTransform.sizeDelta = new Vector2(-22, 44);
                 AddShadowOutline(nTxt.gameObject, new Color(0.04f, 0.04f, 0.03f, 0.94f));
 
                 string tagStr = (!instantReveal && it.FakeOutReversal) ? "史诗?"
                               : (it.FakeOutReversal ? "★逆转金" : (it.IsNewUnlock ? "★新解锁" : GameDefs.RarityName(it.Rarity)));
                 Color tagCol = (!instantReveal && it.FakeOutReversal) ? RarityTextColor(Rarity.Epic)
                              : (it.FakeOutReversal ? ColGoldTrim : RarityTextColor(it.Rarity));
-                var tTxt = MakeText("T", card, tagStr, _heavyFont, items.Count == 1 ? 24 : 17, tagCol, TextAnchor.MiddleCenter);
+                var tTxt = MakeText("T", card, tagStr, _heavyFont, items.Count == 1 ? 24 : 22, tagCol, TextAnchor.MiddleCenter);
                 tTxt.rectTransform.anchorMin = new Vector2(0, 0); tTxt.rectTransform.anchorMax = new Vector2(1, 0);
                 tTxt.rectTransform.pivot = new Vector2(0.5f, 0);
-                tTxt.rectTransform.anchoredPosition = new Vector2(0, 18);
-                tTxt.rectTransform.sizeDelta = new Vector2(-14, 26);
+                tTxt.rectTransform.anchoredPosition = new Vector2(0, 14);
+                tTxt.rectTransform.sizeDelta = new Vector2(-20, 28);
 
                 float revealAt = instantReveal ? 0f : (0.10f + i * 0.085f);
                 if (!instantReveal) card.localScale = Vector3.zero;
@@ -436,7 +439,7 @@ namespace SanGuo.Game
             shelfLbl.rectTransform.anchoredPosition = new Vector2(46, -396); shelfLbl.rectTransform.sizeDelta = new Vector2(540, 40);
 
             _shopRefreshBtn = MakeArtButton("ShopRefBtn", box, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1),
-                new Vector2(-42, -392), new Vector2(268, 54), UiBtnStyle.Jade, "观礼换货 (3/3)", 22, out _shopRefreshBtnTxt);
+                new Vector2(-42, -390), new Vector2(268, 58), UiBtnStyle.Jade, "观礼换货 (3/3)", 22, out _shopRefreshBtnTxt);
             _shopRefreshBtn.onClick.AddListener(() => OnRefreshShopAd?.Invoke());
 
             _shopSlotUis.Clear();
@@ -531,7 +534,7 @@ namespace SanGuo.Game
             var box = MakeSlicedBox("GachaBox", _gachaModal.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 Vector2.zero, new Vector2(968, 960), "ui_panel_modal");
 
-            _gachaBannerTxt = MakeText("GBanner", box, "★ 点将礼成 ★", _brushFont, 56, ColGoldTrim, TextAnchor.MiddleCenter);
+            _gachaBannerTxt = MakeText("GBanner", box, "点将礼成", _brushFont, 56, ColGoldTrim, TextAnchor.MiddleCenter);
             _gachaBannerTxt.rectTransform.anchorMin = _gachaBannerTxt.rectTransform.anchorMax = _gachaBannerTxt.rectTransform.pivot = new Vector2(0.5f, 1);
             _gachaBannerTxt.rectTransform.anchoredPosition = new Vector2(0, -42); _gachaBannerTxt.rectTransform.sizeDelta = new Vector2(880, 72);
             AddShadowOutline(_gachaBannerTxt.gameObject, new Color(0.08f, 0.03f, 0.02f, 0.96f));

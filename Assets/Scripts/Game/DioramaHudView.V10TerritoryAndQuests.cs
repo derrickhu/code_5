@@ -21,6 +21,8 @@ namespace SanGuo.Game
         public event Action<int> OnClaimSevenDayTask;
         public event Action<int> OnClaimAchievement;
         public event Action<string> OnRedeemGiftCode;
+        public event Action OnUnlockSeasonPassAd;
+        public event Action<int, bool> OnClaimSeasonPassTier; // (tier1Based, advanced)
         public event Action<FeatureId, int> OnQuestJumpToFeature; // (targetFeature, subTab)
 
         // ==================== 1. 60 格九州领地大地图 ====================
@@ -43,18 +45,29 @@ namespace SanGuo.Game
             public int TileIndex;
         }
 
-        // ==================== 2. 军务枢纽（3 子页签 + 密令兑换） ====================
+        // ==================== 2. 军务枢纽（4 子页签：每日 / 七日 / 成就 / S1赛季战令 + 密令兑换） ====================
         GameObject _questV10Modal;
-        GameObject _qv10DailyPane, _qv10SevenPane, _qv10AchievePane;
-        Button _qv10TabDailyBtn, _qv10TabSevenBtn, _qv10TabAchBtn;
+        GameObject _qv10DailyPane, _qv10SevenPane, _qv10AchievePane, _qv10PassPane;
+        Button _qv10TabDailyBtn, _qv10TabSevenBtn, _qv10TabAchBtn, _qv10TabPassBtn;
         Text _qv10ActiveScoreTxt, _qv10SevenHdrTxt;
-        Image _qv10ActiveFill;
+        Text _qv10PassTitleTxt, _qv10PassExpTxt, _qv10PassUnlockBtnTxt;
+        Image _qv10ActiveFill, _qv10PassExpFill;
+        Button _qv10PassUnlockBtn;
         readonly List<ActiveChestUi> _qv10ActiveChests = new List<ActiveChestUi>();
         readonly List<QuestRowUi> _qv10DailyRows = new List<QuestRowUi>();
         readonly List<QuestRowUi> _qv10SevenRows = new List<QuestRowUi>();
         readonly List<QuestRowUi> _qv10AchRows = new List<QuestRowUi>();
+        readonly List<SeasonPassRowUi> _qv10PassRows = new List<SeasonPassRowUi>();
         InputField _qv10GiftInput;
         int _qv10ActiveSubTab;
+
+        sealed class SeasonPassRowUi
+        {
+            public Text TierTxt, FreeTxt, AdvTxt;
+            public Button FreeBtn, AdvBtn;
+            public Image FreeBtnBg, AdvBtnBg;
+            public Text FreeBtnTxt, AdvBtnTxt;
+        }
 
         sealed class ActiveChestUi
         {
@@ -66,6 +79,7 @@ namespace SanGuo.Game
         sealed class QuestRowUi
         {
             public Image Bg;
+            public Image RewardIcon;
             public Text TitleTxt, SubTxt, ProgTxt, BtnTxt;
             public Button ActionBtn;
             public Image ActionBtnBg;
@@ -245,13 +259,15 @@ namespace SanGuo.Game
 
         void SwitchQuestSubTab(int subTab)
         {
-            _qv10ActiveSubTab = Mathf.Clamp(subTab, 0, 2);
+            _qv10ActiveSubTab = Mathf.Clamp(subTab, 0, 3);
             if (_qv10DailyPane != null) _qv10DailyPane.SetActive(_qv10ActiveSubTab == 0);
             if (_qv10SevenPane != null) _qv10SevenPane.SetActive(_qv10ActiveSubTab == 1);
             if (_qv10AchievePane != null) _qv10AchievePane.SetActive(_qv10ActiveSubTab == 2);
+            if (_qv10PassPane != null) _qv10PassPane.SetActive(_qv10ActiveSubTab == 3);
             if (_qv10TabDailyBtn != null) _qv10TabDailyBtn.GetComponent<Image>().sprite = GetUiSprite(_qv10ActiveSubTab == 0 ? "ui_btn_gold" : "ui_btn_slate");
             if (_qv10TabSevenBtn != null) _qv10TabSevenBtn.GetComponent<Image>().sprite = GetUiSprite(_qv10ActiveSubTab == 1 ? "ui_btn_gold" : "ui_btn_slate");
             if (_qv10TabAchBtn != null) _qv10TabAchBtn.GetComponent<Image>().sprite = GetUiSprite(_qv10ActiveSubTab == 2 ? "ui_btn_gold" : "ui_btn_slate");
+            if (_qv10TabPassBtn != null) _qv10TabPassBtn.GetComponent<Image>().sprite = GetUiSprite(_qv10ActiveSubTab == 3 ? "ui_btn_gold" : "ui_btn_slate");
         }
 
         public void RefreshQuestHubV10Modal(GameSession session)
@@ -289,7 +305,8 @@ namespace SanGuo.Game
                 int wRew = (int)Math.Round(q.BaseWood * scale);
 
                 ui.TitleTxt.text = $"{q.Title}  (+{q.ActivePoints}活跃)";
-                ui.SubTxt.text = $"奖励：铜钱 +{cRew} · 木材 +{wRew}" + (q.Scrolls > 0 ? $" · 残卷 +{q.Scrolls}" : "");
+                if (ui.RewardIcon != null) ui.RewardIcon.sprite = GetUiSprite("icon_coin");
+                ui.SubTxt.text = $"+{cRew}  |  +{wRew}木" + (q.Scrolls > 0 ? $"  |  +{q.Scrolls}卷" : "");
                 ui.ProgTxt.text = $"{cur}/{q.Target}";
                 ui.BtnTxt.text = claimed ? "已领取" : (done ? "领 取" : "前 往");
                 ui.ActionBtnBg.sprite = GetUiSprite(claimed ? "ui_btn_slate" : (done ? "ui_btn_gold" : "ui_btn_jade"));
@@ -312,9 +329,10 @@ namespace SanGuo.Game
                 bool ready = dayOpen && !claimed && cur >= t.Target;
 
                 ui.TitleTxt.text = $"[第{t.UnlockDay}日] {t.Title}";
-                string bonus = t.BonusArtifactId >= 0 ? $" · 送宝物【{MasterCatalog.Artifacts[t.BonusArtifactId].Name}】"
-                             : t.BonusCardId >= 0 ? $" · 送【{MasterCatalog.GetCard(t.BonusCardId).Name}】×{t.BonusCardFrags}" : "";
-                ui.SubTxt.text = $"奖励：玉璧 +{t.JadeReward} · 铜钱 +{t.CoinsReward}{bonus}";
+                if (ui.RewardIcon != null) ui.RewardIcon.sprite = GetUiSprite("icon_jade");
+                string bonus = t.BonusArtifactId >= 0 ? $" · {MasterCatalog.Artifacts[t.BonusArtifactId].Name}"
+                             : t.BonusCardId >= 0 ? $" · {MasterCatalog.GetCard(t.BonusCardId).Name}×{t.BonusCardFrags}" : "";
+                ui.SubTxt.text = $"+{t.JadeReward}玉  |  +{t.CoinsReward}币{bonus}";
                 ui.ProgTxt.text = $"{cur}/{t.Target}";
                 ui.BtnTxt.text = claimed ? "已领取" : (!dayOpen ? $"第{t.UnlockDay}天开" : (ready ? "领 取" : "前 往"));
                 ui.ActionBtnBg.sprite = GetUiSprite(claimed || !dayOpen ? "ui_btn_slate" : (ready ? "ui_btn_gold" : "ui_btn_jade"));
@@ -333,13 +351,54 @@ namespace SanGuo.Game
                 bool ready = !claimed && cur >= a.Target;
 
                 ui.TitleTxt.text = a.Title;
-                ui.SubTxt.text = $"奖励：玉璧 +{a.JadeReward} · 兵法残卷 +{a.ScrollsReward}";
+                if (ui.RewardIcon != null) ui.RewardIcon.sprite = GetUiSprite("icon_jade");
+                ui.SubTxt.text = $"+{a.JadeReward}玉  |  +{a.ScrollsReward}残卷";
                 ui.ProgTxt.text = $"{cur}/{a.Target}";
                 ui.BtnTxt.text = claimed ? "已达成" : (ready ? "领 取" : "进行中");
                 ui.ActionBtnBg.sprite = GetUiSprite(claimed ? "ui_btn_slate" : (ready ? "ui_btn_gold" : "ui_btn_jade"));
                 ui.BtnTxt.color = (!claimed && ready) ? ColDarkInk : ColCreamText;
                 foreach (var eff in ui.BtnTxt.GetComponents<Shadow>()) eff.enabled = claimed || !ready;
                 ui.ActionBtn.interactable = ready;
+            }
+
+            // 4. S1 14日纯IAA赛季战令刷新
+            int perTier = SeasonPassService.GetExpPerTier(session.LiveOps);
+            int maxExp = SeasonPassService.MaxTiers * perTier;
+            int reached = SeasonPassService.EvaluateReachedTier(p.SeasonPassExp, session.LiveOps);
+            string sTitle = SeasonPassService.GetActiveSeasonTitle(session.LiveOps);
+            if (_qv10PassTitleTxt != null)
+                _qv10PassTitleTxt.text = $"{sTitle} · 14日演武战令 (攻血 +{reached * 0.5f:F1}%)";
+            if (_qv10PassExpTxt != null)
+                _qv10PassExpTxt.text = $"当前第 {reached}/{SeasonPassService.MaxTiers} 阶 · 军功 {p.SeasonPassExp}/{maxExp}";
+            if (_qv10PassExpFill != null)
+                _qv10PassExpFill.fillAmount = Mathf.Clamp01(maxExp > 0 ? p.SeasonPassExp / (float)maxExp : 0f);
+            if (_qv10PassUnlockBtn != null && _qv10PassUnlockBtnTxt != null)
+            {
+                _qv10PassUnlockBtn.interactable = !p.SeasonPassAdvUnlocked;
+                _qv10PassUnlockBtnTxt.text = p.SeasonPassAdvUnlocked ? "进阶已激活" : "观礼激活进阶";
+            }
+            for (int i = 0; i < _qv10PassRows.Count && i < SeasonPassService.Tiers.Length; i++)
+            {
+                var td = SeasonPassService.Tiers[i];
+                var r = _qv10PassRows[i];
+                int bit = 1 << i;
+                bool unlocked = td.Tier <= reached;
+                bool fClaimed = (p.SeasonPassFreeMask & bit) != 0;
+                bool aClaimed = (p.SeasonPassAdvMask & bit) != 0;
+                bool fReady = unlocked && !fClaimed;
+                bool aReady = unlocked && p.SeasonPassAdvUnlocked && !aClaimed;
+
+                r.TierTxt.text = $"{td.Tier}阶";
+                r.FreeTxt.text = td.FreeDesc;
+                r.AdvTxt.text = td.AdvDesc;
+
+                r.FreeBtnTxt.text = fClaimed ? "已领" : (fReady ? "领取" : "未达");
+                r.FreeBtnBg.sprite = GetUiSprite(fClaimed ? "ui_btn_slate" : (fReady ? "ui_btn_gold" : "ui_btn_jade"));
+                r.FreeBtn.interactable = fReady;
+
+                r.AdvBtnTxt.text = aClaimed ? "已领" : (!p.SeasonPassAdvUnlocked ? "观礼开" : (aReady ? "领取" : "未达"));
+                r.AdvBtnBg.sprite = GetUiSprite(aClaimed ? "ui_btn_slate" : (aReady ? "ui_btn_gold" : "ui_btn_jade"));
+                r.AdvBtn.interactable = aReady || !p.SeasonPassAdvUnlocked;
             }
         }
 
@@ -393,11 +452,16 @@ namespace SanGuo.Game
             mapPanel.gameObject.AddComponent<RectMask2D>();
             var hexBgGo = new GameObject("MapHexWaterBg");
             hexBgGo.transform.SetParent(mapPanel, false);
-            StretchFull(hexBgGo.AddComponent<RectTransform>(), 8f);
+            var hbgRt = hexBgGo.AddComponent<RectTransform>();
+            StretchFull(hbgRt, 8f);
             var hexBgImg = hexBgGo.AddComponent<Image>();
             hexBgImg.sprite = GetUiSprite("ui_lobby_hex_bg");
+            hexBgImg.preserveAspect = true;
             hexBgImg.color = new Color(0.82f, 0.96f, 0.92f, 0.42f);
             hexBgImg.raycastTarget = false;
+            var arf = hexBgGo.AddComponent<AspectRatioFitter>();
+            arf.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+            arf.aspectRatio = 1080f / 1920f;
 
             var legend = MakeText("Legend", mapPanel, "粮仓·金矿   弩营·兵法   箭楼·烽火   宝箱·奇遇   玉玺·36格赠传奇", _boldFont, 18, new Color(0.94f, 0.96f, 0.90f, 0.94f), TextAnchor.MiddleCenter);
             legend.rectTransform.anchorMin = new Vector2(0, 1); legend.rectTransform.anchorMax = new Vector2(1, 1); legend.rectTransform.pivot = new Vector2(0.5f, 1);
@@ -471,13 +535,13 @@ namespace SanGuo.Game
                 new Vector2(0, 26), new Vector2(912, 294), "ui_panel_parchment_inner");
 
             var rankStrip = MakeSlicedBox("MilitaryRankBar", actBox, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1),
-                new Vector2(0, -12), new Vector2(868, 64), "ui_card_gold");
-            _tv10RankTxt = MakeText("RankT", rankStrip, "军衔【义军百夫长】0/30阶 · 永久攻血 +0.0%", _heavyFont, 21, ColCreamText, TextAnchor.MiddleLeft);
+                new Vector2(0, -10), new Vector2(868, 68), "ui_card_gold");
+            _tv10RankTxt = MakeText("RankT", rankStrip, "军衔【义军百夫长】0/30阶 · 永久攻血 +0.0%", _heavyFont, 22, ColCreamText, TextAnchor.MiddleLeft);
             _tv10RankTxt.rectTransform.anchorMin = Vector2.zero; _tv10RankTxt.rectTransform.anchorMax = Vector2.one;
             _tv10RankTxt.rectTransform.offsetMin = new Vector2(18, 2); _tv10RankTxt.rectTransform.offsetMax = new Vector2(-248, 2);
             AddShadowOutline(_tv10RankTxt.gameObject, new Color(0.06f, 0.03f, 0.01f, 0.92f));
             _tv10RankBtn = MakeArtButton("PromoteRankBtn", rankStrip, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f),
-                new Vector2(-10, 0), new Vector2(228, 50), UiBtnStyle.Jade, "晋升 (4,200币)", 20, out _tv10RankBtnTxt);
+                new Vector2(-10, 0), new Vector2(228, 56), UiBtnStyle.Jade, "晋升 (4,200币)", 22, out _tv10RankBtnTxt);
             _tv10RankBtn.onClick.AddListener(() => OnPromoteMilitaryRank?.Invoke());
 
             _tv10NextTileNameTxt = MakeText("NName", actBox, "下一待光复地块", _heavyFont, 26, ColDarkInk, TextAnchor.MiddleCenter);
@@ -518,12 +582,14 @@ namespace SanGuo.Game
             AddShadowOutline(hdr.gameObject, new Color(0.08f, 0.03f, 0.02f, 0.96f));
             MakeCloseButton("CloseQuestV10X", box, new Vector2(-18, -18), () => _questV10Modal.SetActive(false));
 
-            _qv10TabDailyBtn = MakeArtButton("TabQDaily", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(-300, -104), new Vector2(284, 66), UiBtnStyle.Gold, "每日活跃", 26, out _);
+            _qv10TabDailyBtn = MakeArtButton("TabQDaily", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(-336, -104), new Vector2(214, 66), UiBtnStyle.Gold, "每日活跃", 24, out _);
             _qv10TabDailyBtn.onClick.AddListener(() => SwitchQuestSubTab(0));
-            _qv10TabSevenBtn = MakeArtButton("TabQSeven", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -104), new Vector2(284, 66), UiBtnStyle.Slate, "开国七日", 26, out _);
+            _qv10TabSevenBtn = MakeArtButton("TabQSeven", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(-112, -104), new Vector2(214, 66), UiBtnStyle.Slate, "开国七日", 24, out _);
             _qv10TabSevenBtn.onClick.AddListener(() => SwitchQuestSubTab(1));
-            _qv10TabAchBtn = MakeArtButton("TabQAch", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(300, -104), new Vector2(284, 66), UiBtnStyle.Slate, "千秋成就", 26, out _);
+            _qv10TabAchBtn = MakeArtButton("TabQAch", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(112, -104), new Vector2(214, 66), UiBtnStyle.Slate, "千秋成就", 24, out _);
             _qv10TabAchBtn.onClick.AddListener(() => SwitchQuestSubTab(2));
+            _qv10TabPassBtn = MakeArtButton("TabQPass", box, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(336, -104), new Vector2(214, 66), UiBtnStyle.Slate, "赛季战令", 24, out _);
+            _qv10TabPassBtn.onClick.AddListener(() => SwitchQuestSubTab(3));
 
             // -------- 页签 0：每日活跃 5 宝箱 + 8 任务 --------
             _qv10DailyPane = new GameObject("DailyPane");
@@ -661,6 +727,81 @@ namespace SanGuo.Game
                 OnRedeemGiftCode?.Invoke(code);
             });
 
+            // -------- 页签 3：14 日纯 IAA 赛季演武战令 --------
+            _qv10PassPane = new GameObject("SeasonPassPane");
+            _qv10PassPane.transform.SetParent(box, false);
+            var ppRt = _qv10PassPane.AddComponent<RectTransform>();
+            ppRt.anchorMin = Vector2.zero; ppRt.anchorMax = Vector2.one;
+            ppRt.offsetMin = new Vector2(28, 28); ppRt.offsetMax = new Vector2(-28, -182);
+
+            var pBanner = MakeSlicedBox("SeasonPassBanner", ppRt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1),
+                new Vector2(0, -6), new Vector2(912, 174), "ui_card_gold");
+            _qv10PassTitleTxt = MakeText("PTitle", pBanner, "S1 · 赤壁烽火 · 14日演武战令", _heavyFont, 25, ColCreamText, TextAnchor.MiddleLeft);
+            _qv10PassTitleTxt.rectTransform.anchorMin = new Vector2(0, 1); _qv10PassTitleTxt.rectTransform.anchorMax = new Vector2(1, 1); _qv10PassTitleTxt.rectTransform.pivot = new Vector2(0.5f, 1);
+            _qv10PassTitleTxt.rectTransform.anchoredPosition = new Vector2(0, -14); _qv10PassTitleTxt.rectTransform.sizeDelta = new Vector2(-280, 36);
+            AddShadowOutline(_qv10PassTitleTxt.gameObject, new Color(0.06f, 0.03f, 0.01f, 0.94f));
+
+            _qv10PassExpTxt = MakeText("PExp", pBanner, "当前第 0/10 阶 · 军功 0/1000", _boldFont, 21, ColGoldTrim, TextAnchor.MiddleLeft);
+            _qv10PassExpTxt.rectTransform.anchorMin = new Vector2(0, 1); _qv10PassExpTxt.rectTransform.anchorMax = new Vector2(1, 1); _qv10PassExpTxt.rectTransform.pivot = new Vector2(0.5f, 1);
+            _qv10PassExpTxt.rectTransform.anchoredPosition = new Vector2(0, -54); _qv10PassExpTxt.rectTransform.sizeDelta = new Vector2(-280, 30);
+            AddShadowOutline(_qv10PassExpTxt.gameObject, new Color(0.06f, 0.03f, 0.01f, 0.92f));
+
+            var pTrk = MakeSlicedBox("PTrk", pBanner, new Vector2(0, 0), new Vector2(0, 0), new Vector2(0, 0), new Vector2(24, 26), new Vector2(610, 24), "ui_bar_track");
+            var pfGo = new GameObject("PF"); pfGo.transform.SetParent(pTrk, false); StretchFull(pfGo.AddComponent<RectTransform>(), 2f);
+            _qv10PassExpFill = pfGo.AddComponent<Image>();
+            _qv10PassExpFill.sprite = GetUiSprite("ui_bar_fill_jade");
+            _qv10PassExpFill.type = Image.Type.Filled; _qv10PassExpFill.fillMethod = Image.FillMethod.Horizontal;
+
+            _qv10PassUnlockBtn = MakeArtButton("UnlockPassAdvBtn", pBanner, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f),
+                new Vector2(-18, 0), new Vector2(236, 72), UiBtnStyle.Jade, "观礼激活进阶", 22, out _qv10PassUnlockBtnTxt);
+            _qv10PassUnlockBtn.onClick.AddListener(() => OnUnlockSeasonPassAd?.Invoke());
+
+            var passContent = CreateVerticalScrollList(ppRt, "SeasonPassList", 8, 192);
+            _qv10PassRows.Clear();
+            for (int i = 0; i < SeasonPassService.Tiers.Length; i++)
+            {
+                int tierNum = i + 1;
+                var row = MakeSlicedBox($"PassTier_{tierNum}", passContent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                    Vector2.zero, new Vector2(884, 118), "ui_card_stat_ivory");
+                row.gameObject.AddComponent<LayoutElement>().preferredHeight = 118f;
+
+                var badge = MakeSlicedBox("TierBadge", row, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f),
+                    new Vector2(14, 0), new Vector2(76, 76), "ui_card_gold");
+                var tTxt = MakeText("TT", badge, $"{tierNum}阶", _heavyFont, 24, ColCreamText, TextAnchor.MiddleCenter);
+                StretchFull(tTxt.rectTransform, 2f);
+                AddShadowOutline(tTxt.gameObject, new Color(0.06f, 0.03f, 0.01f, 0.94f));
+
+                var fTxt = MakeText("FT", row, "", _boldFont, 20, ColDarkInk, TextAnchor.MiddleLeft);
+                fTxt.rectTransform.anchorMin = new Vector2(0, 0.52f); fTxt.rectTransform.anchorMax = new Vector2(0.60f, 0.96f);
+                fTxt.rectTransform.offsetMin = new Vector2(104, 0); fTxt.rectTransform.offsetMax = Vector2.zero;
+
+                var aTxt = MakeText("AT", row, "", _heavyFont, 20, new Color(0.58f, 0.28f, 0.04f, 1f), TextAnchor.MiddleLeft);
+                aTxt.rectTransform.anchorMin = new Vector2(0, 0.06f); aTxt.rectTransform.anchorMax = new Vector2(0.60f, 0.50f);
+                aTxt.rectTransform.offsetMin = new Vector2(104, 0); aTxt.rectTransform.offsetMax = Vector2.zero;
+
+                var fBtn = MakeArtButton("FBtn", row, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f),
+                    new Vector2(-180, 0), new Vector2(148, 66), UiBtnStyle.Jade, "未达", 21, out var fbTxt);
+                fBtn.onClick.AddListener(() => OnClaimSeasonPassTier?.Invoke(tierNum, false));
+
+                var aBtn = MakeArtButton("ABtn", row, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(1, 0.5f),
+                    new Vector2(-16, 0), new Vector2(148, 66), UiBtnStyle.Gold, "观礼开", 21, out var abTxt);
+                aBtn.onClick.AddListener(() =>
+                {
+                    if (_tv10LastSession != null && !_tv10LastSession.Progress.SeasonPassAdvUnlocked)
+                        OnUnlockSeasonPassAd?.Invoke();
+                    else
+                        OnClaimSeasonPassTier?.Invoke(tierNum, true);
+                });
+
+                _qv10PassRows.Add(new SeasonPassRowUi
+                {
+                    TierTxt = tTxt, FreeTxt = fTxt, AdvTxt = aTxt,
+                    FreeBtn = fBtn, AdvBtn = aBtn,
+                    FreeBtnBg = fBtn.GetComponent<Image>(), AdvBtnBg = aBtn.GetComponent<Image>(),
+                    FreeBtnTxt = fbTxt, AdvBtnTxt = abTxt
+                });
+            }
+
             _questV10Modal.SetActive(false);
         }
 
@@ -704,9 +845,12 @@ namespace SanGuo.Game
             title.rectTransform.anchorMin = new Vector2(0, 0.52f); title.rectTransform.anchorMax = new Vector2(0.76f, 0.96f);
             title.rectTransform.offsetMin = new Vector2(24, 0); title.rectTransform.offsetMax = Vector2.zero;
 
+            var ico = MakeIcon("RewIco", row, new Vector2(0, 0.28f), new Vector2(0, 0.28f), new Vector2(0, 0.5f),
+                new Vector2(22, 0), new Vector2(30, 30), "icon_coin");
+
             var sub = MakeText("S", row, "", _boldFont, 20, new Color(0.32f, 0.28f, 0.20f, 1f), TextAnchor.MiddleLeft);
             sub.rectTransform.anchorMin = new Vector2(0, 0.08f); sub.rectTransform.anchorMax = new Vector2(0.76f, 0.50f);
-            sub.rectTransform.offsetMin = new Vector2(24, 0); sub.rectTransform.offsetMax = Vector2.zero;
+            sub.rectTransform.offsetMin = new Vector2(58, 0); sub.rectTransform.offsetMax = Vector2.zero;
 
             var prog = MakeText("P", row, "0/1", _heavyFont, 22, new Color(0.10f, 0.42f, 0.30f, 1f), TextAnchor.MiddleCenter);
             prog.rectTransform.anchorMin = new Vector2(0.68f, 0.1f); prog.rectTransform.anchorMax = new Vector2(0.80f, 0.9f);
@@ -719,6 +863,7 @@ namespace SanGuo.Game
             return new QuestRowUi
             {
                 Bg = row.GetComponent<Image>(),
+                RewardIcon = ico,
                 TitleTxt = title, SubTxt = sub, ProgTxt = prog,
                 ActionBtn = btn, ActionBtnBg = btn.GetComponent<Image>(), BtnTxt = bTxt
             };

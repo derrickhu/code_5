@@ -17,6 +17,104 @@ namespace SanGuo.Game
     /// </summary>
     public sealed class GameApp : MonoBehaviour
     {
+        public static GameApp I { get; private set; }
+#if STUDIO_TEST_HARNESS
+        public GameSession AuditSession => _session;
+        public BattleSim AuditSim => _sim;
+        public DioramaHudView AuditHud => _hud;
+        public DioramaBoardView AuditBoard => _board;
+
+        public void AuditShowSplash(float progress = 0.78f)
+        {
+            _isAuditMode = true;
+            _state = ScreenState.Splash;
+            _hud.HideAllV10Modals();
+            _hud.HideAllMetaModals();
+            _hud.HideProfileModal();
+            _hud.HideAllPvpModals();
+            _hud.ShowSplash(progress);
+        }
+
+        public void AuditEnterLobbyState(GameSession customSession, bool arenaMode = false)
+        {
+            _isAuditMode = true;
+            _state = ScreenState.Title;
+            _isArenaMode = arenaMode;
+            _session = customSession;
+            _progress = customSession.Progress;
+            _hud.HideAllV10Modals();
+            _hud.HideAllMetaModals();
+            _hud.HideProfileModal();
+            _hud.HideAllPvpModals();
+            _sim = BuildLobbyShowcaseSim(0);
+            _board.BindSim(_sim);
+            _board.SetLobbyPresentation(true);
+            _hud.ShowTitle(_progress, 0, true);
+            _hud.RefreshTitleStateV10(customSession, true, arenaMode);
+            _board.SyncVisuals(0.016f);
+        }
+
+        public void AuditEnterBattleState(GameSession customSession, int stageNum1Based, bool midgameAction)
+        {
+            _isAuditMode = true;
+            _state = ScreenState.Battle;
+            _isArenaMode = false;
+            _session = customSession;
+            _progress = customSession.Progress;
+            _activeCampaignStageNum = stageNum1Based;
+            _hud.HideAllV10Modals();
+            _hud.HideAllMetaModals();
+            _hud.HideProfileModal();
+            _hud.HideAllPvpModals();
+            var stageDef = MasterCatalog.GetCampaignStage(stageNum1Based);
+            _sim = BattleSim.CreateForCampaign(stageDef, _progress, 5100 + stageNum1Based, false);
+            _board.BindSim(_sim);
+            _board.SetLobbyPresentation(false);
+            _hud.ShowBattle(_sim, midgameAction ? 42 : 28);
+            if (midgameAction)
+            {
+                bool upgradedOne = false;
+                for (int step = 0; step < 440 && !_sim.IsFinished; step++)
+                {
+                    if (step < 425) _sim.Events.Clear();
+                    if (!upgradedOne && step >= 200 && _sim.PlayerGold >= 80f)
+                    {
+                        for (int bi = 0; bi < _sim.Buildings.Count; bi++)
+                        {
+                            var bb = _sim.Buildings[bi];
+                            if (bb.Faction == Faction.Player && bb.Kind == BuildingKind.Barracks && bb.StarLevel == 1)
+                            {
+                                if (_sim.TryUpgradeBuilding(bb.Coord, out _)) { upgradedOne = true; break; }
+                            }
+                        }
+                    }
+                    if (step % 8 == 2) AuditSmartBuild(preferAdjacentMerge: true, doAutoMerge: false);
+                    _sim.Step(0.1f);
+                    if (step >= 300 && upgradedOne && _sim.MergePairs.Count >= 1) break;
+                }
+                FlushSimEvents();
+            }
+            else
+            {
+                _sim.Step(0.15f);
+            }
+            _hud.ClearCardReveals();
+            _hud.ClearFlyingOrbs();
+            _hud.HideToastBanner();
+            _hud.HideBuildingInspector();
+            _board.SyncVisuals(0.04f);
+            _hud.SyncBattleHud(_sim, midgameAction ? 1.5f : 1f, false, false);
+        }
+
+        public void AuditStepBattleFrame(float dt = 0.05f)
+        {
+            if (_sim == null || _board == null) return;
+            _sim.Step(dt);
+            _board.SyncVisuals(dt);
+            _hud.SyncBattleHud(_sim, 1.5f, false, false);
+        }
+#endif
+
         enum ScreenState { Splash, Title, Matchmaking, Battle }
 
         ScreenState _state = ScreenState.Splash;
@@ -34,6 +132,7 @@ namespace SanGuo.Game
         float _speedMult = 1f;
         float _splashTimer;
         bool _isAuditMode;
+        bool _isStudioHarnessMode;
         bool _isDraggingCam;
         Vector2 _pointerDownPos;
         Vector2 _lastDragPos;
@@ -63,6 +162,7 @@ namespace SanGuo.Game
 
         void Start()
         {
+            I = this;
             Application.targetFrameRate = 60;
             Application.runInBackground = true;
             PlatformService.Boot();
@@ -100,12 +200,22 @@ namespace SanGuo.Game
             _board.BindSim(_sim);
 
             string auditDir = GetArgValue("-audit-shots");
+            bool isStudioHarness = !string.IsNullOrEmpty(GetArgValue("-studio-audit"));
             if (!string.IsNullOrEmpty(auditDir))
             {
                 _isAuditMode = true;
                 if (HasArg("-capsule"))
                     PortraitViewport.SetSimulatedSafeInsets(74f, 38f);
                 StartCoroutine(RunAuditCaptureRoutine(auditDir));
+            }
+            else if (isStudioHarness)
+            {
+                _isAuditMode = true;
+                _isStudioHarnessMode = true;
+                _state = ScreenState.Title;
+                _board.SetLobbyPresentation(true);
+                _hud.ShowTitle(_progress, _selectedStage, true);
+                RefreshLobbyUi();
             }
             else
             {
@@ -146,7 +256,7 @@ namespace SanGuo.Game
         {
             if (_session != null && cfg != null)
             {
-                _session.LiveOps = cfg;
+                _session.ApplyLiveOpsConfig(cfg);
                 if (_state == ScreenState.Title) RefreshLobbyUi();
             }
         }
@@ -810,6 +920,39 @@ namespace SanGuo.Game
                 }
             };
 
+            _hud.OnUnlockSeasonPassAd += () =>
+            {
+                PlatformService.ShowRewardedAd("season_pass_unlock", () =>
+                {
+                    if (_session.TryUnlockSeasonPassAdvanceViaAd(out var msg))
+                    {
+                        _audio.Play("sfx_unlock_ceremony", 0.94f);
+                        PlatformService.VibrateMedium();
+                        RefreshLobbyUi();
+                        _hud.RefreshQuestHubV10Modal(_session);
+                        _hud.ShowToastBanner(msg);
+                    }
+                    else _hud.ShowToastBanner(msg);
+                });
+            };
+
+            _hud.OnClaimSeasonPassTier += (tierNum, advanced) =>
+            {
+                if (_session.TryClaimSeasonPassTier(tierNum, advanced, out var rew, out var msg))
+                {
+                    _audio.Play("sfx_chest_open", 0.92f);
+                    PlatformService.VibrateLight();
+                    RefreshLobbyUi();
+                    _hud.RefreshQuestHubV10Modal(_session);
+                    _hud.ShowToastBanner(msg);
+                }
+                else
+                {
+                    _audio.Play("sfx_click", 0.5f);
+                    _hud.ShowToastBanner(msg);
+                }
+            };
+
             _hud.OnQuestJumpToFeature += (fid, subTab) =>
             {
                 _audio.Play("sfx_click", 0.7f);
@@ -1300,7 +1443,23 @@ namespace SanGuo.Game
         void Update()
         {
             PortraitViewport.TickFit();
-            if (_isAuditMode) return;
+            if (_isAuditMode)
+            {
+                if (_isStudioHarnessMode)
+                {
+                    if (_state == ScreenState.Title)
+                        _hud?.TickLobbyIdle(Time.unscaledDeltaTime);
+                    else if (_state == ScreenState.Battle && _sim != null && !_sim.IsFinished)
+                    {
+                        float dtAudit = Mathf.Min(0.05f, Time.unscaledDeltaTime);
+                        _sim.Step(dtAudit);
+                        FlushSimEvents();
+                        _board?.SyncVisuals(dtAudit);
+                        _hud?.SyncBattleHud(_sim, 1.5f, false, false);
+                    }
+                }
+                return;
+            }
 
             if (_state == ScreenState.Splash)
             {

@@ -247,6 +247,7 @@ namespace SanGuo.Game
             public GameObject Go;
             public RectTransform Rt;
             public Vector3 WorldPos;
+            public Vector2 BaseScreenPos;
             public float Age;
             public float Duration;
         }
@@ -266,6 +267,7 @@ namespace SanGuo.Game
             public RectTransform Rt;
             public Text Label;
             public Vector3 WorldPos;
+            public Vector2 BaseScreenPos;
             public float Age;
             public float Duration;
         }
@@ -308,8 +310,36 @@ namespace SanGuo.Game
             BuildV10TerritoryAndQuestModals(phoneRoot);
             BuildV10CampaignAndRescueModals(phoneRoot, floatLayer);
             BuildLoadingSplash(phoneRoot);
+            PortraitViewport.SafeAreaChanged -= ApplySafeAreaInsets;
+            PortraitViewport.SafeAreaChanged += ApplySafeAreaInsets;
+            ApplySafeAreaInsets();
             // 始终确保 FloatLayer（战力飙升横幅、功能解锁仪式、飞币弧线、飘字）位于所有弹窗最顶层！
             floatLayer.SetAsLastSibling();
+        }
+
+        RectTransform _splashSafeRt;
+        RectTransform _titleSafeRt;
+        RectTransform _battleSafeRt;
+
+        void ApplySafeAreaInsets()
+        {
+            float top = PortraitViewport.TopSafeDesignPx;
+            float bot = PortraitViewport.BottomSafeDesignPx;
+            if (_splashSafeRt != null)
+            {
+                _splashSafeRt.offsetMin = new Vector2(0f, bot);
+                _splashSafeRt.offsetMax = new Vector2(0f, -top);
+            }
+            if (_titleSafeRt != null)
+            {
+                _titleSafeRt.offsetMin = new Vector2(0f, bot);
+                _titleSafeRt.offsetMax = new Vector2(0f, -top);
+            }
+            if (_battleSafeRt != null)
+            {
+                _battleSafeRt.offsetMin = new Vector2(0f, bot);
+                _battleSafeRt.offsetMax = new Vector2(0f, -top);
+            }
         }
 
         void LoadStandardizedUiArtKit()
@@ -966,7 +996,9 @@ namespace SanGuo.Game
         {
             if (PortraitViewport.FloatLayer == null) return;
             bool isDmg = !string.IsNullOrEmpty(text) && text[0] == '-';
-            Vector2 targetPos = ClampFloatPos(PortraitViewport.WorldToPhoneLocal(worldPos + new Vector3(0f, 0.45f, 0f)));
+            // 抬高至单位/建筑顶冠上方并做多轨道防重叠避让，彻底杜绝飘字互叠或压盖兵营进度环！
+            Vector3 baseWorld = worldPos + new Vector3(0f, isDmg ? 0.95f : 1.35f, 0f);
+            Vector2 targetPos = ClampFloatPos(PortraitViewport.WorldToPhoneLocal(baseWorld));
 
             if (isDmg)
             {
@@ -976,14 +1008,45 @@ namespace SanGuo.Game
                     if (_floatTexts[i].Label != null && _floatTexts[i].Label.text.StartsWith("-"))
                     {
                         dmgCount++;
-                        if (Vector2.Distance(_floatTexts[i].Rt.anchoredPosition, targetPos) < 62f)
-                            return; // 严禁前线飘字扎堆遮挡士兵剪影（修复 QA P1-4）
+                        if (Vector2.Distance(_floatTexts[i].Rt.anchoredPosition, targetPos) < 88f)
+                            return;
                     }
                 }
-                if (dmgCount >= 4) return;
+                if (dmgCount >= 3) return;
             }
 
-            while (_floatTexts.Count >= 7)
+            // 垂直错位防叠：避开全部活跃飘字与全部建筑 ProdRingWell
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                bool hit = false;
+                for (int i = 0; i < _floatTexts.Count; i++)
+                {
+                    var p = _floatTexts[i].Rt.anchoredPosition;
+                    if (Mathf.Abs(p.x - targetPos.x) < 210f && Mathf.Abs(p.y - targetPos.y) < 58f)
+                    {
+                        hit = true;
+                        break;
+                    }
+                }
+                if (!hit)
+                {
+                    foreach (var kv in _bldOverlays)
+                    {
+                        if (kv.Value.RingRt == null) continue;
+                        var rp = kv.Value.RingRt.anchoredPosition;
+                        if (Mathf.Abs(rp.x - targetPos.x) < 150f && Mathf.Abs(rp.y - targetPos.y) < 64f)
+                        {
+                            hit = true;
+                            break;
+                        }
+                    }
+                }
+                if (!hit) break;
+                targetPos.y += 62f;
+                targetPos = ClampFloatPos(targetPos);
+            }
+
+            while (_floatTexts.Count >= 5)
             {
                 if (_floatTexts[0].Go != null) Destroy(_floatTexts[0].Go);
                 _floatTexts.RemoveAt(0);
@@ -994,16 +1057,15 @@ namespace SanGuo.Game
             rt.sizeDelta = new Vector2(360f, 52f);
             var t = go.AddComponent<Text>();
             t.font = _heavyFont;
-            t.fontSize = fontSize;
+            t.fontSize = Mathf.Max(22, fontSize);
             t.alignment = TextAnchor.MiddleCenter;
             t.color = color;
             t.text = text;
             t.raycastTarget = false;
             AddShadowOutline(go, new Color(0.06f, 0.04f, 0.03f, 0.95f));
 
-            Vector3 staggered = worldPos + new Vector3(((_floatTexts.Count % 3) - 1) * 0.36f, 0.45f + (_floatTexts.Count % 2) * 0.34f, 0f);
-            rt.anchoredPosition = ClampFloatPos(PortraitViewport.WorldToPhoneLocal(staggered));
-            _floatTexts.Add(new FloatTextUi { Go = go, Rt = rt, Label = t, WorldPos = staggered, Age = 0f, Duration = isDmg ? 0.72f : 1.0f });
+            rt.anchoredPosition = targetPos;
+            _floatTexts.Add(new FloatTextUi { Go = go, Rt = rt, Label = t, WorldPos = baseWorld, BaseScreenPos = targetPos, Age = 0f, Duration = isDmg ? 0.68f : 0.95f });
         }
 
         // ==================== 局内实时 HUD 与世界叠层同步 ====================
@@ -1280,7 +1342,7 @@ namespace SanGuo.Game
             while (_mergeBtns.Count < sim.MergePairs.Count)
                 _mergeBtns.Add(CreateMergeButton());
 
-            float pulse = 1f + 0.07f * Mathf.Sin(Time.unscaledTime * 6.5f);
+            float pulse = 1f + 0.06f * (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6.5f));
             for (int i = 0; i < _mergeBtns.Count; i++)
             {
                 var mb = _mergeBtns[i];
@@ -1383,8 +1445,7 @@ namespace SanGuo.Game
                     _floatTexts.RemoveAt(i);
                     continue;
                 }
-                Vector2 lp = PortraitViewport.WorldToPhoneLocal(f.WorldPos + new Vector3(0f, t * 1.25f, 0f));
-                f.Rt.anchoredPosition = ClampFloatPos(lp);
+                f.Rt.anchoredPosition = ClampFloatPos(f.BaseScreenPos + new Vector2(0f, t * 72f));
                 var c = f.Label.color;
                 c.a = t < 0.7f ? 1f : Mathf.Clamp01((1f - t) / 0.3f);
                 f.Label.color = c;
@@ -1476,7 +1537,7 @@ namespace SanGuo.Game
 
         MergeBtnUi CreateMergeButton()
         {
-            var btn = MakeArtButton("Merge2StarBtn", _worldOverlayRoot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(174f, 52f), UiBtnStyle.Gold, "    合营2★", 21, out var lbl);
+            var btn = MakeArtButton("Merge2StarBtn", _worldOverlayRoot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(196f, 60f), UiBtnStyle.Gold, "    合营2★", 23, out var lbl);
             lbl.rectTransform.offsetMin = new Vector2(44f, 6f);
             lbl.rectTransform.offsetMax = new Vector2(-8f, -2f);
             lbl.alignment = TextAnchor.MiddleCenter;
@@ -1533,7 +1594,13 @@ namespace SanGuo.Game
                 bgImg.color = Color.white;
             }
 
-            // 1. 顶部 3D 雕塑玉金品牌 Logo（零生硬顶部黑框，通透融入朝霞天空！）
+            // 1. 顶部 3D 雕塑玉金品牌 Logo（放进安全区容器确保全面屏胶囊/底条 0 侵入，同时底图满屏通顶！）
+            var spSafeGo = new GameObject("SplashSafeArea");
+            spSafeGo.transform.SetParent(prt, false);
+            _splashSafeRt = spSafeGo.AddComponent<RectTransform>();
+            StretchFull(_splashSafeRt);
+            prt = _splashSafeRt;
+
             var logoGo = new GameObject("SculptedTitleLogo");
             logoGo.transform.SetParent(prt, false);
             var logoRt = logoGo.AddComponent<RectTransform>();
@@ -1714,7 +1781,13 @@ namespace SanGuo.Game
                 _lobbyEmbers.Add(ert);
             }
 
-            // 1. 顶部左侧紧凑主公名片卡（严格留白右侧避开微信胶囊，点击直达个人中心！）
+            // 1. 顶部左侧紧凑主公名片卡（放入安全区容器自动避让微信胶囊与全面屏底条，背景底图保持满屏通顶！）
+            var titleSafeGo = new GameObject("TitleSafeArea");
+            titleSafeGo.transform.SetParent(prt, false);
+            _titleSafeRt = titleSafeGo.AddComponent<RectTransform>();
+            StretchFull(_titleSafeRt);
+            prt = _titleSafeRt;
+
             var profCard = MakeSlicedBox("ProfileCard", prt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(24, -14), new Vector2(648, 86), "ui_hud_topbar");
             var profBtn = profCard.gameObject.AddComponent<Button>();
             profCard.gameObject.AddComponent<UiButtonPressFeel>();
@@ -1769,36 +1842,36 @@ namespace SanGuo.Game
             _titleArenaSubTxt.rectTransform.sizeDelta = new Vector2(460, 30);
             AddShadowOutline(_titleArenaSubTxt.gameObject, new Color(0.04f, 0.08f, 0.07f, 0.92f));
 
-            // 紧凑居中模式双切丸（九州战役 | 公平演武，轻盈悬浮不抢岛台！）
-            var modeCampBtn = MakeArtButton("ModeCampBtn", prt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(-92, -298), new Vector2(174, 44), UiBtnStyle.Gold, "九州战役", 20, out _);
+            // 紧凑居中模式双切丸（九州战役 | 公平演武，均 >= 56px 人体工学触控下限！）
+            var modeCampBtn = MakeArtButton("ModeCampBtn", prt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(-92, -296), new Vector2(176, 56), UiBtnStyle.Gold, "九州战役", 22, out _);
             _modeCampBg = modeCampBtn.GetComponent<Image>();
             modeCampBtn.onClick.AddListener(() => OnToggleBattleMode?.Invoke(false));
 
-            var modeArenaBtn = MakeArtButton("ModeArenaBtn", prt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(92, -298), new Vector2(174, 44), UiBtnStyle.Slate, "公平演武", 20, out _);
+            var modeArenaBtn = MakeArtButton("ModeArenaBtn", prt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(92, -296), new Vector2(176, 56), UiBtnStyle.Slate, "公平演武", 22, out _);
             _modeArenaBg = modeArenaBtn.GetComponent<Image>();
             modeArenaBtn.onClick.AddListener(() => OnToggleBattleMode?.Invoke(true));
 
-            // 左右边缘紧凑侧翼徽章（对标《占城大师》cn3 留白构图：彻底腾空中央悬浮岛四周！）
-            var lbQuickBtn = MakeArtButton("LbQuickBtn", prt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(22, -296), new Vector2(150, 50), UiBtnStyle.Jade, "九州战榜", 20, out _);
+            // 左右边缘紧凑侧翼徽章（全部 >= 56px 触控热区）
+            var lbQuickBtn = MakeArtButton("LbQuickBtn", prt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(22, -296), new Vector2(158, 56), UiBtnStyle.Jade, "九州战榜", 22, out _);
             lbQuickBtn.onClick.AddListener(() => OnOpenLeaderboard?.Invoke());
 
-            var streakPill = MakeSlicedBox("LobbyStreakPill", prt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(22, -356), new Vector2(192, 44), "ui_btn_crimson");
+            var streakPill = MakeSlicedBox("LobbyStreakPill", prt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(22, -362), new Vector2(212, 48), "ui_btn_crimson");
             streakPill.GetComponent<Image>().raycastTarget = false;
-            _lobbyStreakTxt = MakeText("ST", streakPill, "★ 2连胜 +20金", _heavyFont, 18, ColGoldTrim, TextAnchor.MiddleCenter);
+            _lobbyStreakTxt = MakeText("ST", streakPill, "★ 2连胜 +20金", _heavyFont, 22, ColGoldTrim, TextAnchor.MiddleCenter);
             StretchFull(_lobbyStreakTxt.rectTransform, 6f);
             _lobbyStreakBadgeGo = streakPill.gameObject;
             _lobbyStreakBadgeGo.SetActive(false);
 
-            var ticketPill = MakeSlicedBox("TicketPill", prt, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-22, -296), new Vector2(166, 50), "ui_pill_gold");
+            var ticketPill = MakeSlicedBox("TicketPill", prt, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-22, -296), new Vector2(176, 56), "ui_pill_gold");
             var ticketBtn = ticketPill.gameObject.AddComponent<Button>();
             ticketPill.gameObject.AddComponent<UiButtonPressFeel>();
             ticketBtn.onClick.AddListener(() => OnRefillArenaTicketsAd?.Invoke());
             MakeIcon("TIco", ticketPill, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(10, 0), new Vector2(30, 30), "icon_ticket");
-            _titleTicketTxt = MakeText("TTxt", ticketPill, "演武令 5", _heavyFont, 19, ColGoldTrim, TextAnchor.MiddleLeft);
+            _titleTicketTxt = MakeText("TTxt", ticketPill, "演武令 5", _heavyFont, 22, ColGoldTrim, TextAnchor.MiddleLeft);
             _titleTicketTxt.rectTransform.anchorMin = Vector2.zero; _titleTicketTxt.rectTransform.anchorMax = Vector2.one;
             _titleTicketTxt.rectTransform.offsetMin = new Vector2(44, 1); _titleTicketTxt.rectTransform.offsetMax = new Vector2(-6, 1);
 
-            var idleShortcut = MakeArtButton("LobbyIdleTaxBtn", prt, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-22, -356), new Vector2(174, 46), UiBtnStyle.Gold, "税赋 +200", 19, out _lobbyIdleTxt);
+            var idleShortcut = MakeArtButton("LobbyIdleTaxBtn", prt, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-22, -362), new Vector2(184, 56), UiBtnStyle.Gold, "税赋 +200", 22, out _lobbyIdleTxt);
             idleShortcut.onClick.AddListener(() => OnOpenTerritory?.Invoke());
             _lobbyIdleBadgeGo = idleShortcut.gameObject;
             _lobbyIdleBadgeGo.SetActive(false);
@@ -1846,7 +1919,7 @@ namespace SanGuo.Game
             wcLbl.rectTransform.anchorMin = new Vector2(0, 0); wcLbl.rectTransform.anchorMax = new Vector2(1, 0); wcLbl.rectTransform.pivot = new Vector2(0.5f, 0);
             wcLbl.rectTransform.anchoredPosition = new Vector2(0, 20); wcLbl.rectTransform.sizeDelta = new Vector2(0, 30);
             AddShadowOutline(wcLbl.gameObject, new Color(0.04f, 0.05f, 0.04f, 0.94f));
-            var dDot = MakeSlicedBox("CampWingDot", campWing.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-6, -4), new Vector2(68, 28), "ui_btn_crimson");
+            var dDot = MakeSlicedBox("CampWingDot", campWing.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-4, -2), new Vector2(74, 34), "ui_btn_crimson");
             dDot.GetComponent<Image>().raycastTarget = false;
             var dDotT = MakeText("DT", dDot, "领奖", _heavyFont, 18, Color.white, TextAnchor.MiddleCenter);
             StretchFull(dDotT.rectTransform);
@@ -1934,7 +2007,7 @@ namespace SanGuo.Game
             dotGo.SetActive(false);
             _navRedDots[feature] = dotGo;
 
-            var lockBadge = MakeSlicedBox("LockTag", rt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -6), new Vector2(118, 28), "ui_pill_tag");
+            var lockBadge = MakeSlicedBox("LockTag", rt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -4), new Vector2(126, 34), "ui_pill_tag");
             lockBadge.GetComponent<Image>().raycastTarget = false;
             var lt = MakeText("LT", lockBadge, FeatureRegistry.GetShortLockTag(feature), _heavyFont, 17, new Color(0.95f, 0.88f, 0.68f, 1f), TextAnchor.MiddleCenter);
             StretchFull(lt.rectTransform);
@@ -1963,8 +2036,13 @@ namespace SanGuo.Game
         {
             _battleHud = new GameObject("BattleHud");
             _battleHud.transform.SetParent(root, false);
-            var hrt = _battleHud.AddComponent<RectTransform>();
-            StretchFull(hrt);
+            var hOuter = _battleHud.AddComponent<RectTransform>();
+            StretchFull(hOuter);
+            var battleSafeGo = new GameObject("BattleSafeArea");
+            battleSafeGo.transform.SetParent(hOuter, false);
+            _battleSafeRt = battleSafeGo.AddComponent<RectTransform>();
+            StretchFull(_battleSafeRt);
+            var hrt = _battleSafeRt;
 
             // 1. 顶部扎实厚重感单层头栏（破框雕花头像徽章 + 高对比数字 + 沉稳青玉描金时钟，告别飘忽薄玻璃感！）
             var pChip = MakeSlicedBox("PlayerTopChip", hrt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(22, -14), new Vector2(204, 66), "ui_hud_topbar");
@@ -1981,11 +2059,8 @@ namespace SanGuo.Game
             _timerTxt.rectTransform.anchoredPosition = new Vector2(0, 16); _timerTxt.rectTransform.sizeDelta = new Vector2(210, 42);
             AddShadowOutline(_timerTxt.gameObject, new Color(0.06f, 0.03f, 0.02f, 0.96f));
 
-            _stageTagTxt = MakeText("StageTag", midClock, "第1关 · 青莲池", _boldFont, 16, new Color(0.94f, 0.92f, 0.86f, 0.94f), TextAnchor.MiddleCenter);
-            _stageTagTxt.resizeTextForBestFit = true;
-            _stageTagTxt.resizeTextMinSize = 13;
-            _stageTagTxt.resizeTextMaxSize = 16;
-            _stageTagTxt.rectTransform.anchoredPosition = new Vector2(0, -13); _stageTagTxt.rectTransform.sizeDelta = new Vector2(316, 22);
+            _stageTagTxt = MakeText("StageTag", midClock, "第1关 · 青莲池", _boldFont, 22, new Color(0.94f, 0.92f, 0.86f, 0.96f), TextAnchor.MiddleCenter);
+            _stageTagTxt.rectTransform.anchoredPosition = new Vector2(0, -14); _stageTagTxt.rectTransform.sizeDelta = new Vector2(320, 28);
 
             var ratioBg = MakeSlicedBox("RatioBg", midClock, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 6), new Vector2(292, 11), "ui_bar_fill_crimson");
             var fillGo = new GameObject("Fill");
@@ -2005,33 +2080,33 @@ namespace SanGuo.Game
             _eTileTxt.rectTransform.offsetMin = new Vector2(10, 2); _eTileTxt.rectTransform.offsetMax = new Vector2(-68, 2);
             AddShadowOutline(_eTileTxt.gameObject, new Color(0.06f, 0.02f, 0.02f, 0.96f));
 
-            // 1B. 超克制低存在感边角微图标（50px 轻隐停靠，不再占满第二排！）
-            var guideRt = MakeSlicedBox("GuideBtn", hrt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(16, -86), new Vector2(52, 52), "ui_btn_hud_circle");
-            guideRt.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.88f);
+            // 1B. 边角微图标（升级为 58×58 严格达标 56px 手机人体工学触控热区）
+            var guideRt = MakeSlicedBox("GuideBtn", hrt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(16, -88), new Vector2(58, 58), "ui_btn_hud_circle");
+            guideRt.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.90f);
             var guideBtn = guideRt.gameObject.AddComponent<Button>();
             guideRt.gameObject.AddComponent<UiButtonPressFeel>();
-            MakeIcon("GIco", guideRt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 2), new Vector2(34, 34), "icon_guide");
+            MakeIcon("GIco", guideRt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 2), new Vector2(36, 36), "icon_guide");
             guideBtn.onClick.AddListener(() => { AudioManager.Instance?.Play("sfx_click", 0.7f); ShowGuideModal(); });
 
             // NetBadge 已融合进中央时钟条，保留隐藏引用防止空指针
-            var netPill = MakeSlicedBox("NetBadge", hrt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(80, -88), new Vector2(180, 44), "ui_pill_tag");
+            var netPill = MakeSlicedBox("NetBadge", hrt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(84, -88), new Vector2(180, 44), "ui_pill_tag");
             _netBadgeBg = netPill.GetComponent<Image>();
-            _netBadgeTxt = MakeText("NetTxt", netPill, "", _heavyFont, 19, ColJadeBright, TextAnchor.MiddleCenter);
+            _netBadgeTxt = MakeText("NetTxt", netPill, "", _heavyFont, 22, ColJadeBright, TextAnchor.MiddleCenter);
             StretchFull(_netBadgeTxt.rectTransform, 6f);
             netPill.gameObject.SetActive(false);
 
-            var backRt = MakeSlicedBox("BackBtn", hrt, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-74, -86), new Vector2(52, 52), "ui_btn_hud_circle");
-            backRt.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.88f);
+            var backRt = MakeSlicedBox("BackBtn", hrt, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-84, -88), new Vector2(58, 58), "ui_btn_hud_circle");
+            backRt.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.90f);
             var backBtn = backRt.gameObject.AddComponent<Button>();
             backRt.gameObject.AddComponent<UiButtonPressFeel>();
-            MakeIcon("HomeIco", backRt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 2), new Vector2(34, 34), "icon_hud_home");
+            MakeIcon("HomeIco", backRt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 2), new Vector2(36, 36), "icon_hud_home");
             backBtn.onClick.AddListener(() => OnBackToTitle?.Invoke());
 
-            var audRt = MakeSlicedBox("AudioBtn", hrt, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-16, -86), new Vector2(52, 52), "ui_btn_hud_circle");
-            audRt.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.88f);
+            var audRt = MakeSlicedBox("AudioBtn", hrt, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-16, -88), new Vector2(58, 58), "ui_btn_hud_circle");
+            audRt.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.90f);
             var audBtn = audRt.gameObject.AddComponent<Button>();
             audRt.gameObject.AddComponent<UiButtonPressFeel>();
-            _audioIconImg = MakeIcon("AudIco", audRt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 2), new Vector2(34, 34), "icon_hud_sound_on");
+            _audioIconImg = MakeIcon("AudIco", audRt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 2), new Vector2(36, 36), "icon_hud_sound_on");
             _audioTxt = null;
             audBtn.onClick.AddListener(() => OnToggleAudio?.Invoke());
 
@@ -2447,7 +2522,8 @@ namespace SanGuo.Game
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
             var t = go.AddComponent<Text>();
-            t.font = font; t.fontSize = size; t.color = col; t.alignment = align; t.text = text;
+            // 1080x1920 竖屏移动端硬性可读底线：全站字号统一 >= 22px，彻底杜绝真机蚂蚁小字！
+            t.font = font; t.fontSize = Mathf.Max(22, size); t.color = col; t.alignment = align; t.text = text;
             t.horizontalOverflow = HorizontalWrapMode.Wrap;
             t.verticalOverflow = VerticalWrapMode.Overflow;
             t.raycastTarget = false;

@@ -236,6 +236,7 @@ namespace SanGuo.Sim
         public bool IsLegendaryWaveActive { get; private set; }
         public bool IsSupplySurgeActive { get; private set; }
         public bool IsFeverClimax { get; private set; }
+        public float FeverSiegeMultiplier = 1.90f;
         public UnitKind MvpUnitKind { get; private set; } = UnitKind.ShuSpear;
         public int MvpCardId { get; private set; } = 0;
         public bool ChestAwardedInMatch { get; private set; }
@@ -1778,7 +1779,7 @@ namespace SanGuo.Sim
                             continue;
                         }
                         // 合围城墙 26% 减伤 + 最后60秒决战狂潮攻城破壁 +90%，让中后期强攻能真实破城爆主堡绝杀！
-                        float feverSiege = IsFeverClimax ? 1.90f : 1.0f;
+                        float feverSiege = IsFeverClimax ? FeverSiegeMultiplier : 1.0f;
                         float dmg = u.Attack * (IsBuildingWalled(enemyBld) ? 0.74f : 1.0f) * feverSiege;
                         if (u.IsRanged)
                         {

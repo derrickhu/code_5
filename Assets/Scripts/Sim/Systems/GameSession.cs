@@ -109,11 +109,23 @@ namespace SanGuo.Sim
 
         public GameSession(PlayerProgress initial = null, int rngSeed = 0, LiveOpsConfigPayload liveOps = null)
         {
+            SeasonPassService.EnsureStatContributorRegistered();
             _rng = rngSeed != 0 ? new Random(rngSeed) : new Random(Environment.TickCount ^ 0x5A3C);
             LiveOps = liveOps ?? LiveOpsConfigPayload.CreateSafeDefault();
             Progress = initial != null ? SaveMigrator.MigrateToCurrent(initial, NowUtcSec) : SaveMigrator.CreateFreshProgress(NowUtcSec);
+            SeasonPassService.EnsureSeasonSynced(Progress, LiveOps);
             _cachedPower = StatAggregator.EvaluatePower(Progress);
             CheckDailyReset();
+        }
+
+        public void ApplyLiveOpsConfig(LiveOpsConfigPayload nextCfg)
+        {
+            if (nextCfg == null) return;
+            LiveOps = nextCfg;
+            if (SeasonPassService.EnsureSeasonSynced(Progress, LiveOps))
+                CommitMutation(MutationFlags.All);
+            else
+                CommitMutation(MutationFlags.RedDots);
         }
 
         public void ReplaceProgress(PlayerProgress next, bool emitReset = false)
