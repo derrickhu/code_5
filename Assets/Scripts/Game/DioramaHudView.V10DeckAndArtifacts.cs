@@ -105,8 +105,8 @@ namespace SanGuo.Game
         {
             if (_deckV10DeckPane != null) _deckV10DeckPane.SetActive(!artifactTab);
             if (_deckV10ArtifactPane != null) _deckV10ArtifactPane.SetActive(artifactTab);
-            if (_dv10TabDeckBtn != null) _dv10TabDeckBtn.GetComponent<Image>().sprite = GetUiSprite(!artifactTab ? "ui_btn_gold" : "ui_btn_slate");
-            if (_dv10TabArtBtn != null) _dv10TabArtBtn.GetComponent<Image>().sprite = GetUiSprite(artifactTab ? "ui_btn_gold" : "ui_btn_slate");
+            if (_dv10TabDeckBtn != null) ApplyArtBtnStyle(_dv10TabDeckBtn.GetComponent<Image>(), _dv10TabDeckBtn.GetComponentInChildren<Text>(), !artifactTab ? UiBtnStyle.Gold : UiBtnStyle.Slate);
+            if (_dv10TabArtBtn != null) ApplyArtBtnStyle(_dv10TabArtBtn.GetComponent<Image>(), _dv10TabArtBtn.GetComponentInChildren<Text>(), artifactTab ? UiBtnStyle.Gold : UiBtnStyle.Slate);
         }
 
         public void RefreshDeckV10Modal(GameSession session)
@@ -141,12 +141,7 @@ namespace SanGuo.Game
             for (int i = 0; i < 5; i++)
             {
                 bool activeF = _dv10FilterVals[i] == _dv10CampFilter;
-                if (_dv10FilterBgs[i] != null) _dv10FilterBgs[i].sprite = GetUiSprite(activeF ? "ui_btn_gold" : "ui_btn_slate");
-                if (_dv10FilterTxts[i] != null)
-                {
-                    _dv10FilterTxts[i].color = activeF ? ColDarkInk : ColCreamText;
-                    foreach (var eff in _dv10FilterTxts[i].GetComponents<Shadow>()) eff.enabled = !activeF;
-                }
+                ApplyArtBtnStyle(_dv10FilterBgs[i], _dv10FilterTxts[i], activeF ? UiBtnStyle.Gold : UiBtnStyle.Slate);
             }
 
             // 8 卡当前出战槽

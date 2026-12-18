@@ -264,10 +264,10 @@ namespace SanGuo.Game
             if (_qv10SevenPane != null) _qv10SevenPane.SetActive(_qv10ActiveSubTab == 1);
             if (_qv10AchievePane != null) _qv10AchievePane.SetActive(_qv10ActiveSubTab == 2);
             if (_qv10PassPane != null) _qv10PassPane.SetActive(_qv10ActiveSubTab == 3);
-            if (_qv10TabDailyBtn != null) _qv10TabDailyBtn.GetComponent<Image>().sprite = GetUiSprite(_qv10ActiveSubTab == 0 ? "ui_btn_gold" : "ui_btn_slate");
-            if (_qv10TabSevenBtn != null) _qv10TabSevenBtn.GetComponent<Image>().sprite = GetUiSprite(_qv10ActiveSubTab == 1 ? "ui_btn_gold" : "ui_btn_slate");
-            if (_qv10TabAchBtn != null) _qv10TabAchBtn.GetComponent<Image>().sprite = GetUiSprite(_qv10ActiveSubTab == 2 ? "ui_btn_gold" : "ui_btn_slate");
-            if (_qv10TabPassBtn != null) _qv10TabPassBtn.GetComponent<Image>().sprite = GetUiSprite(_qv10ActiveSubTab == 3 ? "ui_btn_gold" : "ui_btn_slate");
+            if (_qv10TabDailyBtn != null) ApplyArtBtnStyle(_qv10TabDailyBtn.GetComponent<Image>(), _qv10TabDailyBtn.GetComponentInChildren<Text>(), _qv10ActiveSubTab == 0 ? UiBtnStyle.Gold : UiBtnStyle.Slate);
+            if (_qv10TabSevenBtn != null) ApplyArtBtnStyle(_qv10TabSevenBtn.GetComponent<Image>(), _qv10TabSevenBtn.GetComponentInChildren<Text>(), _qv10ActiveSubTab == 1 ? UiBtnStyle.Gold : UiBtnStyle.Slate);
+            if (_qv10TabAchBtn != null) ApplyArtBtnStyle(_qv10TabAchBtn.GetComponent<Image>(), _qv10TabAchBtn.GetComponentInChildren<Text>(), _qv10ActiveSubTab == 2 ? UiBtnStyle.Gold : UiBtnStyle.Slate);
+            if (_qv10TabPassBtn != null) ApplyArtBtnStyle(_qv10TabPassBtn.GetComponent<Image>(), _qv10TabPassBtn.GetComponentInChildren<Text>(), _qv10ActiveSubTab == 3 ? UiBtnStyle.Gold : UiBtnStyle.Slate);
         }
 
         public void RefreshQuestHubV10Modal(GameSession session)
@@ -309,9 +309,7 @@ namespace SanGuo.Game
                 ui.SubTxt.text = $"+{cRew}  |  +{wRew}木" + (q.Scrolls > 0 ? $"  |  +{q.Scrolls}卷" : "");
                 ui.ProgTxt.text = $"{cur}/{q.Target}";
                 ui.BtnTxt.text = claimed ? "已领取" : (done ? "领 取" : "前 往");
-                ui.ActionBtnBg.sprite = GetUiSprite(claimed ? "ui_btn_slate" : (done ? "ui_btn_gold" : "ui_btn_jade"));
-                ui.BtnTxt.color = (!claimed && done) ? ColDarkInk : ColCreamText;
-                foreach (var eff in ui.BtnTxt.GetComponents<Shadow>()) eff.enabled = claimed || !done;
+                ApplyArtBtnStyle(ui.ActionBtnBg, ui.BtnTxt, claimed ? UiBtnStyle.Slate : (done ? UiBtnStyle.Gold : UiBtnStyle.Jade));
                 ui.ActionBtn.interactable = !claimed;
             }
 
@@ -335,9 +333,7 @@ namespace SanGuo.Game
                 ui.SubTxt.text = $"+{t.JadeReward}玉  |  +{t.CoinsReward}币{bonus}";
                 ui.ProgTxt.text = $"{cur}/{t.Target}";
                 ui.BtnTxt.text = claimed ? "已领取" : (!dayOpen ? $"第{t.UnlockDay}天开" : (ready ? "领 取" : "前 往"));
-                ui.ActionBtnBg.sprite = GetUiSprite(claimed || !dayOpen ? "ui_btn_slate" : (ready ? "ui_btn_gold" : "ui_btn_jade"));
-                ui.BtnTxt.color = (!claimed && dayOpen && ready) ? ColDarkInk : ColCreamText;
-                foreach (var eff in ui.BtnTxt.GetComponents<Shadow>()) eff.enabled = claimed || !dayOpen || !ready;
+                ApplyArtBtnStyle(ui.ActionBtnBg, ui.BtnTxt, (claimed || !dayOpen) ? UiBtnStyle.Slate : (ready ? UiBtnStyle.Gold : UiBtnStyle.Jade));
                 ui.ActionBtn.interactable = !claimed && dayOpen;
             }
 
@@ -355,9 +351,7 @@ namespace SanGuo.Game
                 ui.SubTxt.text = $"+{a.JadeReward}玉  |  +{a.ScrollsReward}残卷";
                 ui.ProgTxt.text = $"{cur}/{a.Target}";
                 ui.BtnTxt.text = claimed ? "已达成" : (ready ? "领 取" : "进行中");
-                ui.ActionBtnBg.sprite = GetUiSprite(claimed ? "ui_btn_slate" : (ready ? "ui_btn_gold" : "ui_btn_jade"));
-                ui.BtnTxt.color = (!claimed && ready) ? ColDarkInk : ColCreamText;
-                foreach (var eff in ui.BtnTxt.GetComponents<Shadow>()) eff.enabled = claimed || !ready;
+                ApplyArtBtnStyle(ui.ActionBtnBg, ui.BtnTxt, claimed ? UiBtnStyle.Slate : (ready ? UiBtnStyle.Gold : UiBtnStyle.Jade));
                 ui.ActionBtn.interactable = ready;
             }
 
@@ -393,11 +387,11 @@ namespace SanGuo.Game
                 r.AdvTxt.text = td.AdvDesc;
 
                 r.FreeBtnTxt.text = fClaimed ? "已领" : (fReady ? "领取" : "未达");
-                r.FreeBtnBg.sprite = GetUiSprite(fClaimed ? "ui_btn_slate" : (fReady ? "ui_btn_gold" : "ui_btn_jade"));
+                ApplyArtBtnStyle(r.FreeBtnBg, r.FreeBtnTxt, fClaimed ? UiBtnStyle.Slate : (fReady ? UiBtnStyle.Gold : UiBtnStyle.Jade));
                 r.FreeBtn.interactable = fReady;
 
                 r.AdvBtnTxt.text = aClaimed ? "已领" : (!p.SeasonPassAdvUnlocked ? "观礼开" : (aReady ? "领取" : "未达"));
-                r.AdvBtnBg.sprite = GetUiSprite(aClaimed ? "ui_btn_slate" : (aReady ? "ui_btn_gold" : "ui_btn_jade"));
+                ApplyArtBtnStyle(r.AdvBtnBg, r.AdvBtnTxt, aClaimed ? UiBtnStyle.Slate : (aReady ? UiBtnStyle.Gold : UiBtnStyle.Jade));
                 r.AdvBtn.interactable = aReady || !p.SeasonPassAdvUnlocked;
             }
         }

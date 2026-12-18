@@ -12,7 +12,7 @@ namespace SanGuo.EditorTools
     /// </summary>
     public sealed class ArtImporter : AssetPostprocessor
     {
-        public override uint GetVersion() => 5;
+        public override uint GetVersion() => 6;
 
         // 2× Retina (PPU=200) 精确 9-Slice 切边表（Vector4 = left, bottom, right, top；物理像素加倍，逻辑尺寸 1:1 保持不变，边缘锐度翻倍！）
         static readonly Dictionary<string, Vector4> UiBorders = new Dictionary<string, Vector4>
@@ -21,10 +21,17 @@ namespace SanGuo.EditorTools
             { "ui_panel_lobby_dock",      new Vector4(128, 128, 128, 128) },
             { "ui_hud_topbar",            new Vector4(128, 68, 128, 68) },
             { "ui_banner_ribbon",         new Vector4(312, 0, 312, 0) },
-            { "ui_btn_jade",              new Vector4(96, 96, 96, 88) },
-            { "ui_btn_gold",              new Vector4(96, 96, 96, 88) },
-            { "ui_btn_slate",             new Vector4(88, 88, 88, 80) },
-            { "ui_btn_crimson",           new Vector4(88, 88, 88, 80) },
+            { "ui_btn_jade",              new Vector4(64, 52, 64, 52) },
+            { "ui_btn_gold",              new Vector4(96, 56, 96, 56) },
+            { "ui_btn_slate",             new Vector4(64, 52, 64, 52) },
+            { "ui_btn_crimson",           new Vector4(64, 52, 64, 52) },
+            { "ui_banner_pass_gold",      new Vector4(96, 48, 96, 48) },
+            { "ui_banner_profile_herald", new Vector4(56, 36, 108, 36) },
+            { "ui_chest_crystal_blue",    new Vector4(72, 72, 72, 72) },
+            { "ui_chest_crystal_gold",    new Vector4(72, 72, 72, 72) },
+            { "ui_chest_crystal_amethyst",new Vector4(72, 72, 72, 72) },
+            { "ui_chest_empty_frosted",   new Vector4(56, 56, 56, 56) },
+            { "ui_frosted_pill",          new Vector4(68, 28, 68, 28) },
             { "ui_card_jade",             new Vector4(104, 108, 104, 96) },
             { "ui_card_mahogany",         new Vector4(104, 108, 104, 96) },
             { "ui_card_gold",             new Vector4(104, 108, 104, 96) },
@@ -32,8 +39,8 @@ namespace SanGuo.EditorTools
             { "ui_card_rare",             new Vector4(104, 108, 104, 96) },
             { "ui_card_epic",             new Vector4(104, 108, 104, 96) },
             { "ui_card_legend",           new Vector4(104, 108, 104, 96) },
-            { "ui_tab_bar",               new Vector4(128, 68, 128, 68) },
-            { "ui_tab_active",            new Vector4(88, 92, 88, 84) },
+            { "ui_tab_bar",               new Vector4(112, 24, 112, 52) },
+            { "ui_tab_active",            new Vector4(64, 54, 64, 54) },
             { "ui_cutin_slash",           new Vector4(72, 44, 72, 44) },
             { "ui_pill_gold",             new Vector4(92, 84, 92, 76) },
             { "ui_pill_tag",              new Vector4(60, 44, 60, 44) },
@@ -51,6 +58,7 @@ namespace SanGuo.EditorTools
         {
             "ui_ult_medallion", "ui_ult_medallion_ready", "ui_btn_close",
             "ui_prod_ring", "ui_badge_ring", "ui_radial_ring", "ui_arrow_nav", "ui_notif_dot",
+            "ui_hud_circle_frosted", "ui_battle_timer_crest",
         };
 
         void OnPreprocessAudio()

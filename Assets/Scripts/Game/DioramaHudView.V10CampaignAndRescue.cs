@@ -110,14 +110,8 @@ namespace SanGuo.Game
 
             for (int c = 0; c < 6; c++)
             {
-                if (_campChapterBgs[c] != null)
-                    _campChapterBgs[c].sprite = GetUiSprite(c == _campChapterIdx ? "ui_btn_gold" : "ui_btn_slate");
                 var t = _campChapterBtns[c] != null ? _campChapterBtns[c].GetComponentInChildren<Text>() : null;
-                if (t != null)
-                {
-                    t.color = c == _campChapterIdx ? ColDarkInk : ColCreamText;
-                    foreach (var eff in t.GetComponents<Shadow>()) eff.enabled = c != _campChapterIdx;
-                }
+                ApplyArtBtnStyle(_campChapterBgs[c], t, c == _campChapterIdx ? UiBtnStyle.Gold : UiBtnStyle.Slate);
             }
 
             int baseStage = _campChapterIdx * 10 + 1;
@@ -220,8 +214,7 @@ namespace SanGuo.Game
                 ui.SubTxt.text = $"铜钱+{m.Coins} · 木材+{m.Wood} · 玉璧+{m.Jade} · 残卷+{m.Scrolls}{cardRew}";
                 ui.ProgTxt.text = p.Trophies >= m.RequiredTrophies ? "已达成" : $"差{m.RequiredTrophies - p.Trophies}杯";
                 ui.BtnTxt.text = claimed ? "已领取" : (ready ? "领 取" : "未解锁");
-                ui.ActionBtnBg.sprite = GetUiSprite(claimed ? "ui_btn_slate" : (ready ? "ui_btn_gold" : "ui_btn_slate"));
-                ui.BtnTxt.color = (!claimed && ready) ? ColDarkInk : ColCreamText;
+                ApplyArtBtnStyle(ui.ActionBtnBg, ui.BtnTxt, (!claimed && ready) ? UiBtnStyle.Gold : UiBtnStyle.Slate);
                 ui.ActionBtn.interactable = ready;
             }
         }
@@ -547,11 +540,11 @@ namespace SanGuo.Game
             // 轻盈非阻塞新手引导条（挂载至 _titleSafeRt 与奖杯条同步随全面屏安全区抬升，永不互撞！）
             Transform ftueParent = _titleSafeRt != null ? (Transform)_titleSafeRt : _titlePanel.transform;
             var chip = MakeSlicedBox("FtueGuideChip", ftueParent, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
-                new Vector2(0, 564), new Vector2(612, 48), "ui_pill_gold");
+                new Vector2(0, 566), new Vector2(604, 46), "ui_frosted_pill");
             chip.GetComponent<Image>().raycastTarget = false;
-            _ftueGuideTxt = MakeText("FT", chip, "", _heavyFont, 22, ColGoldTrim, TextAnchor.MiddleCenter);
-            StretchFull(_ftueGuideTxt.rectTransform, 12f);
-            AddShadowOutline(_ftueGuideTxt.gameObject, new Color(0.05f, 0.04f, 0.02f, 0.94f));
+            _ftueGuideTxt = MakeText("FT", chip, "", _heavyFont, 22, new Color(1.00f, 0.92f, 0.48f, 1f), TextAnchor.MiddleCenter);
+            StretchFull(_ftueGuideTxt.rectTransform, 10f);
+            CrispGameText.Apply(_ftueGuideTxt.gameObject, new Color(0.05f, 0.08f, 0.14f, 0.98f), 2.0f, 1.2f, gradient: false);
             _ftueGuideChip = chip.gameObject;
             _ftueGuideChip.SetActive(false);
 
