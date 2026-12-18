@@ -547,9 +547,9 @@ namespace SanGuo.Game
             // 轻盈非阻塞新手引导条（挂载至 _titleSafeRt 与奖杯条同步随全面屏安全区抬升，永不互撞！）
             Transform ftueParent = _titleSafeRt != null ? (Transform)_titleSafeRt : _titlePanel.transform;
             var chip = MakeSlicedBox("FtueGuideChip", ftueParent, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0),
-                new Vector2(0, 628), new Vector2(604, 48), "ui_pill_gold");
+                new Vector2(0, 564), new Vector2(612, 48), "ui_pill_gold");
             chip.GetComponent<Image>().raycastTarget = false;
-            _ftueGuideTxt = MakeText("FT", chip, "", _heavyFont, 20, ColGoldTrim, TextAnchor.MiddleCenter);
+            _ftueGuideTxt = MakeText("FT", chip, "", _heavyFont, 22, ColGoldTrim, TextAnchor.MiddleCenter);
             StretchFull(_ftueGuideTxt.rectTransform, 12f);
             AddShadowOutline(_ftueGuideTxt.gameObject, new Color(0.05f, 0.04f, 0.02f, 0.94f));
             _ftueGuideChip = chip.gameObject;

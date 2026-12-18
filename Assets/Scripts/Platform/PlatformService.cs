@@ -13,14 +13,16 @@ using WeChatWASM;
 namespace SanGuo.Platform
 {
     /// <summary>
-    /// 《三国占城令》统一平台门面（100% 驱动 com.gp.publish-sdk 11/11 全量基础底座）：
+    /// 《三国占城令》统一平台门面（100% 对齐工作室 com.gp.publish-sdk 全量基础底座）：
     /// - 统一登录（CloudBackend + PublishAuthClient + UnionID + [Identity]）、双槽云存档（SaveManager + CloudSync）；
-    /// - 微信官方隐私门（WxPrivacyGate.PrivacyAgreed + 原生按钮防穿透）、统一剪贴板（WxClipboard）；
-    /// - 微信多广告位 multiton（RewardGate）、首帧转发、音频来电/切后台中断恢复与 5 大经分漏斗埋点。
+    /// - 微信原生封面由 PublishLoadingView 首帧落屏后无缝接管（严禁在 WX.InitSDK 过早 WxLoadingPage.Hide 导致黑闪）；
+    /// - 微信官方隐私门延后至 Loading 退场后触发，绝不打断启动加载；
+    /// - 完整 GameOS 经分漏斗埋点（boot_milestone / session_start / app_show / session_end / level_* / ad_* / currency_change / share）。
     /// </summary>
     public static class PlatformService
     {
         public static bool Initialized { get; private set; }
+        public static bool WxSdkReady { get; private set; }
         public static bool IsWeChatRuntime => CloudBackend.IsWechatRuntime;
         public static bool PrivacyAgreed => WxPrivacyGate.PrivacyAgreed;
 
@@ -29,6 +31,8 @@ namespace SanGuo.Platform
 
         static bool _sessionTracked;
         static string _localAnonUid = "";
+        static long _lastHideMs;
+        static float _lastSessionEndAt = -10f;
 
         public static string LocalUid
         {
@@ -72,32 +76,82 @@ namespace SanGuo.Platform
             {
                 WX.InitSDK(_ =>
                 {
-                    WxLoadingPage.Hide();
+                    WxSdkReady = true;
                     CloudBackend.InitShareMenu();
-                    WX.OnShow(_ => NotifyAudioResume());
-                    WX.OnHide(_ => NotifyAudioPause());
+                    WX.OnShow(_ =>
+                    {
+                        NotifyAudioResume();
+                        OnAppShow();
+                    });
+                    WX.OnHide(_ =>
+                    {
+                        NotifyAudioPause();
+                        OnAppHide("wx_hide");
+                    });
                     WX.OnAudioInterruptionBegin(_ => NotifyAudioPause());
                     WX.OnAudioInterruptionEnd(_ => NotifyAudioResume());
-                    WxPrivacyGate.EnsurePrivacy(null, true, null);
                 });
             }
             catch (Exception e)
             {
+                WxSdkReady = true;
                 Debug.LogWarning("[Platform] WX.InitSDK warning: " + e.Message);
             }
+#else
+            WxSdkReady = true;
 #endif
-            PublishSdk.Analytics.TrackBootMilestone("app_boot", 0L, null);
+            BootMilestone("app_boot");
+        }
+
+        public static void BootMilestone(string stage, Dictionary<string, object> extra = null)
+        {
+            if (SaveManager.Volatile) return;
+            CloudBackend.Init();
+            PublishSdk.Analytics.TrackBootMilestone(stage, -1L, extra);
+        }
+
+        public static void SetConfigVersion(string version)
+        {
+            if (SaveManager.Volatile || string.IsNullOrEmpty(version)) return;
+            CloudBackend.Init();
+            PublishSdk.Analytics.SetConfigVersion(version);
         }
 
         public static void BindAnalyticsUser(string cloudUserId)
         {
+            if (SaveManager.Volatile) return;
+            CloudBackend.Init();
             string uid = !string.IsNullOrEmpty(cloudUserId) ? cloudUserId : LocalUid;
-            PublishSdk.Analytics.SetUserId(uid, trackLogin: true, flushImmediately: false);
+            if (!string.IsNullOrEmpty(uid))
+                PublishSdk.Analytics.SetUserId(uid, trackLogin: true, flushImmediately: true);
             if (!_sessionTracked)
             {
                 _sessionTracked = true;
-                PublishSdk.Analytics.TrackSessionStart("v10_boot", CloudBackend.DetectAnalyticsPlatform());
+                PublishSdk.Analytics.TrackSessionStart("main_boot", CloudSync.StatusSummary);
+                _ = PublishSdk.Analytics.FlushAsync("session-start");
             }
+        }
+
+        public static void OnAppHide(string reason = "app_hide")
+        {
+            if (!_sessionTracked || SaveManager.Volatile) return;
+            _lastHideMs = CloudBackend.NowMs();
+            if (Time.realtimeSinceStartup - _lastSessionEndAt < 1f)
+            {
+                _ = PublishSdk.Analytics.FlushAsync(reason ?? "hide");
+                return;
+            }
+            _lastSessionEndAt = Time.realtimeSinceStartup;
+            PublishSdk.Analytics.TrackSessionEnd(reason ?? "app_hide");
+        }
+
+        public static void OnAppShow()
+        {
+            if (!_sessionTracked || SaveManager.Volatile) return;
+            long bgMs = _lastHideMs > 0L ? Math.Max(0L, CloudBackend.NowMs() - _lastHideMs) : 0L;
+            _lastHideMs = 0L;
+            PublishSdk.Analytics.TrackAppShow(bgMs);
+            PublishSdk.Analytics.CaptureLaunchAttribution(null, true);
         }
 
         public static void NotifyAudioPause() => AudioShouldPause?.Invoke();
@@ -119,9 +173,9 @@ namespace SanGuo.Platform
             CloudBackend.CopyToClipboard(text);
         }
 
-        public static void OpenPrivacyContract(Action onDone = null)
+        public static void OpenPrivacyContract(MonoBehaviour host = null, Action onDone = null)
         {
-            WxPrivacyGate.EnsurePrivacy(null, true, _ => onDone?.Invoke());
+            WxPrivacyGate.EnsurePrivacy(host, true, _ => onDone?.Invoke());
         }
 
         /// <summary>为微信端个人中心头像挂载防穿透原生授权按钮（自动检查 WxPrivacyGate.PrivacyAgreed）。</summary>
@@ -146,8 +200,8 @@ namespace SanGuo.Platform
 
         public static void TrackLevelStart(int stageIdx, string title, bool isArena = false)
         {
-            if (!Initialized) return;
-            PublishSdk.Analytics.TrackLevelStart((stageIdx + 1).ToString(), new Dictionary<string, object>
+            if (!Initialized || SaveManager.Volatile) return;
+            PublishSdk.Analytics.TrackLevelStart(Math.Max(1, stageIdx).ToString(), new Dictionary<string, object>
             {
                 { "stage_name", title ?? "" },
                 { "mode", isArena ? "arena" : "campaign" }
@@ -156,30 +210,36 @@ namespace SanGuo.Platform
 
         public static void TrackLevelEnd(int stageIdx, bool won, float durationSec, int merges, bool isArena = false)
         {
-            if (!Initialized) return;
+            if (!Initialized || SaveManager.Volatile) return;
             long ms = (long)(durationSec * 1000f);
             var extra = new Dictionary<string, object>
             {
                 { "merges", merges },
                 { "mode", isArena ? "arena" : "campaign" }
             };
-            if (won) PublishSdk.Analytics.TrackLevelClear((stageIdx + 1).ToString(), ms, extra);
-            else PublishSdk.Analytics.TrackLevelFail((stageIdx + 1).ToString(), "defeat", ms, extra);
+            string id = Math.Max(1, stageIdx).ToString();
+            if (won) PublishSdk.Analytics.TrackLevelClear(id, ms, extra);
+            else PublishSdk.Analytics.TrackLevelFail(id, "defeat", ms, extra);
         }
 
         public static void TrackFtueStep(string stepKey, int stepIndex)
         {
-            if (!Initialized) return;
-            PublishSdk.Analytics.Track("ftue_step", new Dictionary<string, object>
+            if (!Initialized || SaveManager.Volatile) return;
+            PublishSdk.Analytics.TrackTutorialStep(stepKey ?? "", new Dictionary<string, object>
             {
-                { "step_key", stepKey },
                 { "step_index", stepIndex }
             });
         }
 
+        public static void TrackCurrencyChange(string currency, long delta, long balanceAfter, string reason)
+        {
+            if (!Initialized || SaveManager.Volatile || delta == 0L) return;
+            PublishSdk.Analytics.TrackCurrencyChange(currency, delta, balanceAfter, reason);
+        }
+
         public static void TrackMetaAction(string action, string targetId, int value = 0)
         {
-            if (!Initialized) return;
+            if (!Initialized || SaveManager.Volatile) return;
             PublishSdk.Analytics.Track("meta_action", new Dictionary<string, object>
             {
                 { "action", action },
@@ -208,7 +268,8 @@ namespace SanGuo.Platform
 
         public static void ShareToFriend(string customTitle = null, string query = "from=profile_share")
         {
-            PublishSdk.Analytics.Track("share_friend", new Dictionary<string, object> { { "query", query ?? "" } });
+            if (!SaveManager.Volatile)
+                PublishSdk.Analytics.TrackShare(string.IsNullOrEmpty(query) ? "default" : query);
 #if SANGUO_WX_RUNTIME
             try
             {

@@ -57,6 +57,9 @@ namespace SanGuo.Game
         public event Action OnOpenTerritory;
         public event Action OnOpenShop;
         public event Action OnOpenQuestHub;
+        public event Action OnOpenSevenDay;
+        public event Action OnOpenSeasonPass;
+        public event Action OnOpenArtifacts;
         public event Action OnOpenCampaign;
         public event Action OnOpenTrophyRoad;
         public event Action<int> OnClickTimedChest;
@@ -90,30 +93,23 @@ namespace SanGuo.Game
         Font _brushFont;
         Font _numFont;
         Sprite _fallbackRounded;
-        Sprite _coverSpr;
         readonly Dictionary<string, Sprite> _uiSprites = new Dictionary<string, Sprite>();
         readonly Dictionary<string, Sprite> _artSpriteCache = new Dictionary<string, Sprite>();
 
-        // 1. 合规启动屏（v2.0 官方套件标准）
-        GameObject _splashFullBg;
-        GameObject _splashPanel;
-        Image _splashFill;
-        RectTransform _splashHeadGlowRt;
-        Text _splashPct;
-
-        // 2. 旗舰联机主界面（Lobby — 皇家青瓷六边形底纹 + 悬浮 3D 竞技场微缩岛展示台 + 5格商业导航坞）
+        // 1. 旗舰联机主界面（v1.0.9 顶级阳光瓷玉国潮全景大厅 — 1:1 对标并超越《占城大师》/ Clash Royale！）
         GameObject _titlePanel;
         Image _titleArenaIslandImg;
         RectTransform _titleArenaIslandRt;
         RectTransform _islandShadowRt;
         RectTransform _startBattleBtnRt;
-        Text _titleNameTxt, _titleRankTxt, _titleOnlineDotTxt;
+        Text _titleNameTxt, _titleRankTxt;
         Text _titleWoodTxt, _titleCoinsTxt, _titleJadeTxt, _titlePowerTxt;
         Text _titleArenaRibbonTxt, _titleArenaSubTxt;
         Text _titleTrophyRoadTxt, _titleStartBtnTxt, _titleTicketTxt;
-        Image _titleTrophyFill, _modeCampBg, _modeArenaBg;
-        GameObject _deckRedDotWing;
-        GameObject _lobbyStreakBadgeGo, _lobbyIdleBadgeGo;
+        Text _titleModeMedallionTxt, _seasonPassSubTxt;
+        Image _titleTrophyFill, _seasonPassFill;
+        GameObject _deckRedDotWing, _seasonPassDotGo, _sevenDayDotGo;
+        GameObject _lobbyStreakBadgeGo, _lobbyIdleBadgeGo, _lobbyFriendMedallionGo, _lobbyTicketBadgeGo;
         Text _lobbyStreakTxt, _lobbyIdleTxt;
         readonly Dictionary<FeatureId, GameObject> _navRedDots = new Dictionary<FeatureId, GameObject>();
         readonly Dictionary<FeatureId, GameObject> _navLockBadges = new Dictionary<FeatureId, GameObject>();
@@ -282,10 +278,6 @@ namespace SanGuo.Game
             _fallbackRounded = BuildFallbackSprite();
             LoadStandardizedUiArtKit();
 
-            var covTex = Resources.Load<Texture2D>("Art/Cover/cover_style_a");
-            if (covTex != null)
-                _coverSpr = Sprite.Create(covTex, new Rect(0, 0, covTex.width, covTex.height), new Vector2(0.5f, 0.5f));
-
             var woGo = new GameObject("WorldOverlayLayer");
             woGo.transform.SetParent(phoneRoot, false);
             _worldOverlayRoot = woGo.AddComponent<RectTransform>();
@@ -309,7 +301,6 @@ namespace SanGuo.Game
             BuildV10DeckAndArtifactModals(phoneRoot);
             BuildV10TerritoryAndQuestModals(phoneRoot);
             BuildV10CampaignAndRescueModals(phoneRoot, floatLayer);
-            BuildLoadingSplash(phoneRoot);
             PortraitViewport.SafeAreaChanged -= ApplySafeAreaInsets;
             PortraitViewport.SafeAreaChanged += ApplySafeAreaInsets;
             ApplySafeAreaInsets();
@@ -317,7 +308,6 @@ namespace SanGuo.Game
             floatLayer.SetAsLastSibling();
         }
 
-        RectTransform _splashSafeRt;
         RectTransform _titleSafeRt;
         RectTransform _battleSafeRt;
 
@@ -325,11 +315,6 @@ namespace SanGuo.Game
         {
             float top = PortraitViewport.TopSafeDesignPx;
             float bot = PortraitViewport.BottomSafeDesignPx;
-            if (_splashSafeRt != null)
-            {
-                _splashSafeRt.offsetMin = new Vector2(0f, bot);
-                _splashSafeRt.offsetMax = new Vector2(0f, -top);
-            }
             if (_titleSafeRt != null)
             {
                 _titleSafeRt.offsetMin = new Vector2(0f, bot);
@@ -351,7 +336,8 @@ namespace SanGuo.Game
                 "ui_card_jade", "ui_card_mahogany", "ui_card_gold", "ui_card_crimson",
                 "ui_card_rare", "ui_card_epic", "ui_card_legend",
                 "ui_tab_bar", "ui_tab_active", "ui_badge_ring", "ui_radial_ring", "ui_arrow_nav", "ui_cutin_slash",
-                "ui_lobby_hex_bg", "ui_mvp_laurel", "arena_island_1", "arena_island_2", "arena_island_3",
+                "ui_lobby_hex_bg", "lobby_panorama_bg", "lobby_citadel_hero", "lobby_citadel_chibi",
+                "ui_mvp_laurel", "arena_island_1", "arena_island_2", "arena_island_3",
                 "ui_pill_gold", "ui_pill_tag",
                 "ui_bar_track", "ui_bar_fill_jade", "ui_bar_fill_crimson",
                 "ui_ult_medallion", "ui_ult_medallion_ready", "ui_btn_close", "ui_prod_ring",
@@ -385,6 +371,7 @@ namespace SanGuo.Game
                 "icon_artifact_wood", "icon_artifact_qimen", "icon_artifact_charm", "icon_artifact_drum", "icon_artifact_seal",
                 "icon_shop", "icon_quests", "icon_scroll", "icon_jade", "icon_ticket", "icon_arena_crest",
                 "icon_gacha_hero_pack", "icon_gacha_artifact_pack",
+                "icon_lobby_pass", "icon_lobby_rank", "icon_lobby_tax", "icon_lobby_arena",
             };
             foreach (string k in iconKeys)
             {
@@ -436,33 +423,23 @@ namespace SanGuo.Game
 
         // ==================== 界面状态切换 ====================
 
-        public void ShowSplash(float progress01)
+        /// <summary>启动期由工作室统一 PublishLoadingView 接管全屏，隐藏所有大厅/战斗层避免透底闪屏。</summary>
+        public void HideAllForBoot()
         {
-            if (_splashFullBg != null) _splashFullBg.SetActive(true);
-            _splashPanel.SetActive(true);
-            _titlePanel.SetActive(false);
-            _battleHud.SetActive(false);
-            _stratagemModal.SetActive(false);
-            _resultModal.SetActive(false);
+            if (_titlePanel != null) _titlePanel.SetActive(false);
+            if (_battleHud != null) _battleHud.SetActive(false);
+            if (_stratagemModal != null) _stratagemModal.SetActive(false);
+            if (_resultModal != null) _resultModal.SetActive(false);
             HideAllPvpModals();
             HideAllMetaModals();
             HideProfileModal();
             HideAllV10Modals();
             HidePowerSurge();
-            float pClamped = Mathf.Clamp(progress01, 0.05f, 1f);
-            if (_splashFill != null)
-                _splashFill.rectTransform.anchorMax = new Vector2(pClamped, 1f);
-            if (_splashHeadGlowRt != null)
-                _splashHeadGlowRt.anchorMin = _splashHeadGlowRt.anchorMax = new Vector2(pClamped, 0.5f);
-            if (_splashPct != null)
-                _splashPct.text = $"正在铺展青瓷微缩沙盘… {Mathf.RoundToInt(progress01 * 100f)}%";
         }
 
         public void ShowTitle(PlayerProgress prog, int selectedStage, bool isOnline = true)
         {
             _selectedStageIdx = Mathf.Clamp(selectedStage, 0, GameDefs.Stages.Length - 1);
-            if (_splashFullBg != null) _splashFullBg.SetActive(false);
-            _splashPanel.SetActive(false);
             _titlePanel.SetActive(true);
             _battleHud.SetActive(false);
             _stratagemModal.SetActive(false);
@@ -483,16 +460,11 @@ namespace SanGuo.Game
 
             if (_titleNameTxt != null) _titleNameTxt.text = prog.NickName;
             if (_titleRankTxt != null) _titleRankTxt.text = $"{MasterCatalog.RankNameForV10(prog.Trophies)} · {prog.Trophies}杯";
-            if (_titleOnlineDotTxt != null)
-            {
-                _titleOnlineDotTxt.text = isOnline ? "● 在线" : "● 本地";
-                _titleOnlineDotTxt.color = isOnline ? ColJadeBright : new Color(0.82f, 0.84f, 0.82f, 1f);
-            }
             if (_titleWoodTxt != null) _titleWoodTxt.text = prog.Wood.ToString("N0");
             if (_titleCoinsTxt != null) _titleCoinsTxt.text = prog.Coins.ToString("N0");
             if (_titleJadeTxt != null) _titleJadeTxt.text = prog.Jade.ToString("N0");
             if (_titlePowerTxt != null) _titlePowerTxt.text = prog.Power.ToString("N0");
-            if (_titleTicketTxt != null) _titleTicketTxt.text = $"演武令 {prog.ArenaTickets}";
+            if (_titleTicketTxt != null) _titleTicketTxt.text = $"令{prog.ArenaTickets}";
 
             if (_lobbySessionRef != null && !_lobbyIsArenaMode)
             {
@@ -503,28 +475,45 @@ namespace SanGuo.Game
                 if (_titleArenaSubTxt != null) _titleArenaSubTxt.text = $"推荐战力 {cst.RecommendedPower:N0}";
                 if (_titleArenaIslandImg != null)
                 {
-                    string islandKey = cst.MapVariant % 3 == 0 ? "arena_island_1" : (cst.MapVariant % 3 == 1 ? "arena_island_2" : "arena_island_3");
+                    // 第 1~2 章展示阳光瓷玉【蜀汉王城】，第 3 章起展示【赤壁水寨】，宽基低台无高脚柱！
+                    string islandKey = cst.StageNumber >= 21 ? "lobby_citadel_chibi" : "lobby_citadel_hero";
                     _titleArenaIslandImg.sprite = GetUiSprite(islandKey);
                 }
-                if (_titleStartBtnTxt != null) _titleStartBtnTxt.text = $"   出征 第{cst.StageNumber}关";
+                if (_titleStartBtnTxt != null) _titleStartBtnTxt.text = $"出征 第{cst.StageNumber}关";
+                if (_titleModeMedallionTxt != null) _titleModeMedallionTxt.text = "公平演武";
             }
             else
             {
                 var st = GameDefs.Stages[_selectedStageIdx];
-                if (_titleArenaRibbonTxt != null) _titleArenaRibbonTxt.text = $"{st.Code}  {st.Title}";
-                if (_titleArenaSubTxt != null) _titleArenaSubTxt.text = "公平演武 · 胜+28杯";
+                if (_titleArenaRibbonTxt != null) _titleArenaRibbonTxt.text = $"公平演武  {st.Title}";
+                if (_titleArenaSubTxt != null) _titleArenaSubTxt.text = "同阶公平对战 · 胜+28杯";
                 if (_titleArenaIslandImg != null)
-                {
-                    string islandKey = _selectedStageIdx == 0 ? "arena_island_1" : (_selectedStageIdx == 1 ? "arena_island_2" : "arena_island_3");
-                    _titleArenaIslandImg.sprite = GetUiSprite(islandKey);
-                }
-                if (_titleStartBtnTxt != null) _titleStartBtnTxt.text = "   公平演武对战";
+                    _titleArenaIslandImg.sprite = GetUiSprite("lobby_citadel_chibi");
+                if (_titleStartBtnTxt != null) _titleStartBtnTxt.text = "开始公平演武";
+                if (_titleModeMedallionTxt != null) _titleModeMedallionTxt.text = "返回战役";
             }
 
-            if (_modeCampBg != null) _modeCampBg.sprite = GetUiSprite(!_lobbyIsArenaMode ? "ui_btn_gold" : "ui_btn_slate");
-            if (_modeArenaBg != null) _modeArenaBg.sprite = GetUiSprite(_lobbyIsArenaMode ? "ui_btn_gold" : "ui_btn_slate");
+            // 顶部 S1 赛季战令横幅实时刷新（1:1 对标 Clash Royale / 占城大师首页战令展示！）
+            var liveOps = _lobbySessionRef?.LiveOps;
+            bool questUnlocked = FeatureRegistry.IsUnlocked(prog, FeatureId.QuestHub, liveOps);
+            int passTier = SeasonPassService.EvaluateReachedTier(prog.SeasonPassExp, liveOps);
+            int expPer = SeasonPassService.GetExpPerTier(liveOps);
+            float passRatio = passTier >= SeasonPassService.MaxTiers
+                ? 1f
+                : Mathf.Clamp01((prog.SeasonPassExp % expPer) / (float)Mathf.Max(1, expPer));
+            bool passClaimable = questUnlocked && SeasonPassService.HasAnyClaimable(prog, liveOps);
+            if (_seasonPassFill != null)
+                _seasonPassFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp(passRatio, 0.08f, 1f), 1f);
+            if (_seasonPassSubTxt != null)
+            {
+                _seasonPassSubTxt.text = !questUnlocked
+                    ? "破2关解锁 · 免费领吕布"
+                    : (passClaimable ? $"第{passTier}/10阶 · ★ 可领奖" : $"第{passTier}/10阶 · 经验 {prog.SeasonPassExp % expPer}/{expPer}");
+            }
+            if (_seasonPassDotGo != null)
+                _seasonPassDotGo.SetActive(passClaimable);
 
-            // 24 档奖杯进阶条（精炼短文紧贴岛台底座，点击直达奖杯之路！）
+            // 24 档奖杯进阶条（紧贴宽基六边形主城前缘，点击直达奖杯之路！）
             int nextGoal = 3300;
             int prevGoal = 0;
             for (int i = 0; i < MasterCatalog.TrophyMilestones.Length; i++)
@@ -588,14 +577,20 @@ namespace SanGuo.Game
             }
             if (_deckRedDotWing != null)
                 _deckRedDotWing.SetActive(FeatureRegistry.HasRedDot(prog, FeatureId.Campaign, now, liveOps));
+            if (_sevenDayDotGo != null)
+                _sevenDayDotGo.SetActive(FeatureRegistry.IsUnlocked(prog, FeatureId.QuestHub, liveOps) && FeatureRegistry.HasRedDot(prog, FeatureId.QuestHub, now, liveOps));
+            if (_lobbyTicketBadgeGo != null)
+                _lobbyTicketBadgeGo.SetActive(FeatureRegistry.IsUnlocked(prog, FeatureId.Arena, liveOps));
+            if (_lobbyFriendMedallionGo != null)
+                _lobbyFriendMedallionGo.SetActive(FeatureRegistry.IsUnlocked(prog, FeatureId.FriendRoom, liveOps));
 
-            // 侧翼精巧浮标（左：连胜火焰 | 右：领地挂机税赋 — 紧贴左右边距，彻底还中央悬浮微缩岛 100% 呼吸感！）
+            // 侧翼精巧浮标（左：连胜火焰 | 右：领地挂机税赋）
             if (_lobbyStreakBadgeGo != null)
             {
                 bool showStreak = prog.WinStreak >= 2;
                 _lobbyStreakBadgeGo.SetActive(showStreak);
                 if (showStreak && _lobbyStreakTxt != null)
-                    _lobbyStreakTxt.text = $"★ {prog.WinStreak}连胜 +{Math.Min(3, prog.WinStreak) * 10}金";
+                    _lobbyStreakTxt.text = $"★ {prog.WinStreak}连胜";
             }
             if (_lobbyIdleBadgeGo != null)
             {
@@ -605,10 +600,10 @@ namespace SanGuo.Game
                 bool showIdle = terrOpen && !idle.IsEmpty;
                 _lobbyIdleBadgeGo.SetActive(showIdle);
                 if (showIdle && _lobbyIdleTxt != null)
-                    _lobbyIdleTxt.text = $"税赋 +{idle.Coins}";
+                    _lobbyIdleTxt.text = $"+{idle.Coins}金";
             }
 
-            // 4 槽真实倒计时军匣刷新
+            // 4 槽真实倒计时军匣刷新（空槽极简静谧，活跃军匣高光凸显！）
             prog.EnsureV10Integrity(now);
             for (int i = 0; i < _chestSlots.Count && i < prog.TimedChests.Length; i++)
             {
@@ -620,10 +615,13 @@ namespace SanGuo.Game
                     bool ready = slot.IsReady(now);
                     ui.Bg.sprite = GetUiSprite(ready ? "ui_card_gold" : (slot.Tier >= 3 ? "ui_card_legend" : (slot.Tier == 2 ? "ui_card_epic" : "ui_card_jade")));
                     ui.Bg.color = Color.white;
+                    ui.Icon.gameObject.SetActive(true);
                     ui.Icon.sprite = GetUiSprite(isGold ? "icon_chest_gold" : "icon_chest_wood");
                     ui.Icon.color = Color.white;
+                    ui.NameTxt.rectTransform.anchoredPosition = new Vector2(0, -14);
                     ui.NameTxt.text = EconomyService.ChestTierName(slot.Tier);
                     ui.NameTxt.color = ColCreamText;
+                    ui.ActionTxt.rectTransform.anchoredPosition = new Vector2(0, -44);
                     if (ready)
                     {
                         ui.ActionTxt.text = "★ 点击开启";
@@ -646,13 +644,14 @@ namespace SanGuo.Game
                 else
                 {
                     ui.Bg.sprite = GetUiSprite("ui_card_mahogany");
-                    ui.Bg.color = new Color(0.70f, 0.72f, 0.72f, 0.62f);
-                    ui.Icon.sprite = GetUiSprite("icon_chest_wood");
-                    ui.Icon.color = new Color(0.42f, 0.42f, 0.42f, 0.34f);
-                    ui.NameTxt.text = "空军匣";
-                    ui.NameTxt.color = new Color(0.74f, 0.76f, 0.74f, 0.62f);
+                    ui.Bg.color = new Color(0.56f, 0.64f, 0.62f, 0.48f);
+                    ui.Icon.gameObject.SetActive(false);
+                    ui.NameTxt.rectTransform.anchoredPosition = new Vector2(0, 14);
+                    ui.NameTxt.text = "空军匣位";
+                    ui.NameTxt.color = new Color(0.86f, 0.90f, 0.86f, 0.78f);
+                    ui.ActionTxt.rectTransform.anchoredPosition = new Vector2(0, -20);
                     ui.ActionTxt.text = "胜场掉落";
-                    ui.ActionTxt.color = new Color(0.66f, 0.70f, 0.70f, 0.54f);
+                    ui.ActionTxt.color = new Color(0.76f, 0.82f, 0.80f, 0.68f);
                     ui.Btn.interactable = false;
                 }
             }
@@ -662,22 +661,22 @@ namespace SanGuo.Game
         {
             if (_titleArenaIslandRt != null && _titlePanel != null && _titlePanel.activeSelf)
             {
-                float hover = Mathf.Sin(Time.unscaledTime * 1.9f) * 8f;
-                _titleArenaIslandRt.anchoredPosition = new Vector2(0f, 134f + hover);
+                float hover = Mathf.Sin(Time.unscaledTime * 1.75f) * 6f;
+                _titleArenaIslandRt.anchoredPosition = new Vector2(0f, 64f + hover);
                 if (_islandShadowRt != null)
                 {
-                    float shScale = 1f - (hover / 8f) * 0.055f;
+                    float shScale = 1f - (hover / 6f) * 0.045f;
                     _islandShadowRt.localScale = new Vector3(shScale, shScale, 1f);
                 }
                 for (int e = 0; e < _lobbyEmbers.Count; e++)
                 {
                     var ert = _lobbyEmbers[e];
                     if (ert == null) continue;
-                    float t = Time.unscaledTime * (0.45f + (e % 3) * 0.14f) + e * 1.15f;
+                    float t = Time.unscaledTime * (0.42f + (e % 3) * 0.14f) + e * 1.15f;
                     float ex = ((e % 4) - 1.5f) * 195f + Mathf.Sin(t * 1.3f) * 24f;
-                    float ey = -110f + ((t * 54f) % 460f);
+                    float ey = -80f + ((t * 50f) % 440f);
                     ert.anchoredPosition = new Vector2(ex, ey);
-                    float pulse = 0.65f + 0.35f * Mathf.Sin(t * 3.2f);
+                    float pulse = 0.65f + 0.35f * Mathf.Sin(t * 3.0f);
                     ert.localScale = new Vector3(pulse, pulse, 1f);
                 }
             }
@@ -707,8 +706,6 @@ namespace SanGuo.Game
 
         public void ShowBattle(BattleSim sim, int pingMs = 48)
         {
-            if (_splashFullBg != null) _splashFullBg.SetActive(false);
-            _splashPanel.SetActive(false);
             _titlePanel.SetActive(false);
             _battleHud.SetActive(true);
             _stratagemModal.SetActive(false);
@@ -1144,7 +1141,7 @@ namespace SanGuo.Game
             float soulBounce = _ultOrbPunch > 0f ? (1f + Mathf.Sin(_ultOrbPunch * Mathf.PI) * 0.09f) : 1f;
             if (sim.UltimateReady)
             {
-                float s = (1f + 0.06f * Mathf.Sin(Time.unscaledTime * 6f)) * soulBounce;
+                float s = (1f + 0.06f * (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 6f))) * soulBounce;
                 _ultBtn.transform.localScale = new Vector3(s, s, 1f);
                 _ultRingFillImg.color = new Color(1.0f, 0.90f, 0.36f, 1f);
                 _ultStateTxt.text = "点击释放";
@@ -1559,164 +1556,9 @@ namespace SanGuo.Game
             return ui;
         }
 
-        // ==================== UI 构建：启动屏 / 旗舰主界面 / 战斗 HUD / 锦囊 / MVP 结算 ====================
+        // ==================== UI 构建：旗舰阳光瓷玉主大厅 / 战斗 HUD / 锦囊 / MVP 结算 ====================
 
-        /// <summary>v0.7.0 业界顶尖 v2.0 合规启动 Loading 屏（手绘 3D 玉金品牌 Logo + 英雄主视觉 KV + 官方 CADPA 8+ / 无缝青墨底板 / 雕塑玉金进度槽与流光星芒！）。</summary>
-        void BuildLoadingSplash(RectTransform root)
-        {
-            if (PortraitViewport.Canvas != null)
-            {
-                _splashFullBg = MakePanel("SplashFullBackdrop", PortraitViewport.Canvas.transform, new Color(0.05f, 0.12f, 0.12f, 1f));
-                _splashFullBg.transform.SetAsFirstSibling();
-                StretchFull(_splashFullBg.GetComponent<RectTransform>());
-                if (_coverSpr != null)
-                {
-                    var fImg = _splashFullBg.GetComponent<Image>();
-                    fImg.sprite = _coverSpr;
-                    fImg.preserveAspect = false;
-                    fImg.color = Color.white;
-                }
-            }
-
-            _splashPanel = MakePanel("LoadingSplash", root, new Color(0.05f, 0.12f, 0.12f, 0f));
-            var prt = _splashPanel.GetComponent<RectTransform>();
-            StretchFull(prt);
-
-            if (_coverSpr != null)
-            {
-                var bgGo = new GameObject("CoverArt");
-                bgGo.transform.SetParent(prt, false);
-                var bgRt = bgGo.AddComponent<RectTransform>();
-                StretchModalBackdrop(bgRt);
-                var bgImg = bgGo.AddComponent<Image>();
-                bgImg.sprite = _coverSpr;
-                bgImg.preserveAspect = false;
-                bgImg.color = Color.white;
-            }
-
-            // 1. 顶部 3D 雕塑玉金品牌 Logo（放进安全区容器确保全面屏胶囊/底条 0 侵入，同时底图满屏通顶！）
-            var spSafeGo = new GameObject("SplashSafeArea");
-            spSafeGo.transform.SetParent(prt, false);
-            _splashSafeRt = spSafeGo.AddComponent<RectTransform>();
-            StretchFull(_splashSafeRt);
-            prt = _splashSafeRt;
-
-            var logoGo = new GameObject("SculptedTitleLogo");
-            logoGo.transform.SetParent(prt, false);
-            var logoRt = logoGo.AddComponent<RectTransform>();
-            logoRt.anchorMin = logoRt.anchorMax = logoRt.pivot = new Vector2(0.5f, 1f);
-            logoRt.anchoredPosition = new Vector2(0f, -158f);
-            logoRt.sizeDelta = new Vector2(760f, 190f);
-            var logoImg = logoGo.AddComponent<Image>();
-            logoImg.sprite = GetUiSprite("logo_title");
-            logoImg.preserveAspect = true;
-            logoImg.raycastTarget = false;
-
-            var subPill = MakeSlicedBox("SplashSubPill", prt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -356), new Vector2(560, 48), "ui_pill_tag");
-            var sub = MakeText("Sub", subPill, "青瓷微缩沙盘 · 实时联机合营占城", _heavyFont, 25, ColGoldTrim, TextAnchor.MiddleCenter);
-            StretchFull(sub.rectTransform);
-            AddShadowOutline(sub.gameObject, new Color(0.04f, 0.08f, 0.06f, 0.96f));
-
-            // 2. 官方标准 T/CADPA 1-2021 绿色 8+ 适龄提示徽章（左上安全区避开刘海与 21:9 裁切！）
-            var cadpaGo = new GameObject("Cadpa8Official");
-            cadpaGo.transform.SetParent(prt, false);
-            var cadpaRt = cadpaGo.AddComponent<RectTransform>();
-            cadpaRt.anchorMin = cadpaRt.anchorMax = cadpaRt.pivot = new Vector2(0, 1);
-            cadpaRt.anchoredPosition = new Vector2(54f, -38f);
-            cadpaRt.sizeDelta = new Vector2(98f, 122f);
-            var cadpaImg = cadpaGo.AddComponent<Image>();
-            cadpaImg.sprite = GetUiSprite("load_cadpa_8");
-            cadpaImg.preserveAspect = true;
-            cadpaImg.raycastTarget = false;
-            string _cadpaRef = ComplianceConstants.CadpaAge8;
-            if (string.IsNullOrEmpty(_cadpaRef)) Debug.Log(_cadpaRef);
-
-            // 3. 底部官方青墨无缝渐入大气暗场底板（顶部全透明零接缝，底部高对比！）
-            var botPlateGo = new GameObject("OfficialJadeBottomPlate");
-            botPlateGo.transform.SetParent(prt, false);
-            var botPlateRt = botPlateGo.AddComponent<RectTransform>();
-            botPlateRt.anchorMin = new Vector2(0, 0);
-            botPlateRt.anchorMax = new Vector2(1, 0);
-            botPlateRt.pivot = new Vector2(0.5f, 0);
-            botPlateRt.anchoredPosition = new Vector2(0, -240f);
-            botPlateRt.sizeDelta = new Vector2(280f, 880f);
-            var botPlateImg = botPlateGo.AddComponent<Image>();
-            botPlateImg.sprite = GetUiSprite("load_plate_bottom_jade");
-            botPlateImg.preserveAspect = false;
-            botPlateImg.raycastTarget = false;
-
-            // 4. 官方雕塑玉金进度槽 + 流光填充 + 前端脉冲星芒
-            _splashPct = MakeText("Pct", prt, "正在铺展青瓷微缩沙盘… 0%", _heavyFont, 27, ColGoldTrim, TextAnchor.MiddleCenter);
-            _splashPct.rectTransform.anchorMin = _splashPct.rectTransform.anchorMax = _splashPct.rectTransform.pivot = new Vector2(0.5f, 0f);
-            _splashPct.rectTransform.anchoredPosition = new Vector2(0, 316);
-            _splashPct.rectTransform.sizeDelta = new Vector2(780, 42);
-            AddShadowOutline(_splashPct.gameObject, new Color(0.03f, 0.08f, 0.07f, 0.96f));
-
-            var slotGo = new GameObject("OfficialBarSlot");
-            slotGo.transform.SetParent(prt, false);
-            var slotRt = slotGo.AddComponent<RectTransform>();
-            slotRt.anchorMin = slotRt.anchorMax = slotRt.pivot = new Vector2(0.5f, 0f);
-            slotRt.anchoredPosition = new Vector2(0, 224);
-            slotRt.sizeDelta = new Vector2(760, 80);
-            var slotImg = slotGo.AddComponent<Image>();
-            slotImg.sprite = GetUiSprite("load_bar_slot_jade_gold");
-            slotImg.preserveAspect = true;
-            slotImg.raycastTarget = false;
-
-            var innerWin = new GameObject("FillWindow");
-            innerWin.transform.SetParent(slotRt, false);
-            var iwRt = innerWin.AddComponent<RectTransform>();
-            iwRt.anchorMin = iwRt.anchorMax = iwRt.pivot = new Vector2(0.5f, 0.5f);
-            iwRt.anchoredPosition = new Vector2(0f, 1f);
-            iwRt.sizeDelta = new Vector2(498f, 16f);
-
-            var fillGo = new GameObject("Fill");
-            fillGo.transform.SetParent(iwRt, false);
-            StretchFull(fillGo.AddComponent<RectTransform>(), 0f);
-            _splashFill = fillGo.AddComponent<Image>();
-            _splashFill.sprite = GetUiSprite("load_bar_fill_jade_gold");
-            _splashFill.type = Image.Type.Simple;
-            _splashFill.raycastTarget = false;
-
-            var glowGo = new GameObject("HeadGlow");
-            glowGo.transform.SetParent(iwRt, false);
-            _splashHeadGlowRt = glowGo.AddComponent<RectTransform>();
-            _splashHeadGlowRt.anchorMin = _splashHeadGlowRt.anchorMax = new Vector2(0.78f, 0.5f);
-            _splashHeadGlowRt.pivot = new Vector2(0.5f, 0.5f);
-            _splashHeadGlowRt.anchoredPosition = Vector2.zero;
-            _splashHeadGlowRt.sizeDelta = new Vector2(68f, 68f);
-            var glowImg = glowGo.AddComponent<Image>();
-            glowImg.sprite = GetUiSprite("load_bar_head_glow");
-            glowImg.preserveAspect = true;
-            glowImg.raycastTarget = false;
-
-            // 5. 官方双菱饰线 + 48 字《健康游戏忠告》 + 真实著作权与动态版本号
-            var divGo = new GameObject("OfficialDivider");
-            divGo.transform.SetParent(prt, false);
-            var divRt = divGo.AddComponent<RectTransform>();
-            divRt.anchorMin = divRt.anchorMax = divRt.pivot = new Vector2(0.5f, 0f);
-            divRt.anchoredPosition = new Vector2(0, 174);
-            divRt.sizeDelta = new Vector2(720, 34);
-            var divImg = divGo.AddComponent<Image>();
-            divImg.sprite = GetUiSprite("load_divider_jade_gold");
-            divImg.preserveAspect = true;
-            divImg.raycastTarget = false;
-
-            var divTitle = MakeText("HealthTitle", divRt, "健康游戏忠告", _heavyFont, 22, ColGoldTrim, TextAnchor.MiddleCenter);
-            StretchFull(divTitle.rectTransform);
-
-            var advice = MakeText("HealthAdvice", prt, ComplianceConstants.HealthGameNotice, _boldFont, 21, new Color(0.92f, 0.94f, 0.90f, 0.95f), TextAnchor.MiddleCenter);
-            advice.rectTransform.anchorMin = advice.rectTransform.anchorMax = advice.rectTransform.pivot = new Vector2(0.5f, 0f);
-            advice.rectTransform.anchoredPosition = new Vector2(0, 96);
-            advice.rectTransform.sizeDelta = new Vector2(780, 74);
-
-            var copy = MakeText("Copyright", prt, $"著作权人：{CloudConfig.CopyrightHolder}  ·  {AppVersionInfo.Display}", _boldFont, 21, new Color(0.78f, 0.88f, 0.84f, 0.92f), TextAnchor.MiddleCenter);
-            copy.rectTransform.anchorMin = copy.rectTransform.anchorMax = copy.rectTransform.pivot = new Vector2(0.5f, 0f);
-            copy.rectTransform.anchoredPosition = new Vector2(0, 44);
-            copy.rectTransform.sizeDelta = new Vector2(780, 38);
-        }
-
-        /// <summary>v0.5.0 旗舰核心主界面（皇家青瓷六边形底纹 + 悬浮 3D 微缩竞技场岛 + 黄金三角 + 3 槽军匣 + 4 格底栏，1:1 超越《占城大师》！）。</summary>
+        /// <summary>v1.0.9 顶级阳光瓷玉国潮三国主大厅（全景手绘江山底图 + 低台宽基六边形 3D 沙盘主城 + 首页 S1 战令横幅 + 无框 3D 侧翼徽章 + 鎏金核心出征 CTA + 极简 4 槽军匣 + 无缝全宽 5 格皇家底栏！）。</summary>
         void BuildTitlePanel(RectTransform root)
         {
             _titlePanel = new GameObject("TitleOverlay");
@@ -1724,43 +1566,17 @@ namespace SanGuo.Game
             var prt = _titlePanel.AddComponent<RectTransform>();
             StretchFull(prt);
 
-            // 0. 全幅皇家青瓷六边形微光底纹（19.5:9 与 9:16 均满屏无缝延展！）
-            var bgGo = new GameObject("RoyalHexBg");
+            // 0. 全幅阳光瓷玉三国江山手绘全景（9:16 / 19.5:9 / 21:9 满屏无缝铺展，彻底告别沉闷暗绿网格！）
+            var bgGo = new GameObject("LobbyPanoramaBg");
             bgGo.transform.SetParent(prt, false);
             var bgRt = bgGo.AddComponent<RectTransform>();
             StretchModalBackdrop(bgRt);
             var bgImg = bgGo.AddComponent<Image>();
-            bgImg.sprite = GetUiSprite("ui_lobby_hex_bg");
+            bgImg.sprite = GetUiSprite("lobby_panorama_bg");
             bgImg.preserveAspect = false;
             bgImg.raycastTarget = false;
 
-            // 0A. 悬浮 3D 沙盘岛底座接地投影（令宏伟微缩岛稳稳坐落在皇家大殿石板上，绝不失重飘浮！）
-            var shTex = HexDioramaMeshes.BuildSoftShadowTexture(64);
-            var shSpr = Sprite.Create(shTex, new Rect(0, 0, shTex.width, shTex.height), new Vector2(0.5f, 0.5f));
-            var islShGo = new GameObject("IslandFloorShadow");
-            islShGo.transform.SetParent(prt, false);
-            _islandShadowRt = islShGo.AddComponent<RectTransform>();
-            _islandShadowRt.anchorMin = _islandShadowRt.anchorMax = _islandShadowRt.pivot = new Vector2(0.5f, 0.5f);
-            _islandShadowRt.anchoredPosition = new Vector2(0f, -158f);
-            _islandShadowRt.sizeDelta = new Vector2(540f, 140f);
-            var islShImg = islShGo.AddComponent<Image>();
-            islShImg.sprite = shSpr;
-            islShImg.color = new Color(0.02f, 0.08f, 0.08f, 0.85f);
-            islShImg.raycastTarget = false;
-
-            // 0B. 中央超大悬浮 3D 六边形竞技场微缩岛（v1.0.6 配合接地底座投影，质感扎实如实体雕像！）
-            var islandGo = new GameObject("FloatingArenaIsland");
-            islandGo.transform.SetParent(prt, false);
-            _titleArenaIslandRt = islandGo.AddComponent<RectTransform>();
-            _titleArenaIslandRt.anchorMin = _titleArenaIslandRt.anchorMax = _titleArenaIslandRt.pivot = new Vector2(0.5f, 0.5f);
-            _titleArenaIslandRt.anchoredPosition = new Vector2(0f, 134f);
-            _titleArenaIslandRt.sizeDelta = new Vector2(820f, 820f);
-            _titleArenaIslandImg = islandGo.AddComponent<Image>();
-            _titleArenaIslandImg.sprite = GetUiSprite("arena_island_1");
-            _titleArenaIslandImg.preserveAspect = true;
-            _titleArenaIslandImg.raycastTarget = false;
-
-            // 0C. 大厅活景微光粒子（8 枚柔和鎏金火星在赤壁岛台周围缓升闪烁，静止 3 秒依然栩栩如生！）
+            // 0A. 阳光金色流萤粒子（在清江烟岚与微缩主城间轻盈上浮，静置 3 秒依然生机盎然）
             _lobbyEmbers.Clear();
             var glowSpr = Sprite.Create(HexDioramaMeshes.BuildLanternGlowTexture(32), new Rect(0, 0, 32, 32), new Vector2(0.5f, 0.5f));
             for (int e = 0; e < 8; e++)
@@ -1769,137 +1585,232 @@ namespace SanGuo.Game
                 eg.transform.SetParent(prt, false);
                 var ert = eg.AddComponent<RectTransform>();
                 ert.anchorMin = ert.anchorMax = ert.pivot = new Vector2(0.5f, 0.5f);
-                float ex = ((e % 4) - 1.5f) * 190f + (e >= 4 ? 75f : -40f);
-                float ey = -40f + (e * 62f) % 340f;
+                float ex = ((e % 4) - 1.5f) * 195f + (e >= 4 ? 70f : -45f);
+                float ey = -40f + (e * 58f) % 340f;
                 ert.anchoredPosition = new Vector2(ex, ey);
-                float esz = 18f + (e % 3) * 8f;
+                float esz = 16f + (e % 3) * 7f;
                 ert.sizeDelta = new Vector2(esz, esz);
                 var eImg = eg.AddComponent<Image>();
                 eImg.sprite = glowSpr;
-                eImg.color = new Color(1f, 0.88f, 0.44f, 0.58f);
+                eImg.color = new Color(1f, 0.92f, 0.52f, 0.52f);
                 eImg.raycastTarget = false;
                 _lobbyEmbers.Add(ert);
             }
 
-            // 1. 顶部左侧紧凑主公名片卡（放入安全区容器自动避让微信胶囊与全面屏底条，背景底图保持满屏通顶！）
+            // 0B. 宽基六边形 3D 沙盘主城落地柔影（稳稳锚定在雕花青玉石台上，扎实不飘！）
+            var shTex = HexDioramaMeshes.BuildSoftShadowTexture(64);
+            var shSpr = Sprite.Create(shTex, new Rect(0, 0, shTex.width, shTex.height), new Vector2(0.5f, 0.5f));
+            var islShGo = new GameObject("IslandFloorShadow");
+            islShGo.transform.SetParent(prt, false);
+            _islandShadowRt = islShGo.AddComponent<RectTransform>();
+            _islandShadowRt.anchorMin = _islandShadowRt.anchorMax = _islandShadowRt.pivot = new Vector2(0.5f, 0.5f);
+            _islandShadowRt.anchoredPosition = new Vector2(0f, -180f);
+            _islandShadowRt.sizeDelta = new Vector2(616f, 118f);
+            var islShImg = islShGo.AddComponent<Image>();
+            islShImg.sprite = shSpr;
+            islShImg.color = new Color(0.03f, 0.14f, 0.12f, 0.56f);
+            islShImg.raycastTarget = false;
+
+            // 0C. 中央视觉焦点：宽基低台 3D 六边形瓷玉主城微缩岛（点击直接打开 60 关九州战役图！）
+            var islandGo = new GameObject("FloatingArenaIsland");
+            islandGo.transform.SetParent(prt, false);
+            _titleArenaIslandRt = islandGo.AddComponent<RectTransform>();
+            _titleArenaIslandRt.anchorMin = _titleArenaIslandRt.anchorMax = _titleArenaIslandRt.pivot = new Vector2(0.5f, 0.5f);
+            _titleArenaIslandRt.anchoredPosition = new Vector2(0f, 64f);
+            _titleArenaIslandRt.sizeDelta = new Vector2(736f, 736f);
+            _titleArenaIslandImg = islandGo.AddComponent<Image>();
+            _titleArenaIslandImg.sprite = GetUiSprite("lobby_citadel_hero");
+            _titleArenaIslandImg.preserveAspect = true;
+            _titleArenaIslandImg.raycastTarget = true;
+            var islandBtn = islandGo.AddComponent<Button>();
+            ApplyCrispButtonColors(islandBtn);
+            islandGo.AddComponent<UiButtonPressFeel>();
+            islandBtn.onClick.AddListener(() => OnOpenCampaign?.Invoke());
+
+            // 1. 安全区容器（全面屏胶囊与底部手势条自动避让，全景底图继续通顶铺满！）
             var titleSafeGo = new GameObject("TitleSafeArea");
             titleSafeGo.transform.SetParent(prt, false);
             _titleSafeRt = titleSafeGo.AddComponent<RectTransform>();
             StretchFull(_titleSafeRt);
             prt = _titleSafeRt;
 
-            var profCard = MakeSlicedBox("ProfileCard", prt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(24, -14), new Vector2(648, 86), "ui_hud_topbar");
+            // 1A. 顶部第 1 排：极简四联轻盈资源条（战力 | 木材 | 铜钱 | 玉璧）
+            Text MakeTopResPill(string n, float x, string iconKey, Color col, string skin)
+            {
+                var p = MakeSlicedBox(n, prt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(x, -14), new Vector2(246, 50), skin);
+                MakeIcon("I", p, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(10, 0), new Vector2(32, 32), iconKey);
+                var t = MakeText("T", p, "0", _heavyFont, 22, col, TextAnchor.MiddleLeft);
+                t.rectTransform.anchorMin = Vector2.zero; t.rectTransform.anchorMax = Vector2.one;
+                t.rectTransform.offsetMin = new Vector2(48, 1); t.rectTransform.offsetMax = new Vector2(-8, 1);
+                AddShadowOutline(t.gameObject, new Color(0.04f, 0.04f, 0.03f, 0.90f));
+                return t;
+            }
+            _titlePowerTxt = MakeTopResPill("PowPill",  -387f, "icon_swords_vs", ColJadeBright, "ui_pill_tag");
+            _titleWoodTxt  = MakeTopResPill("WoodPill", -129f, "icon_wood",      ColCreamText,  "ui_pill_gold");
+            _titleCoinsTxt = MakeTopResPill("CoinPill",  129f, "icon_coin",      ColGoldTrim,   "ui_pill_gold");
+            _titleJadeTxt  = MakeTopResPill("JadePill",  387f, "icon_jade",      ColJadeBright, "ui_pill_gold");
+
+            // 1B. 顶部第 2 排左：纯净主公名片卡（零虚假绿点，点击进入个人中心）
+            var profCard = MakeSlicedBox("ProfileCard", prt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(22, -76), new Vector2(510, 92), "ui_hud_topbar");
             var profBtn = profCard.gameObject.AddComponent<Button>();
+            ApplyCrispButtonColors(profBtn);
             profCard.gameObject.AddComponent<UiButtonPressFeel>();
             profBtn.onClick.AddListener(() => OnOpenProfile?.Invoke());
-            var avRing = MakeSlicedBox("AvatarRing", profCard, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(12, 0), new Vector2(70, 70), "ui_badge_ring");
+
+            var avRing = MakeSlicedBox("AvatarRing", profCard, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(12, 0), new Vector2(72, 72), "ui_badge_ring");
             avRing.GetComponent<Image>().type = Image.Type.Simple;
             avRing.GetComponent<Image>().color = ColGoldTrim;
-            MakeIcon("ShuAvatar", avRing, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(56, 56), "icon_avatar_shu");
+            MakeIcon("ShuAvatar", avRing, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(58, 58), "icon_avatar_shu");
 
             _titleNameTxt = MakeText("PName", profCard, "蜀汉主公", _heavyFont, 27, ColCreamText, TextAnchor.MiddleLeft);
             _titleNameTxt.rectTransform.anchorMin = _titleNameTxt.rectTransform.anchorMax = _titleNameTxt.rectTransform.pivot = new Vector2(0, 0.5f);
-            _titleNameTxt.rectTransform.anchoredPosition = new Vector2(94, 16);
-            _titleNameTxt.rectTransform.sizeDelta = new Vector2(340, 34);
+            _titleNameTxt.rectTransform.anchoredPosition = new Vector2(94, 17);
+            _titleNameTxt.rectTransform.sizeDelta = new Vector2(390, 34);
             AddShadowOutline(_titleNameTxt.gameObject, new Color(0.06f, 0.04f, 0.02f, 0.94f));
-
-            _titleOnlineDotTxt = MakeText("OnlineDot", profCard, "● 在线", _boldFont, 20, ColJadeBright, TextAnchor.MiddleRight);
-            _titleOnlineDotTxt.rectTransform.anchorMin = _titleOnlineDotTxt.rectTransform.anchorMax = _titleOnlineDotTxt.rectTransform.pivot = new Vector2(1, 0.5f);
-            _titleOnlineDotTxt.rectTransform.anchoredPosition = new Vector2(-20, 16);
-            _titleOnlineDotTxt.rectTransform.sizeDelta = new Vector2(132, 28);
 
             MakeIcon("RankTrophy", profCard, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(94, -18), new Vector2(26, 26), "icon_trophy");
             _titleRankTxt = MakeText("PRank", profCard, "白银校尉 · 1040杯", _boldFont, 22, ColGoldTrim, TextAnchor.MiddleLeft);
             _titleRankTxt.rectTransform.anchorMin = _titleRankTxt.rectTransform.anchorMax = _titleRankTxt.rectTransform.pivot = new Vector2(0, 0.5f);
             _titleRankTxt.rectTransform.anchoredPosition = new Vector2(126, -18);
-            _titleRankTxt.rectTransform.sizeDelta = new Vector2(420, 30);
+            _titleRankTxt.rectTransform.sizeDelta = new Vector2(364, 30);
+            AddShadowOutline(_titleRankTxt.gameObject, new Color(0.06f, 0.04f, 0.02f, 0.90f));
 
-            // 2. 纤巧四联瓷玉资源条（高仅 50px，轻盈通透！）
-            Text MakeTopResPill(string n, float x, string iconKey, Color col, string skin)
-            {
-                var p = MakeSlicedBox(n, prt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(x, -108), new Vector2(246, 50), skin);
-                MakeIcon("I", p, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(10, 0), new Vector2(32, 32), iconKey);
-                var t = MakeText("T", p, "0", _heavyFont, 22, col, TextAnchor.MiddleLeft);
-                t.rectTransform.anchorMin = Vector2.zero; t.rectTransform.anchorMax = Vector2.one;
-                t.rectTransform.offsetMin = new Vector2(48, 1); t.rectTransform.offsetMax = new Vector2(-8, 1);
-                return t;
-            }
-            _titleWoodTxt  = MakeTopResPill("WoodPill",  -387f, "icon_wood",      ColCreamText,  "ui_pill_gold");
-            _titleCoinsTxt = MakeTopResPill("CoinPill",  -129f, "icon_coin",      ColGoldTrim,   "ui_pill_gold");
-            _titleJadeTxt  = MakeTopResPill("JadePill",   129f, "icon_jade",      ColJadeBright, "ui_pill_gold");
-            _titlePowerTxt = MakeTopResPill("PowPill",    387f, "icon_swords_vs", ColJadeBright, "ui_pill_tag");
+            // 1C. 顶部第 2 排右：S1 赤壁战令旗舰横幅（直达 14 日纯 IAA 赛季战令，三层严格间距零重叠！）
+            var passCard = MakeSlicedBox("SeasonPassCard", prt, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-22, -76), new Vector2(502, 94), "ui_card_gold");
+            var passBtn = passCard.gameObject.AddComponent<Button>();
+            ApplyCrispButtonColors(passBtn);
+            passCard.gameObject.AddComponent<UiButtonPressFeel>();
+            passBtn.onClick.AddListener(() => OnOpenSeasonPass?.Invoke());
 
-            // 3. 英雄关卡折耳缎带名牌 + 无框轻字战力副标（消除重复标题与黑框胶囊！）
-            var arenaRib = MakeSlicedBox("ArenaRibbon", prt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -168), new Vector2(736, 90), "ui_banner_ribbon");
-            _titleArenaRibbonTxt = MakeText("ATitle", arenaRib, "第1关  桃园初试", _brushFont, 48, ColGoldTrim, TextAnchor.MiddleCenter);
-            _titleArenaRibbonTxt.rectTransform.anchoredPosition = new Vector2(0, 7);
-            _titleArenaRibbonTxt.rectTransform.sizeDelta = new Vector2(560, 66);
+            MakeIcon("PassIco", passCard, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(10, 2), new Vector2(78, 78), "icon_lobby_pass");
+            var passTitle = MakeText("PassTitle", passCard, "S1 · 赤壁战令", _heavyFont, 24, ColCreamText, TextAnchor.MiddleLeft);
+            passTitle.rectTransform.anchorMin = passTitle.rectTransform.anchorMax = passTitle.rectTransform.pivot = new Vector2(0, 1);
+            passTitle.rectTransform.anchoredPosition = new Vector2(96, -8);
+            passTitle.rectTransform.sizeDelta = new Vector2(368, 28);
+            AddShadowOutline(passTitle.gameObject, new Color(0.18f, 0.08f, 0.02f, 0.96f));
+
+            var passTrack = MakeSlicedBox("PassTrack", passCard, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(40, 8), new Vector2(-116, 10), "ui_bar_track");
+            var pfGo = new GameObject("PFill");
+            pfGo.transform.SetParent(passTrack, false);
+            StretchFull(pfGo.AddComponent<RectTransform>(), 1.5f);
+            _seasonPassFill = pfGo.AddComponent<Image>();
+            _seasonPassFill.sprite = GetUiSprite("ui_bar_fill_jade");
+            _seasonPassFill.type = Image.Type.Sliced;
+
+            _seasonPassSubTxt = MakeText("PassSub", passCard, "第3/10阶 · ★ 可领奖", _boldFont, 22, ColGoldTrim, TextAnchor.MiddleLeft);
+            _seasonPassSubTxt.rectTransform.anchorMin = _seasonPassSubTxt.rectTransform.anchorMax = _seasonPassSubTxt.rectTransform.pivot = new Vector2(0, 0);
+            _seasonPassSubTxt.rectTransform.anchoredPosition = new Vector2(96, 22);
+            _seasonPassSubTxt.rectTransform.sizeDelta = new Vector2(382, 26);
+            AddShadowOutline(_seasonPassSubTxt.gameObject, new Color(0.16f, 0.07f, 0.02f, 0.96f));
+
+            var pDot = new GameObject("PassRedDot");
+            pDot.transform.SetParent(passCard, false);
+            var pDotRt = pDot.AddComponent<RectTransform>();
+            pDotRt.anchorMin = pDotRt.anchorMax = pDotRt.pivot = new Vector2(1, 1);
+            pDotRt.anchoredPosition = new Vector2(-8, -8);
+            pDotRt.sizeDelta = new Vector2(24, 24);
+            var pDotImg = pDot.AddComponent<Image>();
+            pDotImg.sprite = GetUiSprite("ui_notif_dot");
+            pDotImg.raycastTarget = false;
+            pDot.SetActive(false);
+            _seasonPassDotGo = pDot;
+
+            // 2. 中央精炼关卡铭牌（点击打开 60 关战役地图；彻底撤除杂乱左右箭头与 4 格横排按钮！）
+            var arenaRib = MakeSlicedBox("ArenaRibbon", prt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -182), new Vector2(560, 74), "ui_banner_ribbon");
+            var ribBtn = arenaRib.gameObject.AddComponent<Button>();
+            ApplyCrispButtonColors(ribBtn);
+            arenaRib.gameObject.AddComponent<UiButtonPressFeel>();
+            ribBtn.onClick.AddListener(() => OnOpenCampaign?.Invoke());
+            _titleArenaRibbonTxt = MakeText("ATitle", arenaRib, "第1关  桃园初试", _heavyFont, 34, ColGoldTrim, TextAnchor.MiddleCenter);
+            _titleArenaRibbonTxt.rectTransform.anchoredPosition = new Vector2(0, 4);
+            _titleArenaRibbonTxt.rectTransform.sizeDelta = new Vector2(460, 50);
             AddShadowOutline(_titleArenaRibbonTxt.gameObject, new Color(0.08f, 0.03f, 0.02f, 0.96f));
 
-            _titleArenaSubTxt = MakeText("ASub", prt, "推荐战力 1,200", _heavyFont, 22, new Color(0.92f, 0.96f, 0.88f, 0.94f), TextAnchor.MiddleCenter);
-            _titleArenaSubTxt.rectTransform.anchorMin = _titleArenaSubTxt.rectTransform.anchorMax = _titleArenaSubTxt.rectTransform.pivot = new Vector2(0.5f, 1);
-            _titleArenaSubTxt.rectTransform.anchoredPosition = new Vector2(0, -262);
-            _titleArenaSubTxt.rectTransform.sizeDelta = new Vector2(460, 30);
-            AddShadowOutline(_titleArenaSubTxt.gameObject, new Color(0.04f, 0.08f, 0.07f, 0.92f));
+            var subPill = MakeSlicedBox("ArenaSubPill", prt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -258), new Vector2(316, 36), "ui_pill_tag");
+            subPill.GetComponent<Image>().raycastTarget = false;
+            _titleArenaSubTxt = MakeText("ASub", subPill, "推荐战力 1,200", _heavyFont, 22, ColCreamText, TextAnchor.MiddleCenter);
+            StretchFull(_titleArenaSubTxt.rectTransform, 6f);
+            AddShadowOutline(_titleArenaSubTxt.gameObject, new Color(0.04f, 0.08f, 0.07f, 0.94f));
 
-            // 紧凑居中模式双切丸（九州战役 | 公平演武，均 >= 56px 人体工学触控下限！）
-            var modeCampBtn = MakeArtButton("ModeCampBtn", prt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(-92, -296), new Vector2(176, 56), UiBtnStyle.Gold, "九州战役", 22, out _);
-            _modeCampBg = modeCampBtn.GetComponent<Image>();
-            modeCampBtn.onClick.AddListener(() => OnToggleBattleMode?.Invoke(false));
+            // 3. 左右无框 3D 浮空侧翼徽章轨（对标《占城大师》/ Clash Royale 高级留白，彻底告别矩形大色块堆砌！）
+            GameObject MakeSideMedallion(string name, bool isRight, float topOffsetY, string iconKey, string label, Action onClick, out Text lblOut, out GameObject dotOut)
+            {
+                float ax = isRight ? 1f : 0f;
+                float px = isRight ? -20f : 20f;
+                var go = new GameObject(name);
+                go.transform.SetParent(prt, false);
+                var rt = go.AddComponent<RectTransform>();
+                rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(ax, 1f);
+                rt.anchoredPosition = new Vector2(px, topOffsetY);
+                rt.sizeDelta = new Vector2(124f, 118f);
+                var hitImg = go.AddComponent<Image>();
+                hitImg.color = new Color(0f, 0f, 0f, 0.004f); // 透明扩大点击热区 >= 118px
+                var btn = go.AddComponent<Button>();
+                ApplyCrispButtonColors(btn);
+                go.AddComponent<UiButtonPressFeel>();
+                btn.onClick.AddListener(() => onClick?.Invoke());
 
-            var modeArenaBtn = MakeArtButton("ModeArenaBtn", prt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(92, -296), new Vector2(176, 56), UiBtnStyle.Slate, "公平演武", 22, out _);
-            _modeArenaBg = modeArenaBtn.GetComponent<Image>();
-            modeArenaBtn.onClick.AddListener(() => OnToggleBattleMode?.Invoke(true));
+                var ico = MakeIcon("Ico", rt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -2), new Vector2(84, 84), iconKey);
+                var icoSh = ico.gameObject.AddComponent<Shadow>();
+                icoSh.effectColor = new Color(0.04f, 0.08f, 0.08f, 0.65f);
+                icoSh.effectDistance = new Vector2(0f, -4f);
 
-            // 左右边缘紧凑侧翼徽章（全部 >= 56px 触控热区）
-            var lbQuickBtn = MakeArtButton("LbQuickBtn", prt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(22, -296), new Vector2(158, 56), UiBtnStyle.Jade, "九州战榜", 22, out _);
-            lbQuickBtn.onClick.AddListener(() => OnOpenLeaderboard?.Invoke());
+                var capBg = MakeSlicedBox("Cap", rt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 2), new Vector2(124, 34), "ui_pill_tag");
+                capBg.GetComponent<Image>().raycastTarget = false;
+                lblOut = MakeText("Lbl", capBg, label, _heavyFont, 22, ColGoldTrim, TextAnchor.MiddleCenter);
+                StretchFull(lblOut.rectTransform, 4f);
+                AddShadowOutline(lblOut.gameObject, new Color(0.04f, 0.04f, 0.03f, 0.96f));
 
-            var streakPill = MakeSlicedBox("LobbyStreakPill", prt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(22, -362), new Vector2(212, 48), "ui_btn_crimson");
+                var dGo = new GameObject("Dot");
+                dGo.transform.SetParent(rt, false);
+                var dRt = dGo.AddComponent<RectTransform>();
+                dRt.anchorMin = dRt.anchorMax = dRt.pivot = new Vector2(1, 1);
+                dRt.anchoredPosition = new Vector2(-12, -4);
+                dRt.sizeDelta = new Vector2(24, 24);
+                var dImg = dGo.AddComponent<Image>();
+                dImg.sprite = GetUiSprite("ui_notif_dot");
+                dImg.raycastTarget = false;
+                dGo.SetActive(false);
+                dotOut = dGo;
+                return go;
+            }
+
+            // 左侧轨：九州战榜 + 七日盛典 + 连胜火焰标
+            MakeSideMedallion("LbQuickBtn", false, -242f, "icon_lobby_rank", "九州战榜", () => OnOpenLeaderboard?.Invoke(), out _, out _);
+            MakeSideMedallion("LobbySevenDayBtn", false, -374f, "icon_quests", "七日盛典", () => OnOpenSevenDay?.Invoke(), out _, out _sevenDayDotGo);
+
+            var streakPill = MakeSlicedBox("LobbyStreakPill", prt, new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(20, -504), new Vector2(132, 42), "ui_btn_crimson");
             streakPill.GetComponent<Image>().raycastTarget = false;
-            _lobbyStreakTxt = MakeText("ST", streakPill, "★ 2连胜 +20金", _heavyFont, 22, ColGoldTrim, TextAnchor.MiddleCenter);
-            StretchFull(_lobbyStreakTxt.rectTransform, 6f);
+            _lobbyStreakTxt = MakeText("ST", streakPill, "★ 3连胜", _heavyFont, 22, ColGoldTrim, TextAnchor.MiddleCenter);
+            StretchFull(_lobbyStreakTxt.rectTransform, 4f);
+            AddShadowOutline(_lobbyStreakTxt.gameObject, new Color(0.08f, 0.02f, 0.02f, 0.94f));
             _lobbyStreakBadgeGo = streakPill.gameObject;
             _lobbyStreakBadgeGo.SetActive(false);
 
-            var ticketPill = MakeSlicedBox("TicketPill", prt, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-22, -296), new Vector2(176, 56), "ui_pill_gold");
-            var ticketBtn = ticketPill.gameObject.AddComponent<Button>();
-            ticketPill.gameObject.AddComponent<UiButtonPressFeel>();
-            ticketBtn.onClick.AddListener(() => OnRefillArenaTicketsAd?.Invoke());
-            MakeIcon("TIco", ticketPill, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(10, 0), new Vector2(30, 30), "icon_ticket");
-            _titleTicketTxt = MakeText("TTxt", ticketPill, "演武令 5", _heavyFont, 22, ColGoldTrim, TextAnchor.MiddleLeft);
-            _titleTicketTxt.rectTransform.anchorMin = Vector2.zero; _titleTicketTxt.rectTransform.anchorMax = Vector2.one;
-            _titleTicketTxt.rectTransform.offsetMin = new Vector2(44, 1); _titleTicketTxt.rectTransform.offsetMax = new Vector2(-6, 1);
+            // 右侧轨：公平演武（带令数角标）+ 好友约战 + 挂机税赋（仅领地有收益时显示）
+            var arenaMedGo = MakeSideMedallion("ModeArenaIconBtn", true, -242f, "icon_lobby_arena", "公平演武",
+                () => OnToggleBattleMode?.Invoke(!_lobbyIsArenaMode), out _titleModeMedallionTxt, out _);
+            var tkBadge = MakeSlicedBox("TicketCornerBadge", arenaMedGo.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-4, -2), new Vector2(68, 30), "ui_btn_gold");
+            tkBadge.GetComponent<Image>().raycastTarget = false;
+            _titleTicketTxt = MakeText("TTxt", tkBadge, "令5", _heavyFont, 20, ColDarkInk, TextAnchor.MiddleCenter);
+            StretchFull(_titleTicketTxt.rectTransform, 2f);
+            _lobbyTicketBadgeGo = tkBadge.gameObject;
 
-            var idleShortcut = MakeArtButton("LobbyIdleTaxBtn", prt, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-22, -362), new Vector2(184, 56), UiBtnStyle.Gold, "税赋 +200", 22, out _lobbyIdleTxt);
-            idleShortcut.onClick.AddListener(() => OnOpenTerritory?.Invoke());
-            _lobbyIdleBadgeGo = idleShortcut.gameObject;
+            _lobbyFriendMedallionGo = MakeSideMedallion("LobbyFriendIconBtn", true, -374f, "icon_friends", "好友约战",
+                () => OnOpenFriendRoom?.Invoke(), out _, out _);
+
+            _lobbyIdleBadgeGo = MakeSideMedallion("LobbyIdleTaxBtn", true, -506f, "icon_lobby_tax", "+200金",
+                () => OnOpenTerritory?.Invoke(), out _lobbyIdleTxt, out _);
             _lobbyIdleBadgeGo.SetActive(false);
 
-            // 左右地图切换箭头
-            var prevBtn = MakeCircleArrowBtn("ArenaPrevBtn", prt, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(60, 128), true);
-            prevBtn.onClick.AddListener(() =>
-            {
-                _selectedStageIdx = (_selectedStageIdx + GameDefs.Stages.Length - 1) % GameDefs.Stages.Length;
-                AudioManager.Instance?.Play("sfx_click", 0.7f);
-                OnStartStage?.Invoke(-(_selectedStageIdx + 1));
-            });
-
-            var nextBtn = MakeCircleArrowBtn("ArenaNextBtn", prt, new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-60, 128), false);
-            nextBtn.onClick.AddListener(() =>
-            {
-                _selectedStageIdx = (_selectedStageIdx + 1) % GameDefs.Stages.Length;
-                AudioManager.Instance?.Play("sfx_click", 0.7f);
-                OnStartStage?.Invoke(-(_selectedStageIdx + 1));
-            });
-
-            // 4. 岛台底座正下方：精炼紧致的奖杯里程碑条（1:1 复刻《占城大师》岛底奖杯进度条！）
-            var roadBar = MakeSlicedBox("TrophyRoad", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 558), new Vector2(548, 56), "ui_hud_topbar");
+            // 4. 主城前缘奖杯里程碑条（紧贴宽基六边形主城底部，点击直达 24 档奖杯之路！）
+            var roadBar = MakeSlicedBox("TrophyRoad", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 496), new Vector2(564, 56), "ui_hud_topbar");
             var roadBtn = roadBar.gameObject.AddComponent<Button>();
+            ApplyCrispButtonColors(roadBtn);
             roadBar.gameObject.AddComponent<UiButtonPressFeel>();
             roadBtn.onClick.AddListener(() => OnOpenTrophyRoad?.Invoke());
             MakeIcon("RoadIco", roadBar, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(12, 0), new Vector2(38, 38), "icon_trophy");
-            var rTrack = MakeSlicedBox("RTrack", roadBar, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(20, 8), new Vector2(-74, 15), "ui_bar_track");
+            var rTrack = MakeSlicedBox("RTrack", roadBar, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(20, 8), new Vector2(-74, 14), "ui_bar_track");
             var rfGo = new GameObject("RFill");
             rfGo.transform.SetParent(rTrack, false);
             StretchFull(rfGo.AddComponent<RectTransform>(), 2f);
@@ -1907,19 +1818,19 @@ namespace SanGuo.Game
             _titleTrophyFill.sprite = GetUiSprite("ui_bar_fill_jade");
             _titleTrophyFill.type = Image.Type.Sliced;
 
-            _titleTrophyRoadTxt = MakeText("RoadTxt", roadBar, "1000 / 1150 杯 · 白银校尉", _heavyFont, 21, ColGoldTrim, TextAnchor.MiddleCenter);
+            _titleTrophyRoadTxt = MakeText("RoadTxt", roadBar, "1000 / 1150 杯 · 白银校尉", _heavyFont, 22, ColGoldTrim, TextAnchor.MiddleCenter);
             _titleTrophyRoadTxt.rectTransform.anchorMin = new Vector2(0, 0.36f); _titleTrophyRoadTxt.rectTransform.anchorMax = new Vector2(1, 1f);
             _titleTrophyRoadTxt.rectTransform.offsetMin = new Vector2(54, 0); _titleTrophyRoadTxt.rectTransform.offsetMax = new Vector2(-14, 0);
-            AddShadowOutline(_titleTrophyRoadTxt.gameObject, new Color(0.04f, 0.05f, 0.04f, 0.92f));
+            AddShadowOutline(_titleTrophyRoadTxt.gameObject, new Color(0.04f, 0.05f, 0.04f, 0.94f));
 
-            // 5. 黄金三角核心行动区（左：关卡选单 | 中：超大翡翠出征巨钮 | 右：好友约战 — 零重名！）
-            var campWing = MakeArtButton("WingCampBtn", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-372, 412), new Vector2(204, 114), UiBtnStyle.Slate, "", 22, out _);
-            MakeIcon("WCampIco", campWing.transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -8), new Vector2(54, 54), "icon_arena_crest");
-            var wcLbl = MakeText("WCampLbl", campWing.transform, "关卡选单", _heavyFont, 23, ColCreamText, TextAnchor.MiddleCenter);
+            // 5. 黄金视觉焦点行动区（左：紧凑战役地图方徽 | 中：鎏金王者主按钮【出征】 | 右：紧凑主公宝物方徽）
+            var campWing = MakeArtButton("WingCampBtn", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-354, 364), new Vector2(168, 110), UiBtnStyle.Slate, "", 22, out _);
+            MakeIcon("WCampIco", campWing.transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -10), new Vector2(50, 50), "icon_arena_crest");
+            var wcLbl = MakeText("WCampLbl", campWing.transform, "战役选关", _heavyFont, 22, ColCreamText, TextAnchor.MiddleCenter);
             wcLbl.rectTransform.anchorMin = new Vector2(0, 0); wcLbl.rectTransform.anchorMax = new Vector2(1, 0); wcLbl.rectTransform.pivot = new Vector2(0.5f, 0);
-            wcLbl.rectTransform.anchoredPosition = new Vector2(0, 20); wcLbl.rectTransform.sizeDelta = new Vector2(0, 30);
+            wcLbl.rectTransform.anchoredPosition = new Vector2(0, 18); wcLbl.rectTransform.sizeDelta = new Vector2(0, 28);
             AddShadowOutline(wcLbl.gameObject, new Color(0.04f, 0.05f, 0.04f, 0.94f));
-            var dDot = MakeSlicedBox("CampWingDot", campWing.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-4, -2), new Vector2(74, 34), "ui_btn_crimson");
+            var dDot = MakeSlicedBox("CampWingDot", campWing.transform, new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1), new Vector2(-4, -2), new Vector2(68, 32), "ui_btn_crimson");
             dDot.GetComponent<Image>().raycastTarget = false;
             var dDotT = MakeText("DT", dDot, "领奖", _heavyFont, 18, Color.white, TextAnchor.MiddleCenter);
             StretchFull(dDotT.rectTransform);
@@ -1927,26 +1838,29 @@ namespace SanGuo.Game
             _deckRedDotWing = dDot.gameObject;
             campWing.onClick.AddListener(() => OnOpenCampaign?.Invoke());
 
-            var startBtn = MakeArtButton("StartBattleBtn", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 408), new Vector2(468, 124), UiBtnStyle.Jade, "   出征 第1关", 40, out _titleStartBtnTxt);
+            var startBtn = MakeArtButton("StartBattleBtn", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 360), new Vector2(496, 118), UiBtnStyle.Gold, "出征 第1关", 40, out _titleStartBtnTxt);
             _startBattleBtnRt = startBtn.GetComponent<RectTransform>();
+            _titleStartBtnTxt.rectTransform.offsetMin = new Vector2(72f, 6f);
+            _titleStartBtnTxt.rectTransform.offsetMax = new Vector2(-20f, 0f);
             ApplyGoldSheen(startBtn.GetComponent<Image>());
-            MakeIcon("StartSwordIcon", startBtn.transform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(36, 4), new Vector2(64, 64), "icon_swords_vs");
+            MakeIcon("StartSwordIcon", startBtn.transform, new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(40, 3), new Vector2(60, 60), "icon_swords_vs");
             startBtn.onClick.AddListener(() => OnStartStage?.Invoke(_selectedStageIdx));
 
-            var friendWing = MakeArtButton("WingFriendBtn", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(372, 412), new Vector2(204, 114), UiBtnStyle.Gold, "", 22, out _);
-            MakeIcon("WFrIco", friendWing.transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -8), new Vector2(58, 50), "icon_friends");
-            var wfLbl = MakeText("WFrLbl", friendWing.transform, "好友约战", _heavyFont, 23, ColDarkInk, TextAnchor.MiddleCenter);
-            wfLbl.rectTransform.anchorMin = new Vector2(0, 0); wfLbl.rectTransform.anchorMax = new Vector2(1, 0); wfLbl.rectTransform.pivot = new Vector2(0.5f, 0);
-            wfLbl.rectTransform.anchoredPosition = new Vector2(0, 20); wfLbl.rectTransform.sizeDelta = new Vector2(0, 30);
-            friendWing.onClick.AddListener(() => OnOpenFriendRoom?.Invoke());
+            var artWing = MakeArtButton("WingArtifactBtn", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(354, 364), new Vector2(168, 110), UiBtnStyle.Jade, "", 22, out _);
+            MakeIcon("WArtIco", artWing.transform, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -10), new Vector2(52, 52), "icon_artifact_seal");
+            var waLbl = MakeText("WArtLbl", artWing.transform, "主公宝物", _heavyFont, 22, ColCreamText, TextAnchor.MiddleCenter);
+            waLbl.rectTransform.anchorMin = new Vector2(0, 0); waLbl.rectTransform.anchorMax = new Vector2(1, 0); waLbl.rectTransform.pivot = new Vector2(0.5f, 0);
+            waLbl.rectTransform.anchoredPosition = new Vector2(0, 18); waLbl.rectTransform.sizeDelta = new Vector2(0, 28);
+            AddShadowOutline(waLbl.gameObject, new Color(0.04f, 0.05f, 0.04f, 0.94f));
+            artWing.onClick.AddListener(() => OnOpenArtifacts?.Invoke());
 
-            // 6. 4 槽真实倒计时战利品军匣排（紧致通透 196px，空槽柔和低存在感，高阶军匣闪耀突出！）
+            // 6. 4 槽精致战利品军匣排（紧致 176px，空槽极简静谧，高阶军匣闪耀突出！）
             _chestSlots.Clear();
             for (int i = 0; i < 4; i++)
             {
                 int slotIdx = i;
                 float x = (i - 1.5f) * 252f;
-                var slot = MakeSlicedBox($"ChestSlot_{i}", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(x, 190), new Vector2(238, 196), "ui_card_mahogany");
+                var slot = MakeSlicedBox($"ChestSlot_{i}", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(x, 166), new Vector2(240, 176), "ui_card_mahogany");
                 var btn = slot.gameObject.AddComponent<Button>();
                 ApplyCrispButtonColors(btn);
                 slot.gameObject.AddComponent<UiButtonPressFeel>();
@@ -1956,50 +1870,70 @@ namespace SanGuo.Game
                     else OnOpenChest?.Invoke(slotIdx);
                 });
 
-                var ico = MakeIcon("CIco", slot, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -12), new Vector2(78, 78), "icon_chest_wood");
-                var nTxt = MakeText("CName", slot, "空军匣", _heavyFont, 22, ColCreamText, TextAnchor.MiddleCenter);
-                nTxt.rectTransform.anchoredPosition = new Vector2(0, -18); nTxt.rectTransform.sizeDelta = new Vector2(216, 30);
+                var ico = MakeIcon("CIco", slot, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -8), new Vector2(72, 72), "icon_chest_wood");
+                var nTxt = MakeText("CName", slot, "空军匣位", _heavyFont, 22, ColCreamText, TextAnchor.MiddleCenter);
+                nTxt.rectTransform.anchoredPosition = new Vector2(0, -14); nTxt.rectTransform.sizeDelta = new Vector2(218, 28);
                 AddShadowOutline(nTxt.gameObject, new Color(0.05f, 0.04f, 0.02f, 0.94f));
 
-                var aTxt = MakeText("CAct", slot, "胜场掉落", _heavyFont, 20, ColGoldTrim, TextAnchor.MiddleCenter);
-                aTxt.rectTransform.anchoredPosition = new Vector2(0, -48); aTxt.rectTransform.sizeDelta = new Vector2(216, 28);
+                var aTxt = MakeText("CAct", slot, "胜场掉落", _heavyFont, 22, ColGoldTrim, TextAnchor.MiddleCenter);
+                aTxt.rectTransform.anchoredPosition = new Vector2(0, -44); aTxt.rectTransform.sizeDelta = new Vector2(218, 28);
                 AddShadowOutline(aTxt.gameObject, new Color(0.05f, 0.04f, 0.02f, 0.90f));
 
                 _chestSlots.Add(new ChestSlotUi { Bg = slot.GetComponent<Image>(), Icon = ico, NameTxt = nTxt, ActionTxt = aTxt, Btn = btn });
             }
 
-            // 7. 底部 5 格商业旗舰导航坞（坊市 | 牌库 | 出征[高亮] | 九州 | 军务 — 声明式锁标 ≤5字 + 0 泄漏红点！）
+            // 7. 底部无缝通栏 5 格皇家导航坞（非选中项去框透亮大图标，仅居中【出征】高光升台！）
             _navRedDots.Clear();
             _navLockBadges.Clear();
             _navLockTexts.Clear();
-            var tabBar = MakeSlicedBox("BottomTabBar", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 18), new Vector2(1036, 154), "ui_tab_bar");
-            BuildNavTabV10(tabBar, -404f, "坊市", "icon_shop",      FeatureId.Shop,      false, () => OnOpenShop?.Invoke());
-            BuildNavTabV10(tabBar, -202f, "牌库", "icon_deck",      FeatureId.Deck,      false, () => OnOpenDeck?.Invoke());
+            var tabBar = MakeSlicedBox("BottomTabBar", prt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 0), new Vector2(1080, 148), "ui_tab_bar");
+            BuildNavTabV10(tabBar, -416f, "坊市", "icon_shop",      FeatureId.Shop,      false, () => OnOpenShop?.Invoke());
+            BuildNavTabV10(tabBar, -208f, "牌库", "icon_deck",      FeatureId.Deck,      false, () => OnOpenDeck?.Invoke());
             BuildNavTabV10(tabBar,    0f, "出征", "icon_swords_vs", FeatureId.Campaign,  true,  () => OnOpenCampaign?.Invoke());
-            BuildNavTabV10(tabBar,  202f, "九州", "icon_territory", FeatureId.Territory, false, () => OnOpenTerritory?.Invoke());
-            BuildNavTabV10(tabBar,  404f, "军务", "icon_quests",    FeatureId.QuestHub,  false, () => OnOpenQuestHub?.Invoke());
+            BuildNavTabV10(tabBar,  208f, "九州", "icon_territory", FeatureId.Territory, false, () => OnOpenTerritory?.Invoke());
+            BuildNavTabV10(tabBar,  416f, "军务", "icon_quests",    FeatureId.QuestHub,  false, () => OnOpenQuestHub?.Invoke());
         }
 
         void BuildNavTabV10(Transform parent, float x, string label, string iconKey, FeatureId feature, bool active, Action onClick)
         {
-            var rt = MakeSlicedBox($"Tab_{label}", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(x, active ? 10f : 0f), new Vector2(194, active ? 142 : 126), active ? "ui_tab_active" : "ui_card_mahogany");
+            RectTransform rt;
+            if (active)
+            {
+                rt = MakeSlicedBox($"Tab_{label}", parent, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                    new Vector2(x, 12f), new Vector2(212, 152), "ui_tab_active");
+            }
+            else
+            {
+                var go = new GameObject($"Tab_{label}");
+                go.transform.SetParent(parent, false);
+                rt = go.AddComponent<RectTransform>();
+                rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.anchoredPosition = new Vector2(x, 2f);
+                rt.sizeDelta = new Vector2(198, 134);
+                var hit = go.AddComponent<Image>();
+                hit.color = new Color(0f, 0f, 0f, 0.004f); // 无框通透，直嵌皇家底坞
+            }
             var btn = rt.gameObject.AddComponent<Button>();
+            ApplyCrispButtonColors(btn);
             rt.gameObject.AddComponent<UiButtonPressFeel>();
             btn.onClick.AddListener(() => onClick?.Invoke());
 
-            MakeIcon("Ico", rt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -8), new Vector2(active ? 64 : 56, active ? 64 : 56), iconKey);
-            var t = MakeText("Lbl", rt, label, _heavyFont, active ? 27 : 24, active ? ColGoldTrim : ColCreamText, TextAnchor.MiddleCenter);
+            var ico = MakeIcon("Ico", rt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, active ? -10 : -12), new Vector2(active ? 68 : 62, active ? 68 : 62), iconKey);
+            var icoSh = ico.gameObject.AddComponent<Shadow>();
+            icoSh.effectColor = new Color(0.03f, 0.05f, 0.05f, 0.65f);
+            icoSh.effectDistance = new Vector2(0f, -3f);
+
+            var t = MakeText("Lbl", rt, label, _heavyFont, active ? 28 : 24, active ? ColGoldTrim : ColCreamText, TextAnchor.MiddleCenter);
             t.rectTransform.anchorMin = new Vector2(0, 0); t.rectTransform.anchorMax = new Vector2(1, 0); t.rectTransform.pivot = new Vector2(0.5f, 0);
-            t.rectTransform.anchoredPosition = new Vector2(0, active ? 20 : 18); t.rectTransform.sizeDelta = new Vector2(0, 32);
+            t.rectTransform.anchoredPosition = new Vector2(0, active ? 20 : 16); t.rectTransform.sizeDelta = new Vector2(0, 32);
             AddShadowOutline(t.gameObject, new Color(0.04f, 0.03f, 0.02f, 0.96f));
 
             var dotGo = new GameObject("Dot");
             dotGo.transform.SetParent(rt, false);
             var dotRt = dotGo.AddComponent<RectTransform>();
             dotRt.anchorMin = dotRt.anchorMax = dotRt.pivot = new Vector2(1, 1);
-            dotRt.anchoredPosition = new Vector2(-18, -16);
-            dotRt.sizeDelta = new Vector2(26, 26);
+            dotRt.anchoredPosition = new Vector2(-28, -14);
+            dotRt.sizeDelta = new Vector2(24, 24);
             var dotImg = dotGo.AddComponent<Image>();
             dotImg.sprite = GetUiSprite("ui_notif_dot");
             dotImg.color = Color.white;
@@ -2009,7 +1943,7 @@ namespace SanGuo.Game
 
             var lockBadge = MakeSlicedBox("LockTag", rt, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -4), new Vector2(126, 34), "ui_pill_tag");
             lockBadge.GetComponent<Image>().raycastTarget = false;
-            var lt = MakeText("LT", lockBadge, FeatureRegistry.GetShortLockTag(feature), _heavyFont, 17, new Color(0.95f, 0.88f, 0.68f, 1f), TextAnchor.MiddleCenter);
+            var lt = MakeText("LT", lockBadge, FeatureRegistry.GetShortLockTag(feature), _heavyFont, 18, new Color(0.95f, 0.88f, 0.68f, 1f), TextAnchor.MiddleCenter);
             StretchFull(lt.rectTransform);
             lockBadge.gameObject.SetActive(false);
             _navLockBadges[feature] = lockBadge.gameObject;
@@ -2245,9 +2179,9 @@ namespace SanGuo.Game
 
             _ultIconImg = MakeIcon("FireShipIcon", uRt, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 12), new Vector2(88, 88), "icon_fireship");
 
-            var ultPill = MakeSlicedBox("UltPill", uRt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 8), new Vector2(138, 38), "ui_pill_tag");
+            var ultPill = MakeSlicedBox("UltPill", uRt, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 8), new Vector2(146, 40), "ui_pill_tag");
             ultPill.GetComponent<Image>().raycastTarget = false;
-            _ultStateTxt = MakeText("UltTxt", ultPill, "火船 12%", _heavyFont, 20, ColCreamText, TextAnchor.MiddleCenter);
+            _ultStateTxt = MakeText("UltTxt", ultPill, "火船 12%", _heavyFont, 22, ColCreamText, TextAnchor.MiddleCenter);
             _ultStateTxt.rectTransform.anchorMin = Vector2.zero; _ultStateTxt.rectTransform.anchorMax = Vector2.one;
             _ultStateTxt.rectTransform.offsetMin = new Vector2(4f, 4f); _ultStateTxt.rectTransform.offsetMax = new Vector2(-4f, 0f);
 

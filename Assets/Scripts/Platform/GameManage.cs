@@ -83,6 +83,9 @@ namespace SanGuo.Platform
             remove => PublishSdk.Manage.ReleaseControlChanged -= value;
         }
 
+        public static VersionGateResult EvaluateVersionGate(string currentVersion = null) =>
+            PublishSdk.Manage.EvaluateVersionGate(currentVersion);
+
         public static void Init()
         {
             CloudBackend.Init();
@@ -90,7 +93,7 @@ namespace SanGuo.Platform
             _hooked = true;
             CloudBackend.HookShow(() =>
             {
-                PublishSdk.Analytics.Track("app_show", null);
+                PlatformService.OnAppShow();
                 PublishSdk.Manage.OnForeground();
             });
         }

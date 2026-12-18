@@ -187,14 +187,36 @@ namespace SanGuo.Platform
 
         static void TrackAd(string ev, string placement, string unitId, bool isEnded, string errMsg)
         {
-            var props = new Dictionary<string, object>
+            if (SaveManager.Volatile) return;
+            string scene = placement ?? "default";
+            string unit = unitId ?? "";
+            switch (ev)
             {
-                { "placement", placement ?? "" },
-                { "ad_unit_id", unitId ?? "" },
-                { "is_ended", isEnded }
-            };
-            if (!string.IsNullOrEmpty(errMsg)) props["error"] = errMsg;
-            PublishSdk.Analytics.Track(ev, props);
+                case "ad_request":
+                    PublishSdk.Analytics.TrackAdRequest(scene, "rewarded", unit, null);
+                    break;
+                case "ad_show":
+                    PublishSdk.Analytics.TrackAdShow(scene, "rewarded", unit, null);
+                    break;
+                case "ad_close":
+                    PublishSdk.Analytics.TrackAdClose(scene, isEnded, "rewarded", unit, null);
+                    break;
+                case "ad_error":
+                    PublishSdk.Analytics.TrackAdError(scene, -1, errMsg ?? "ad_error", "rewarded", unit, null);
+                    break;
+                default:
+                {
+                    var props = new Dictionary<string, object>
+                    {
+                        { "placement", scene },
+                        { "ad_unit_id", unit },
+                        { "is_ended", isEnded }
+                    };
+                    if (!string.IsNullOrEmpty(errMsg)) props["error"] = errMsg;
+                    PublishSdk.Analytics.Track(ev, props);
+                    break;
+                }
+            }
         }
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using Gp.PublishSdk;
 using SanGuo.Platform;
 using SanGuo.Sim;
 using UnityEngine;
@@ -28,16 +29,19 @@ namespace SanGuo.Game
         {
             _isAuditMode = true;
             _state = ScreenState.Splash;
+            _hud.HideAllForBoot();
             _hud.HideAllV10Modals();
             _hud.HideAllMetaModals();
             _hud.HideProfileModal();
             _hud.HideAllPvpModals();
-            _hud.ShowSplash(progress);
+            EnsureLoadingScreen(boot: true);
+            _loading.SetProgressForInspect(progress, "正在同步云端军政存档...");
         }
 
         public void AuditEnterLobbyState(GameSession customSession, bool arenaMode = false)
         {
             _isAuditMode = true;
+            DismissLoadingImmediate();
             _state = ScreenState.Title;
             _isArenaMode = arenaMode;
             _session = customSession;
@@ -57,6 +61,7 @@ namespace SanGuo.Game
         public void AuditEnterBattleState(GameSession customSession, int stageNum1Based, bool midgameAction)
         {
             _isAuditMode = true;
+            DismissLoadingImmediate();
             _state = ScreenState.Battle;
             _isArenaMode = false;
             _session = customSession;
@@ -123,6 +128,7 @@ namespace SanGuo.Game
         BattleSim _sim;
         DioramaBoardView _board;
         DioramaHudView _hud;
+        LoadingScreen _loading;
         AudioManager _audio;
         PvpNetworkClient _net;
 
@@ -130,7 +136,6 @@ namespace SanGuo.Game
         int _activeCampaignStageNum = 1;
         bool _isArenaMode;
         float _speedMult = 1f;
-        float _splashTimer;
         bool _isAuditMode;
         bool _isStudioHarnessMode;
         bool _isDraggingCam;
@@ -165,9 +170,18 @@ namespace SanGuo.Game
             I = this;
             Application.targetFrameRate = 60;
             Application.runInBackground = true;
-            PlatformService.Boot();
+            LoadingScreen.SuppressAutoHide();
 
-            var loaded = SaveManager.Load();
+            string auditDir = GetArgValue("-audit-shots");
+            bool isStudioHarness = !string.IsNullOrEmpty(GetArgValue("-studio-audit"));
+            bool isAutomated = !string.IsNullOrEmpty(auditDir) || isStudioHarness;
+            SaveManager.Volatile = isAutomated;
+            SaveManager.Enabled = !isAutomated;
+
+            if (!isAutomated)
+                PlatformService.Boot();
+
+            var loaded = isAutomated ? null : SaveManager.Load();
             _session = new GameSession(loaded, 0, LiveOpsClient.Current);
             _progress = _session.Progress;
             _session.OnSaveRequested = p =>
@@ -175,7 +189,8 @@ namespace SanGuo.Game
                 SaveManager.Save(p);
                 if (!_isAuditMode) CloudSync.Touch();
             };
-            SaveManager.LiveSnapshotProvider = () => _session?.Progress;
+            if (!isAutomated)
+                SaveManager.LiveSnapshotProvider = () => _session?.Progress;
 
             _net = gameObject.AddComponent<PvpNetworkClient>();
             PlatformService.HapticEnabled = _progress.HapticEnabled;
@@ -199,8 +214,6 @@ namespace SanGuo.Game
             _sim = BuildLobbyShowcaseSim(_selectedStage);
             _board.BindSim(_sim);
 
-            string auditDir = GetArgValue("-audit-shots");
-            bool isStudioHarness = !string.IsNullOrEmpty(GetArgValue("-studio-audit"));
             if (!string.IsNullOrEmpty(auditDir))
             {
                 _isAuditMode = true;
@@ -219,29 +232,162 @@ namespace SanGuo.Game
             }
             else
             {
-                // 启动完整云档同步（prewarm -> awaitStartupSync -> load）与远程 LiveOps 拉取
-                CloudSync.Imported += OnCloudProgressImported;
-                CloudSync.WipedRemotely += OnCloudWipedRemotely;
-                LiveOpsClient.Updated += OnLiveOpsUpdated;
-                CloudSync.Startup(() =>
-                {
-                    if (_state == ScreenState.Title)
-                        RefreshLobbyUi();
-                });
-                LiveOpsClient.FetchAsync(this);
-                _net.FetchProfile(PlatformService.LocalUid, _progress.NickName, ok =>
-                {
-                    if (ok && _net.CachedProfile != null)
-                    {
-                        _progress.Trophies = Mathf.Max(_progress.Trophies, _net.CachedProfile.trophies);
-                        _progress.MatchesWon = Mathf.Max(_progress.MatchesWon, _net.CachedProfile.wins);
-                        _session.CommitMutation(MutationFlags.Save | MutationFlags.RedDots);
-                        if (_state == ScreenState.Title) RefreshLobbyUi();
-                    }
-                });
                 _state = ScreenState.Splash;
-                _splashTimer = 0f;
-                _hud.ShowSplash(0.15f);
+                _hud.HideAllForBoot();
+                EnsureLoadingScreen(boot: true);
+                StartCoroutine(RunStudioMainBootRoutine());
+            }
+        }
+
+        void EnsureLoadingScreen(bool boot)
+        {
+            if (_loading != null) return;
+            _loading = LoadingScreen.Open(transform, PortraitViewport.PhoneRoot, boot);
+        }
+
+        void DismissLoadingImmediate()
+        {
+            if (_loading != null)
+            {
+                _loading.HideImmediate();
+                _loading = null;
+            }
+        }
+
+        /// <summary>
+        /// 工作室标准主启动主线（100% 接入 PublishLoadingView + PublishAuthClient 统一登录 + CloudSync 双向云档 + LiveOps v2 + GameManage 版本门控 + 延后微信隐私门）：
+        /// - 微信真机端从 86% 无缝接管原生封面，首帧落屏后才调 WxLoadingPage.Hide()，0 黑闪、0 两次加载感；
+        /// - 严格完成身份认证（OpenID / UnionID / JWT）与首帧云档合入后再平滑淡出进主大厅，杜绝未登录游客空档闪屏！
+        /// </summary>
+        IEnumerator RunStudioMainBootRoutine()
+        {
+            bool isWx = CloudBackend.IsWechatRuntime;
+            PlatformService.BootMilestone("first_frame");
+
+            CloudSync.Imported += OnCloudProgressImported;
+            CloudSync.WipedRemotely += OnCloudWipedRemotely;
+            LiveOpsClient.Updated += OnLiveOpsUpdated;
+            GameManage.ReleaseControlChanged += OnReleaseControlChanged;
+
+            // Stage 1: 等待微信 SDK 回调并完成统一登录（PublishAuthClient.Login -> [Identity] 日志 + UnionID + JWT）
+            _loading?.SetFill(isWx ? 0.88f : 0.24f, "正在验证主公身份...");
+            float wxWait = 0f;
+            while (!PlatformService.WxSdkReady && wxWait < 2.0f)
+            {
+                wxWait += Time.unscaledDeltaTime;
+                yield return null;
+            }
+
+            bool authDone = false;
+            string authErr = null;
+            StartCoroutine(CloudBackend.EnsureToken(err =>
+            {
+                authErr = err;
+                authDone = true;
+            }));
+            float authElapsed = 0f;
+            while (!authDone && authElapsed < 4.5f)
+            {
+                authElapsed += Time.unscaledDeltaTime;
+                yield return null;
+            }
+
+            PlatformService.BindAnalyticsUser(CloudBackend.UserId);
+            PlatformService.BootMilestone("login_ready", new Dictionary<string, object>
+            {
+                { "auth_ok", authDone && string.IsNullOrEmpty(authErr) && !string.IsNullOrEmpty(CloudBackend.UserId) },
+                { "union_ready", CloudBackend.UnionReady },
+                { "elapsed_ms", Mathf.RoundToInt(authElapsed * 1000f) }
+            });
+
+            // Stage 2: 并行拉取云端存档（双向合并）+ LiveOps v2 热更配置
+            _loading?.SetFill(isWx ? 0.93f : 0.62f, "正在同步云端军政存档...");
+            bool cloudDone = false;
+            CloudSync.Startup(() => cloudDone = true);
+            LiveOpsClient.FetchAsync(this);
+
+            float cloudElapsed = 0f;
+            float maxCloudWait = Math.Min(CloudConfig.StartupTimeout, 4.5f);
+            while (!cloudDone && cloudElapsed < maxCloudWait)
+            {
+                cloudElapsed += Time.unscaledDeltaTime;
+                yield return null;
+            }
+
+            // 将云端拉回的最新存档原子加载进内存 Session（确保玩家一进主界面就看到真实云端战绩！）
+            if (CloudSync.LastStartupWiped)
+            {
+                _session.ReplaceProgress(null, true);
+                _progress = _session.Progress;
+                _activeCampaignStageNum = 1;
+            }
+            else
+            {
+                var synced = SaveManager.Load();
+                if (synced != null)
+                {
+                    _session.ReplaceProgress(synced, false);
+                    _progress = _session.Progress;
+                    _activeCampaignStageNum = Mathf.Clamp(_progress.HighestCampaignStage + 1, 1, 60);
+                }
+            }
+
+            if (LiveOpsClient.Current != null)
+            {
+                _session.ApplyLiveOpsConfig(LiveOpsClient.Current);
+                PlatformService.SetConfigVersion(LiveOpsClient.Current.configVersion);
+            }
+
+            // 使用真实已认证 UserId 拉取演武档案与战榜
+            _net.FetchProfile(PlatformService.LocalUid, _progress.NickName, ok =>
+            {
+                if (ok && _net.CachedProfile != null)
+                {
+                    _progress.Trophies = Mathf.Max(_progress.Trophies, _net.CachedProfile.trophies);
+                    _progress.MatchesWon = Mathf.Max(_progress.MatchesWon, _net.CachedProfile.wins);
+                    _session.CommitMutation(MutationFlags.Save | MutationFlags.RedDots);
+                    if (_state == ScreenState.Title) RefreshLobbyUi();
+                }
+            });
+
+            // Stage 3: 在 Loading 封面背后完成旗舰主大厅装配，随后等待最短展示时长并平滑淡出
+            _loading?.SetFill(0.98f, "点兵出征");
+            _state = ScreenState.Title;
+            _audio.SetBgmMode(BgmMode.Lobby);
+            _board.SetLobbyPresentation(true);
+            _hud.ShowTitle(_progress, _selectedStage, _net != null && _net.IsOnline);
+            RefreshLobbyUi();
+            _loading?.BringToFront();
+
+            if (_loading != null)
+            {
+                yield return _loading.WaitMin();
+                _loading.SetFill(1f, "点兵出征");
+                yield return _loading.FadeOut();
+                _loading = null;
+            }
+
+            PlatformService.BootMilestone("hud_interactive");
+            CheckVersionGateAndNotice();
+
+            // 微信隐私保护授权与转发菜单严格延后至 Loading 退场后触发，零打断首屏加载体验
+            yield return null;
+            CloudBackend.InitShareMenu();
+            PlatformService.OpenPrivacyContract(this, null);
+        }
+
+        void OnReleaseControlChanged(ReleaseControlInfo info)
+        {
+            CheckVersionGateAndNotice();
+        }
+
+        void CheckVersionGateAndNotice()
+        {
+            var gate = GameManage.EvaluateVersionGate();
+            if (!gate.Allowed && _hud != null)
+            {
+                string msg = !string.IsNullOrEmpty(gate.Notice) ? gate.Notice : "检测到新版本，请重启小游戏更新体验！";
+                _hud.ShowToastBanner(msg, 4.5f);
             }
         }
 
@@ -250,6 +396,8 @@ namespace SanGuo.Game
             CloudSync.Imported -= OnCloudProgressImported;
             CloudSync.WipedRemotely -= OnCloudWipedRemotely;
             LiveOpsClient.Updated -= OnLiveOpsUpdated;
+            GameManage.ReleaseControlChanged -= OnReleaseControlChanged;
+            SaveManager.LiveSnapshotProvider = null;
         }
 
         void OnLiveOpsUpdated(LiveOpsConfigPayload cfg)
@@ -860,6 +1008,27 @@ namespace SanGuo.Game
                 _hud.ShowQuestHubV10Modal(_session, 0);
             };
 
+            _hud.OnOpenSevenDay += () =>
+            {
+                if (!EnsureFeatureOrToast(FeatureId.QuestHub)) return;
+                _audio.Play("sfx_click", 0.7f);
+                _hud.ShowQuestHubV10Modal(_session, 1);
+            };
+
+            _hud.OnOpenSeasonPass += () =>
+            {
+                if (!EnsureFeatureOrToast(FeatureId.QuestHub)) return;
+                _audio.Play("sfx_click", 0.75f);
+                _hud.ShowQuestHubV10Modal(_session, 3);
+            };
+
+            _hud.OnOpenArtifacts += () =>
+            {
+                if (!EnsureFeatureOrToast(FeatureId.ArtifactHall)) return;
+                _audio.Play("sfx_click", 0.7f);
+                _hud.ShowDeckV10Modal(_session, true);
+            };
+
             _hud.OnClaimDailyQuest += idx =>
             {
                 if (_session.TryClaimDailyQuest(idx, out var rew, out var msg))
@@ -1040,7 +1209,7 @@ namespace SanGuo.Game
             _hud.OnOpenPrivacy += () =>
             {
                 _audio.Play("sfx_click", 0.65f);
-                PlatformService.OpenPrivacyContract(() => _hud.ShowToastBanner("隐私保护协议已确认生效！"));
+                PlatformService.OpenPrivacyContract(this, () => _hud.ShowToastBanner("隐私保护协议已确认生效！"));
             };
 
             _hud.OnOpenLeaderboard += () =>
@@ -1463,17 +1632,6 @@ namespace SanGuo.Game
 
             if (_state == ScreenState.Splash)
             {
-                _splashTimer += Time.unscaledDeltaTime;
-                float p = Mathf.Clamp01(_splashTimer / 1.1f);
-                _hud.ShowSplash(p);
-                if (p >= 1f)
-                {
-                    _state = ScreenState.Title;
-                    _audio.SetBgmMode(BgmMode.Lobby);
-                    _board.SetLobbyPresentation(true);
-                    _hud.ShowTitle(_progress, _selectedStage, _net.IsOnline);
-                    RefreshLobbyUi();
-                }
                 return;
             }
 
@@ -1780,10 +1938,13 @@ namespace SanGuo.Game
             PortraitViewport.TickFit();
             yield return new WaitForEndOfFrame();
 
-            // 1. v2.0 合规启动屏
-            _hud.ShowSplash(0.78f);
+            // 1. v2.0 工作室统一 PublishLoadingView 合规启动屏
+            _hud.HideAllForBoot();
+            EnsureLoadingScreen(boot: true);
+            _loading.SetProgressForInspect(0.78f, "正在同步云端军政存档...");
             yield return null;
             yield return CaptureFrame(Path.Combine(outDir, "00_splash.png"));
+            DismissLoadingImmediate();
 
             // 2. 新手第 0 关 FTUE 渐进解锁态（验真：锁标 ≤5 字、0 锁态红点泄漏、非阻塞引导条！）
             var freshSess = new GameSession(SaveMigrator.CreateFreshProgress(fixedNow), 2026);

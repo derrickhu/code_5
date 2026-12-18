@@ -31,6 +31,9 @@ namespace SanGuo.Platform
         public static event Action StateChanged;
         public static bool IsWiping => _it != null && _it._wiping;
         public static bool IsFrozenForReload => _it != null && _it._cloudReloading;
+        public static bool IsReady => _it != null && _it._ready;
+        public static bool LastStartupImported => _it != null && _it._startupImported;
+        public static bool LastStartupWiped => _it != null && _it._startupWiped;
 
         static CloudSync _it;
         static bool _armed;
@@ -40,6 +43,8 @@ namespace SanGuo.Platform
         bool _booted;
         bool _initDone;
         bool _ready;
+        bool _startupImported;
+        bool _startupWiped;
         bool _syncing;
         bool _wiping;
         bool _cloudReloading;
@@ -259,9 +264,11 @@ namespace SanGuo.Platform
             if (!done) EnterCacheOnly("startup-timeout");
 
             PlatformService.BindAnalyticsUser(_ready ? CloudBackend.UserId : "");
-            PublishSdk.Analytics.TrackBootMilestone("cloud_sync_ready", 0L, null);
+            PlatformService.BootMilestone("cloud_sync_ready");
             _booted = true;
             StateChanged?.Invoke();
+            if (_startupWiped) WipedRemotely?.Invoke();
+            else if (_startupImported) Imported?.Invoke();
             ready?.Invoke();
         }
 
@@ -491,7 +498,8 @@ namespace SanGuo.Platform
             WriteMeta();
             PlayerPrefs.Save();
             Confirm();
-            if (_booted) WipedRemotely?.Invoke();
+            if (!_booted) _startupWiped = true;
+            else WipedRemotely?.Invoke();
         }
 
         void Import(long remoteAt, string raw, string reason, int remoteEpoch = 0)
@@ -510,7 +518,14 @@ namespace SanGuo.Platform
             WriteMeta();
             PlayerPrefs.Save();
             Confirm();
-            if (_booted && (changedFromLocal || !isMidGameMerge)) Imported?.Invoke();
+            if (!_booted)
+            {
+                if (changedFromLocal) _startupImported = true;
+            }
+            else if (changedFromLocal || !isMidGameMerge)
+            {
+                Imported?.Invoke();
+            }
             if (_m.dirty) Schedule("repush-after-merge");
         }
 
@@ -532,7 +547,7 @@ namespace SanGuo.Platform
             if (_hideHooked) return;
             _hideHooked = CloudBackend.HookHide(() =>
             {
-                PublishSdk.Analytics.Track("app_hide", null);
+                PlatformService.OnAppHide("wx_hide");
                 FlushNow("hide");
             });
         }
@@ -541,7 +556,7 @@ namespace SanGuo.Platform
         {
             if (paused && !_hideHooked)
             {
-                PublishSdk.Analytics.Track("app_pause", null);
+                PlatformService.OnAppHide("app_pause");
                 FlushNow("pause");
             }
         }
